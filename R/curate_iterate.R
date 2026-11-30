@@ -564,7 +564,8 @@ write_status_md <- function(path, state, pending, done, decisions, error = NULL)
     if (NROW(state$search_failures)) c(
       "## Search failures",
       "",
-      "These lookups failed and their hits are missing. Rerun with `refresh_cache = TRUE` once the API recovers.",
+      "These lookups failed and their hits are missing. Rerun with `refresh_cache = TRUE` once the API recovers",
+      "(a plain rerun retries `structure_parent`).",
       "",
       "| lookup | failed | unit |",
       "|---|---|---|",
