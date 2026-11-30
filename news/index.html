@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">concert</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -37,9 +37,22 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/seanthimons/concert/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.1/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.7.1" id="concert-071-2026-11-30">concert 0.7.1 (2026-11-30)<a class="anchor" aria-label="anchor" href="#concert-071-2026-11-30"></a></h2>
+<div class="section level4">
+<h4 id="bug-fixes-0-7-1">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-7-1"></a></h4>
+<ul><li>warn with a row count when structure parent lookups end in error, and list them with the search failures (<a href="https://github.com/seanthimons/concert/tree/303d869297a530782a84bb5f714167af793fe3da" class="external-link">303d869</a>)</li>
+<li>look structure parents up in chunks of 1,000 with one retry each, so a single timeout no longer marks every DTXSID as error (<a href="https://github.com/seanthimons/concert/tree/2f9380c75775146790e43727cb13877c002d9bce" class="external-link">2f9380c</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="other-changes-0-7-1">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-7-1"></a></h4>
+<ul><li>bump version to 0.7.1 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/d2013e9cfb4e6a507c60e2324c874460b3969576" class="external-link">d2013e9</a>)</li>
+</ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.7.0...v0.7.1" class="external-link"><code>v0.7.0...v0.7.1</code></a></p>
+</div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.7.0" id="concert-070-2026-11-25">concert 0.7.0 (2026-11-25)<a class="anchor" aria-label="anchor" href="#concert-070-2026-11-25"></a></h2>
 <div class="section level4">
@@ -59,7 +72,8 @@
 </ul></div>
 <div class="section level4">
 <h4 id="docs-0-7-0">Docs<a class="anchor" aria-label="anchor" href="#docs-0-7-0"></a></h4>
-<ul><li>document the scope argument of review_decision_key(), so R CMD check stops warning and the release can cut (<a href="https://github.com/seanthimons/concert/tree/5cef4a4e1f660cafa2b314500d69dca408806ae6" class="external-link">5cef4a4</a>)</li>
+<ul><li>update NEWS.md for v0.7.0 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/7a2f5f8a28948f43a4926b108fc7090c3c71c6f2" class="external-link">7a2f5f8</a>)</li>
+<li>document the scope argument of review_decision_key(), so R CMD check stops warning and the release can cut (<a href="https://github.com/seanthimons/concert/tree/5cef4a4e1f660cafa2b314500d69dca408806ae6" class="external-link">5cef4a4</a>)</li>
 </ul></div>
 <div class="section level4">
 <h4 id="other-changes-0-7-0">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-7-0"></a></h4>

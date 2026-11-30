@@ -1,5 +1,24 @@
 # Changelog
 
+## concert 0.7.1 (2026-11-30)
+
+#### Bug fixes
+
+- warn with a row count when structure parent lookups end in error, and
+  list them with the search failures
+  ([303d869](https://github.com/seanthimons/concert/tree/303d869297a530782a84bb5f714167af793fe3da))
+- look structure parents up in chunks of 1,000 with one retry each, so a
+  single timeout no longer marks every DTXSID as error
+  ([2f9380c](https://github.com/seanthimons/concert/tree/2f9380c75775146790e43727cb13877c002d9bce))
+
+#### Other changes
+
+- bump version to 0.7.1 \[skip ci\]
+  ([d2013e9](https://github.com/seanthimons/concert/tree/d2013e9cfb4e6a507c60e2324c874460b3969576))
+
+Full set of changes:
+[`v0.7.0...v0.7.1`](https://github.com/seanthimons/concert/compare/v0.7.0...v0.7.1)
+
 ## concert 0.7.0 (2026-11-25)
 
 #### New features
@@ -33,6 +52,8 @@
 
 #### Docs
 
+- update NEWS.md for v0.7.0 \[skip ci\]
+  ([7a2f5f8](https://github.com/seanthimons/concert/tree/7a2f5f8a28948f43a4926b108fc7090c3c71c6f2))
 - document the scope argument of review_decision_key(), so R CMD check
   stops warning and the release can cut
   ([5cef4a4](https://github.com/seanthimons/concert/tree/5cef4a4e1f660cafa2b314500d69dca408806ae6))
