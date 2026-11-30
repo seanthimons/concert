@@ -194,6 +194,38 @@ test_that("structure parent lookup errors are reported and retried", {
   expect_equal(nrow(ok$cache), 1)
 })
 
+test_that("a failed structure lookup chunk leaves only its own DTXSIDs as error", {
+  ids <- paste0("DTXSID", seq_len(2500))
+  df <- tibble::tibble(consensus_dtxsid = c(ids, ids[1]))
+  found <- function(x) tibble::tibble(dtxsid = x, smiles = "CCO", name = "Ethanol", casrn = "64-17-5")
+  second_down <- function(x) if ("DTXSID1001" %in% x) stop("timeout") else found(x)
+  expect_message(
+    out <- add_structure_parents(df, NULL, "qsar-ready", lookup_fn = second_down, stdize_fn = function(...) NULL),
+    "Structure lookup failed for 1000 of 2500 DTXSIDs: timeout", fixed = TRUE
+  )
+  expect_equal(out$data$parent_status_qsar_ready, c(rep(c("self", "error", "self"), c(1000, 1000, 500)), "self"))
+  expect_equal(structure_parent_error_rows(out$data), 1000)
+  expect_equal(structure_parent_error_rows(tibble::tibble(parent_lookup_status = "error")), 0)
+
+  # Only the failed chunk is asked again, and a chunk that fails once is retried.
+  asked <- list()
+  flaky <- function(x) {
+    asked[[length(asked) + 1]] <<- x
+    if (length(asked) == 1) stop("timeout") else found(x)
+  }
+  expect_no_message(
+    ok <- add_structure_parents(df, out$cache, "qsar-ready", lookup_fn = flaky, stdize_fn = function(...) NULL)
+  )
+  expect_equal(asked, list(ids[1001:2000], ids[1001:2000]))
+  expect_true(all(ok$data$parent_status_qsar_ready == "self"))
+
+  all_down <- suppressMessages(
+    add_structure_parents(df, NULL, "qsar-ready",
+                          lookup_fn = function(x) stop("offline"), stdize_fn = function(...) NULL)
+  )
+  expect_true(all(all_down$data$parent_status_qsar_ready == "error"))
+})
+
 test_that("isotope-labelled records point to the unlabelled parent only where the workflow strips labels", {
   df <- tibble::tibble(consensus_dtxsid = "DTXSID801539501")
   lookup <- function(x) tibble::tibble(dtxsid = x, smiles = "[2H]C([2H])(Cl)C", name = "Label-d2", casrn = "NOCAS_1")

@@ -227,6 +227,30 @@ add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
 
 DESALT_WORKFLOWS <- c("qsar-ready", "ms-ready")
 
+# One request for every item loses all of them to a single failed call. Chunks
+# limit a failure to its own items, and each chunk is tried twice.
+# ponytail: fixed chunk size and one retry; make them arguments if the API needs tuning.
+# Returns the per-chunk responses, the items of the chunks that failed twice and the first error.
+chunked_lookup <- function(items, lookup_fn) {
+  results <- list()
+  failed <- character()
+  failure <- NULL
+  for (chunk in split(items, ceiling(seq_along(items) / 1000))) {
+    response <- tryCatch(lookup_fn(chunk), error = function(e) e)
+    if (inherits(response, "error")) {
+      Sys.sleep(1)
+      response <- tryCatch(lookup_fn(chunk), error = function(e) e)
+    }
+    if (inherits(response, "error")) {
+      failed <- c(failed, chunk)
+      failure <- failure %||% conditionMessage(response)
+    } else {
+      results <- c(results, list(response))
+    }
+  }
+  list(results = results, failed = failed, failure = failure)
+}
+
 # Returns one row per requested DTXSID; unresolved records keep NA fields.
 desalt_lookup_structures <- function(dtxsids) {
   res <- suppressWarnings(suppressMessages(ComptoxR::chemi_resolver_lookup_bulk(dtxsids, tidy = FALSE)))
@@ -316,12 +340,21 @@ add_structure_parents <- function(df, cache = NULL, workflows = DESALT_WORKFLOWS
   done <- paste(cache$dtxsid, cache$workflow)[cache$parent_status != "error"]
   missing <- ids[!vapply(ids, function(id) all(paste(id, workflows) %in% done), logical(1))]
   if (length(missing)) {
-    structures <- tryCatch(lookup_fn(missing), error = function(e) {
-      message(sprintf("[desalt] Structure lookup failed: %s", conditionMessage(e)))
-      NULL
-    })
-    fresh <- do.call(rbind, lapply(missing, function(id) {
-      rec <- if (!is.null(structures)) as.list(structures[match(id, structures$dtxsid), ])
+    looked <- chunked_lookup(missing, lookup_fn)
+    if (length(looked$failed)) {
+      message(sprintf(
+        "[desalt] Structure lookup failed for %d of %d DTXSIDs: %s",
+        length(looked$failed),
+        length(missing),
+        looked$failure
+      ))
+    }
+    structures <- do.call(rbind, looked$results)
+    failed <- missing %in% looked$failed
+    found <- match(missing, structures$dtxsid)
+    fresh <- do.call(rbind, lapply(seq_along(missing), function(k) {
+      id <- missing[k]
+      rec <- if (!failed[k]) as.list(structures[found[k], ])
       do.call(rbind, lapply(workflows, function(wf) structure_parent(id, rec, wf, stdize_fn)))
     }))
     stale <- paste(cache$dtxsid, cache$workflow) %in% paste(fresh$dtxsid, fresh$workflow)
@@ -337,6 +370,13 @@ add_structure_parents <- function(df, cache = NULL, workflows = DESALT_WORKFLOWS
     }
   }
   list(data = df, cache = cache)
+}
+
+# Rows whose structure parent is "error" in any workflow (lookup or standardizer failure).
+structure_parent_error_rows <- function(df) {
+  cols <- grep("^parent_status_", names(df), value = TRUE)
+  if (!length(cols)) return(0L)
+  sum(Reduce(`|`, lapply(cols, function(col) df[[col]] %in% "error")))
 }
 
 # The chemi resolver reaches DSSTox records the public CTX API lacks (e.g.
@@ -390,26 +430,12 @@ add_resolver_candidates <- function(
   keep <- !is.na(info$names) & nzchar(info$names)
   queries <- unique(info$names[keep])
   if (!length(queries)) return(df)
-  # One request for every query lost all resolver evidence to a single failed
-  # call. Chunks limit a failure to its own queries, and each is tried twice.
-  # ponytail: fixed chunk size and one retry; make them arguments if the API needs tuning.
-  hits <- list()
-  failed_queries <- local_answered <- ctx_answered <- character()
+  looked <- chunked_lookup(queries, function(chunk) lookup_fn(chunk, tidy = FALSE))
+  hits <- c(list(), do.call(c, looked$results))
+  failed_queries <- looked$failed
+  failure <- looked$failure
+  local_answered <- ctx_answered <- character()
   local_rows <- ctx_rows <- NULL
-  failure <- NULL
-  for (chunk in split(queries, ceiling(seq_along(queries) / 1000))) {
-    response <- tryCatch(lookup_fn(chunk, tidy = FALSE), error = function(e) e)
-    if (inherits(response, "error")) {
-      Sys.sleep(1)
-      response <- tryCatch(lookup_fn(chunk, tidy = FALSE), error = function(e) e)
-    }
-    if (inherits(response, "error")) {
-      failed_queries <- c(failed_queries, chunk)
-      failure <- failure %||% conditionMessage(response)
-    } else {
-      hits <- c(hits, response)
-    }
-  }
   if (length(failed_queries)) {
     message(sprintf(
       "[resolver] Lookup failed for %d of %d queries: %s",
