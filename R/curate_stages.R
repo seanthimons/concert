@@ -563,6 +563,22 @@ stage_review <- function(
     parents <- add_structure_parents(rs, cache, state$desalt_workflows)
     rs <- parents$data
     if (!is.null(path)) saveRDS(parents$cache, path)
+    # Loud, not strict, like a degraded search: the run still finishes.
+    n_failed <- structure_parent_error_rows(rs)
+    failures <- state$search_failures
+    state$search_failures <- dplyr::bind_rows(
+      failures[failures$lookup != "structure_parent", ],
+      if (n_failed) tibble::tibble(lookup = "structure_parent", n = n_failed, unit = "rows")
+    )
+    if (n_failed) {
+      degraded <- sprintf(
+        "Structure parent lookup or standardization failed for %d rows; their parent_status is \"error\". %s",
+        n_failed,
+        "Rerun to retry them."
+      )
+      message("[headless] ", degraded)
+      warning(degraded, call. = FALSE)
+    }
   }
 
   state$resolution_state <- rs

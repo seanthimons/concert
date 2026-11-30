@@ -3486,6 +3486,14 @@ mod_review_results_server <- function(id, data_store) {
           parents <- add_structure_parents(export_state, data_store$parent_cache)
           data_store$parent_cache <- parents$cache
           export_state <- parents$data
+          n_failed <- structure_parent_error_rows(export_state)
+          if (n_failed) {
+            showNotification(
+              sprintf("Structure parent lookup failed for %d rows; export again to retry them.", n_failed),
+              type = "warning",
+              duration = 10
+            )
+          }
         }
 
         # Build export sheets
