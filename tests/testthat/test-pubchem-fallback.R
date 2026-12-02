@@ -294,6 +294,39 @@ test_that("resolver fallback flags hits missing from the public CTX API", {
   expect_equal(err$resolver_lookup_status, c("error", "error", NA, "error", "error"))
 })
 
+test_that("resolver InChIKey hits for parsed names become tagged review candidates (#206)", {
+  hit <- function(q, sid, name, by = "InChIKey", result = "FOUND")
+    list(result = result, query = q, resolvedBy = by, chemical = list(sid = sid, name = name))
+  lookup <- function(ids, tidy) list(
+    hit("4-Trifluoromethylphenol", "DTXSID2075392", "4-(Trifluoromethyl)phenol"),
+    hit("2,5-dichloro-3-pyridinol", "DTXSID80432502", "2,5-Dichloropyridin-3-ol"),
+    hit("PP", "DTXSID1", "Diphosphane"),
+    hit("NO2", "DTXSID2", "Nitrogen dioxide"),
+    hit("Atrazine", "DTXSID9020112", "Atrazine", by = "Name"),
+    list(result = "CONVERTED", query = "N-Debutyl-dronedarone", message = "OPSIN"))
+  df <- tibble::tibble(
+    raw_name = c("4-Trifluoromethylphenol", "2,5-dichloro-3-pyridinol", "PP", "NO2", "Atrazine",
+                 "N-Debutyl-dronedarone"),
+    consensus_status = "error", consensus_dtxsid = NA_character_
+  )
+  out <- add_resolver_candidates(df, "raw_name", lookup_fn = lookup,
+                                 public_fn = function(ids) setdiff(ids, "DTXSID80432502"))
+  expect_identical(out$resolver_dtxsid_candidate,
+                   c("DTXSID2075392", "DTXSID80432502", NA, NA, "DTXSID9020112", NA))
+  expect_identical(out$resolver_lookup_status,
+                   c("public; structure_match", "not_public; structure_match", "no_hit", "no_hit", "public", "no_hit"))
+  details <- jsonlite::fromJSON(out$resolver_query_details[1])
+  expect_identical(details$status, "public; structure_match")
+  # Candidates only: consensus is untouched, so the rows still need review.
+  expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
+  expect_identical(out$consensus_status, df$consensus_status)
+  expect_true(all(identity_review_state(out)$identity_blockers ==
+    "missing_identity; unresolved_lookup"))
+
+  down <- add_resolver_candidates(df[1, ], "raw_name", lookup_fn = lookup, public_fn = function(ids) stop("503"))
+  expect_identical(down$resolver_lookup_status, "unverified; structure_match")
+})
+
 test_that("DSSTox is only downloaded or refreshed when opted in", {
   installs <- 0L
   status <- "missing"
