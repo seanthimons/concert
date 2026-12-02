@@ -1,6 +1,39 @@
 
 
 
+## concert 0.7.2 (2026-12-02)
+
+#### Bug fixes
+
+- keep InChIKey matches for parsed systematic names as review candidates
+  (#206)
+  ([3c08956](https://github.com/seanthimons/concert/tree/3c089569957b9975cf1374b0ce352b5b573f1e02))
+- name settled ties and pre-resolved isotopes (#203)
+  ([5796ecd](https://github.com/seanthimons/concert/tree/5796ecd17ea246860d526dea5d4cdd12285e1a52))
+- stop dedup from merging rows whose joined values match
+  ([9fc353c](https://github.com/seanthimons/concert/tree/9fc353c923d968cf4daafb2a898467947d0280dd))
+- convert Unicode only in tagged columns (#203)
+  ([0944c0f](https://github.com/seanthimons/concert/tree/0944c0f8b1ce5be4e5f3aa6f4922d2719ed94acc))
+- flag dictionary CAS candidates whose DSSTox name differs (#203)
+  ([2831131](https://github.com/seanthimons/concert/tree/2831131fe7001fb91e2716c619115bfb917eaf2c))
+- stop fallback lookups on WQX rows (#203)
+  ([5b81084](https://github.com/seanthimons/concert/tree/5b81084d9f2ba6d16930bd6913023cb01bfa0131))
+- map degree sign to “deg” so temperatures keep their units (#202)
+  ([79b7d73](https://github.com/seanthimons/concert/tree/79b7d73723dff40f3f848eba3eee3a1e004dbb7e))
+
+#### Tests
+
+- lock clean_unicode coverage for real uncurated records (#202)
+  ([33f61f5](https://github.com/seanthimons/concert/tree/33f61f58682971078394ee2aeb4c030c8bbb51c0))
+
+#### Other changes
+
+- bump version to 0.7.2 \[skip ci\]
+  ([cd2200f](https://github.com/seanthimons/concert/tree/cd2200f282be1127b530ea07173b54e0b22ec681))
+
+Full set of changes:
+[`v0.7.1...v0.7.2`](https://github.com/seanthimons/concert/compare/v0.7.1...v0.7.2)
+
 ## concert 0.7.1 (2026-11-30)
 
 #### Bug fixes
@@ -11,6 +44,11 @@
 - look structure parents up in chunks of 1,000 with one retry each, so a
   single timeout no longer marks every DTXSID as error
   ([2f9380c](https://github.com/seanthimons/concert/tree/2f9380c75775146790e43727cb13877c002d9bce))
+
+#### Docs
+
+- update NEWS.md for v0.7.1 \[skip ci\]
+  ([d7d6538](https://github.com/seanthimons/concert/tree/d7d6538d7d26d3ddb35dd3d737445bb7e2d39e7b))
 
 #### Other changes
 
