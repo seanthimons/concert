@@ -21,7 +21,8 @@ test_that("actual app preserves WQX candidates through scoped GUI review and rer
       expect_identical(baseline$wqx_name, c("Arsenic", "Dissolved oxygen", "Tetracycline"))
       expect_identical(baseline$wqx_match_tier, c("fuzzy", "alias", "fuzzy"))
       expect_identical(baseline$wqx_cas_dtxsid_candidates, c("DTXSID999000001", NA_character_, "DTXSID999000003"))
-      expect_identical(baseline$wqx_cas_lookup_status, c("candidate", "missing", "candidate"))
+      # The synthetic DSSTox name differs from both WQX names, so both are flagged.
+      expect_identical(baseline$wqx_cas_lookup_status, c("name_differs", "missing", "name_differs"))
       expect_true(all(is.na(baseline$consensus_dtxsid)))
       expect_false(any(identity_review_state(baseline)$identity_eligible))
       # WQX rows are never sent to the resolver fallback (#203).
