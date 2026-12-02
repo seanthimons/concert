@@ -257,3 +257,17 @@ has_required_chemical_tags <- function(chemical_tags) {
 
   has_name && has_casrn
 }
+
+# Columns the app's Unicode cleaning step converts: every tagged column, across all tag groups.
+# NULL, when nothing is tagged, means every column. `tags` is the app data store or a list
+# with the same tag fields.
+unicode_tagged_columns <- function(tags) {
+  names(c(tags$column_tags, tags$numeric_tags, tags$metadata_tags, tags$study_type_tags))
+}
+
+# Source columns the Unicode step keeps as written because they are untagged. Post-curation QC
+# skips them, so it does not warn about text the cleaning step was told to leave alone.
+unicode_qc_skip_columns <- function(tags) {
+  tagged <- unicode_tagged_columns(tags)
+  if (is.null(tagged)) character() else setdiff(names(tags$clean), tagged)
+}

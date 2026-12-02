@@ -223,7 +223,7 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
     selected_error_rows = NULL,
     selected_visible_rows = NULL,
     manual_queue = list(),
-    qc_results = if (!is.null(resolution_state)) perform_unicode_qc(resolution_state) else NULL,
+    qc_results = NULL,
     site_context_detection = NULL,
     site_context_candidates = if (nrow(site_alias_map) > 0L) site_alias_map else site_manifest,
     site_alias_map = site_alias_map,
@@ -240,6 +240,9 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
     harmonize_results_stale = FALSE,
     changed_units = character(0)
   )
+  if (!is.null(resolution_state)) {
+    state$qc_results <- perform_unicode_qc(resolution_state, unicode_qc_skip_columns(state))
+  }
 
   portable <- restore_session_inputs(parsed$session_state)
   for (key in names(portable)) state[[key]] <- portable[[key]]

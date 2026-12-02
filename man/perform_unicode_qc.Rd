@@ -4,10 +4,13 @@
 \alias{perform_unicode_qc}
 \title{Perform post-curation Unicode QC (read-only detection)}
 \usage{
-perform_unicode_qc(df)
+perform_unicode_qc(df, skip_cols = NULL)
 }
 \arguments{
 \item{df}{Dataframe to scan (typically post-curation resolution_state)}
+
+\item{skip_cols}{Optional column names to leave out, such as untagged source columns that the
+cleaning step keeps as written.}
 }
 \value{
 List with: rows_with_non_ascii (integer), row_indices (integer vector),
