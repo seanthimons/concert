@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">concert</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -37,15 +37,41 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/seanthimons/concert/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.2/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.7.2" id="concert-072-2026-12-02">concert 0.7.2 (2026-12-02)<a class="anchor" aria-label="anchor" href="#concert-072-2026-12-02"></a></h2>
+<div class="section level4">
+<h4 id="bug-fixes-0-7-2">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-7-2"></a></h4>
+<ul><li>keep InChIKey matches for parsed systematic names as review candidates (<a href="https://github.com/seanthimons/concert/issues/206" class="external-link">#206</a>) (<a href="https://github.com/seanthimons/concert/tree/3c089569957b9975cf1374b0ce352b5b573f1e02" class="external-link">3c08956</a>)</li>
+<li>name settled ties and pre-resolved isotopes (<a href="https://github.com/seanthimons/concert/issues/203" class="external-link">#203</a>) (<a href="https://github.com/seanthimons/concert/tree/5796ecd17ea246860d526dea5d4cdd12285e1a52" class="external-link">5796ecd</a>)</li>
+<li>stop dedup from merging rows whose joined values match (<a href="https://github.com/seanthimons/concert/tree/9fc353c923d968cf4daafb2a898467947d0280dd" class="external-link">9fc353c</a>)</li>
+<li>convert Unicode only in tagged columns (<a href="https://github.com/seanthimons/concert/issues/203" class="external-link">#203</a>) (<a href="https://github.com/seanthimons/concert/tree/0944c0f8b1ce5be4e5f3aa6f4922d2719ed94acc" class="external-link">0944c0f</a>)</li>
+<li>flag dictionary CAS candidates whose DSSTox name differs (<a href="https://github.com/seanthimons/concert/issues/203" class="external-link">#203</a>) (<a href="https://github.com/seanthimons/concert/tree/2831131fe7001fb91e2716c619115bfb917eaf2c" class="external-link">2831131</a>)</li>
+<li>stop fallback lookups on WQX rows (<a href="https://github.com/seanthimons/concert/issues/203" class="external-link">#203</a>) (<a href="https://github.com/seanthimons/concert/tree/5b81084d9f2ba6d16930bd6913023cb01bfa0131" class="external-link">5b81084</a>)</li>
+<li>map degree sign to “deg” so temperatures keep their units (<a href="https://github.com/seanthimons/concert/issues/202" class="external-link">#202</a>) (<a href="https://github.com/seanthimons/concert/tree/79b7d73723dff40f3f848eba3eee3a1e004dbb7e" class="external-link">79b7d73</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="tests-0-7-2">Tests<a class="anchor" aria-label="anchor" href="#tests-0-7-2"></a></h4>
+<ul><li>lock clean_unicode coverage for real uncurated records (<a href="https://github.com/seanthimons/concert/issues/202" class="external-link">#202</a>) (<a href="https://github.com/seanthimons/concert/tree/33f61f58682971078394ee2aeb4c030c8bbb51c0" class="external-link">33f61f5</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="other-changes-0-7-2">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-7-2"></a></h4>
+<ul><li>bump version to 0.7.2 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/cd2200f282be1127b530ea07173b54e0b22ec681" class="external-link">cd2200f</a>)</li>
+</ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.7.1...v0.7.2" class="external-link"><code>v0.7.1...v0.7.2</code></a></p>
+</div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.7.1" id="concert-071-2026-11-30">concert 0.7.1 (2026-11-30)<a class="anchor" aria-label="anchor" href="#concert-071-2026-11-30"></a></h2>
 <div class="section level4">
 <h4 id="bug-fixes-0-7-1">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-7-1"></a></h4>
 <ul><li>warn with a row count when structure parent lookups end in error, and list them with the search failures (<a href="https://github.com/seanthimons/concert/tree/303d869297a530782a84bb5f714167af793fe3da" class="external-link">303d869</a>)</li>
 <li>look structure parents up in chunks of 1,000 with one retry each, so a single timeout no longer marks every DTXSID as error (<a href="https://github.com/seanthimons/concert/tree/2f9380c75775146790e43727cb13877c002d9bce" class="external-link">2f9380c</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="docs-0-7-1">Docs<a class="anchor" aria-label="anchor" href="#docs-0-7-1"></a></h4>
+<ul><li>update NEWS.md for v0.7.1 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/d7d6538d7d26d3ddb35dd3d737445bb7e2d39e7b" class="external-link">d7d6538</a>)</li>
 </ul></div>
 <div class="section level4">
 <h4 id="other-changes-0-7-1">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-7-1"></a></h4>
