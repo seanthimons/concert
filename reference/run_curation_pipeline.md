@@ -76,7 +76,8 @@ run_curation_pipeline(
 
 - source_lookup_fn:
 
-  Injectable authoritative source DTXSID details lookup.
+  Injectable authoritative DTXSID details lookup, used for source DTXSID
+  columns and for the names of isotope rows resolved during cleaning.
 
 - wqx_cas_lookup_fn:
 

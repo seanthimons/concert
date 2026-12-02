@@ -37,7 +37,7 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Orchestrate the full curation pipeline: dedup -&gt; search -&gt; map -&gt; consensus -&gt; resolution</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.1/R/curation.R" class="external-link"><code>R/curation.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curation.R" class="external-link"><code>R/curation.R</code></a></small>
       <div class="d-none name"><code>run_curation_pipeline.Rd</code></div>
     </div>
 
@@ -116,7 +116,8 @@ unresolved salt names without assigning them. Independent of <code>pubchem</code
 
 
 <dt id="arg-source-lookup-fn">source_lookup_fn<a class="anchor" aria-label="anchor" href="#arg-source-lookup-fn"></a></dt>
-<dd><p>Injectable authoritative source DTXSID details lookup.</p></dd>
+<dd><p>Injectable authoritative DTXSID details lookup, used for source DTXSID
+columns and for the names of isotope rows resolved during cleaning.</p></dd>
 
 
 <dt id="arg-wqx-cas-lookup-fn">wqx_cas_lookup_fn<a class="anchor" aria-label="anchor" href="#arg-wqx-cas-lookup-fn"></a></dt>

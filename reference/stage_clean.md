@@ -43,7 +43,8 @@ stage_clean(
   Optional named list of logicals switching cleaning steps on or off:
   `unicode`, `whitespace`, `cas`, `names`, `synonyms`, `isotopes`,
   `multi`, `chiral`, `truncated`, `bare_formula`, `reference_flags`.
-  Omitted names keep their defaults.
+  Omitted names keep their defaults. The `unicode` step converts only
+  tagged columns.
 
 ## Value
 

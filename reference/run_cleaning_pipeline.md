@@ -20,7 +20,8 @@ run_cleaning_pipeline(
   tag_map = NULL,
   reference_lists = NULL,
   use_dedup = TRUE,
-  mask = NULL
+  mask = NULL,
+  unicode_cols = NULL
 )
 ```
 
@@ -54,6 +55,14 @@ run_cleaning_pipeline(
   `multi`, `chiral`, `truncated`, `bare_formula`, `reference_flags`).
   Missing entries use the defaults.
 
+- unicode_cols:
+
+  Optional column names for the Unicode-to-ASCII step. `NULL` (default)
+  converts every character column. The app and
+  [`curate_headless()`](https://seanthimons.github.io/concert/reference/curate_headless.md)
+  pass the tagged columns, so untagged columns such as site or sample
+  IDs keep the source text.
+
 ## Value
 
 List with cleaned_data (tibble), audit_trail (tibble), and new_tags
@@ -72,7 +81,8 @@ result <- run_cleaning_pipeline(df)
 #> • \u0301
 #> ℹ Consider updating data-raw/unicode_map.R to include these.
 #> Warning: There was 1 warning in `dplyr::mutate()`.
-#> ℹ In argument: `dplyr::across(tidyselect::where(is.character), clean_unicode)`.
+#> ℹ In argument: `dplyr::across(tidyselect::all_of(unicode_targets),
+#>   clean_unicode_cells)`.
 #> Caused by warning:
 #> ! 1 unhandled Unicode symbol(s) detected:
 result$cleaned_data  # => tibble with cleaned values

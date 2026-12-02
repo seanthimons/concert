@@ -27,8 +27,8 @@ dedup_step(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5)
 
 - dedup_cols:
 
-  Character vector of column names to dedup on. The composite key is
-  constructed by pasting these column values together.
+  Character vector of column names to dedup on. Rows are grouped when
+  their values in all of these columns are equal, with NA equal to NA.
 
 - uniqueness_threshold:
 

@@ -43,7 +43,7 @@ provides a significant speedup when the dataset has many repeated values
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Deduplication wrapper for cleaning step functions</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.1/R/cleaning_pipeline.R" class="external-link"><code>R/cleaning_pipeline.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/cleaning_pipeline.R" class="external-link"><code>R/cleaning_pipeline.R</code></a></small>
       <div class="d-none name"><code>dedup_step.Rd</code></div>
     </div>
 
@@ -76,8 +76,8 @@ provides a significant speedup when the dataset has many repeated values
 
 
 <dt id="arg-dedup-cols">dedup_cols<a class="anchor" aria-label="anchor" href="#arg-dedup-cols"></a></dt>
-<dd><p>Character vector of column names to dedup on. The composite
-key is constructed by pasting these column values together.</p></dd>
+<dd><p>Character vector of column names to dedup on. Rows are grouped
+when their values in all of these columns are equal, with NA equal to NA.</p></dd>
 
 
 <dt id="arg-uniqueness-threshold">uniqueness_threshold<a class="anchor" aria-label="anchor" href="#arg-uniqueness-threshold"></a></dt>

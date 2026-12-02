@@ -7,7 +7,7 @@ not have been handled by clean_unicode.
 ## Usage
 
 ``` r
-perform_unicode_qc(df)
+perform_unicode_qc(df, skip_cols = NULL)
 ```
 
 ## Arguments
@@ -15,6 +15,11 @@ perform_unicode_qc(df)
 - df:
 
   Dataframe to scan (typically post-curation resolution_state)
+
+- skip_cols:
+
+  Optional column names to leave out, such as untagged source columns
+  that the cleaning step keeps as written.
 
 ## Value
 

@@ -53,7 +53,7 @@ Multi-CAS detection (if tag_map provided)
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Run complete cleaning pipeline with audit trail tracking</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.1/R/cleaning_pipeline.R" class="external-link"><code>R/cleaning_pipeline.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/cleaning_pipeline.R" class="external-link"><code>R/cleaning_pipeline.R</code></a></small>
       <div class="d-none name"><code>run_cleaning_pipeline.Rd</code></div>
     </div>
 
@@ -73,7 +73,8 @@ Multi-CAS detection (if tag_map provided)
 <span>  tag_map <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  reference_lists <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  use_dedup <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  mask <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  mask <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  unicode_cols <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -105,6 +106,12 @@ benchmark comparison against the non-dedup baseline path.</p></dd>
 (<code>unicode</code>, <code>whitespace</code>, <code>cas</code>, <code>names</code>, <code>synonyms</code>, <code>isotopes</code>, <code>multi</code>, <code>chiral</code>,
 <code>truncated</code>, <code>bare_formula</code>, <code>reference_flags</code>). Missing entries use the defaults.</p></dd>
 
+
+<dt id="arg-unicode-cols">unicode_cols<a class="anchor" aria-label="anchor" href="#arg-unicode-cols"></a></dt>
+<dd><p>Optional column names for the Unicode-to-ASCII step. <code>NULL</code> (default)
+converts every character column. The app and <code><a href="curate_headless.html">curate_headless()</a></code> pass the tagged columns,
+so untagged columns such as site or sample IDs keep the source text.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -122,7 +129,8 @@ benchmark comparison against the non-dedup baseline path.</p></dd>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">•</span> \u0301</span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">ℹ</span> Consider updating data-raw/unicode_map.R to include these.</span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>There was 1 warning in `dplyr::mutate()`.</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">ℹ</span> In argument: `dplyr::across(tidyselect::where(is.character), clean_unicode)`.</span>
+<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">ℹ</span> In argument: `dplyr::across(tidyselect::all_of(unicode_targets),</span>
+<span class="r-wrn co"><span class="r-pr">#&gt;</span>   clean_unicode_cells)`.</span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> Caused by warning:</span>
 <span class="r-wrn co"><span class="r-pr">#&gt;</span> <span style="color: #BBBB00;">!</span> 1 unhandled Unicode symbol(s) detected:</span>
 <span class="r-in"><span><span class="va">result</span><span class="op">$</span><span class="va">cleaned_data</span>  <span class="co"># =&gt; tibble with cleaned values</span></span></span>

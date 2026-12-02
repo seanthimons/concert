@@ -183,6 +183,12 @@ individual steps off. Names are `unicode`, `whitespace`, `cas`, `names`,
 `isotopes`, `multi`, `chiral`, `truncated`, `bare_formula`, and
 `reference_flags`.
 
+The `unicode` step converts every text column unless you name some with
+`unicode_cols`. The app and
+[`curate_headless()`](https://seanthimons.github.io/concert/reference/curate_headless.md)
+pass the tagged columns, so untagged columns such as site or sample IDs
+keep the source text.
+
 ``` r
 
 no_multi <- run_cleaning_pipeline(clean, tag_map, mask = list(multi = FALSE))
