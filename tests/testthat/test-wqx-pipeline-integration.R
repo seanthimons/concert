@@ -248,7 +248,8 @@ test_that("dictionary CAS continuation deduplicates queries and retains all prov
   expect_identical(result$wqx_match_tier, c("exact", "alias", "exact"))
   expect_identical(result$wqx_cas_dtxsid_candidates,
     c("DTXSID123|DTXSID456", "DTXSID123|DTXSID456", NA_character_))
-  expect_identical(result$wqx_cas_lookup_status, c("candidate", "candidate", "missing"))
+  # Neither DSSTox name matches the WQX name, so both candidates are flagged.
+  expect_identical(result$wqx_cas_lookup_status, c("name_differs", "name_differs", "missing"))
   expect_true(all(is.na(result$dtxsid)))
   expect_true(all(is.na(result$consensus_dtxsid)))
   expect_true(all(result$consensus_status == "wqx"))
@@ -272,6 +273,24 @@ test_that("WQX candidate lookup distinguishes missing, invalid, ambiguous, no-hi
   empty <- wqx_dictionary_candidates(matches, function(...) tibble::tibble(
     original_cas = character(), dtxsid = character()))
   expect_identical(empty$wqx_cas_lookup_status, c("missing", "invalid", "ambiguous", "not_found", "not_found"))
+})
+
+test_that("a WQX CAS candidate whose DSSTox name differs from the WQX name is flagged but kept (#203)", {
+  matches <- tibble::tibble(input_name = c("Alkalinity", "atrazine", "Arsenic, total", "Unnamed", "Unchecked"),
+    wqx_name = c("Alkalinity", "Atrazine", "Arsenic", NA, "Unchecked"), match_tier = "exact",
+    wqx_cas = c("471-34-1", "1912-24-9", "7440-38-2", "7782-44-7", "50-00-0"), wqx_cas_status = "valid")
+  dsstox <- tibble::tibble(original_cas = c("471-34-1", "1912-24-9", "7440-38-2", "7440-38-2", "7782-44-7", "50-00-0"),
+    dtxsid = c("DTXSID1", "DTXSID2", "DTXSID3", "DTXSID4", "DTXSID5", "DTXSID6"),
+    preferredName = c("Calcium carbonate", "ATRAZINE", "Arsenic oxide", "arsenic", "Oxygen", NA))
+  result <- wqx_dictionary_candidates(matches, function(cas) dsstox[dsstox$original_cas %in% cas, ])
+  # Case and punctuation do not count, any one matching name clears the flag, and rows
+  # without a WQX name or without DSSTox names keep the plain candidate status.
+  expect_identical(result$wqx_cas_lookup_status,
+    c("name_differs", "candidate", "candidate", "candidate", "candidate"))
+  expect_identical(result$wqx_cas_dtxsid_candidates, c("DTXSID1", "DTXSID2", "DTXSID3|DTXSID4", "DTXSID5", "DTXSID6"))
+  expect_identical(result$wqx_cas_candidate_names[1], "DTXSID1:Calcium carbonate")
+  unnamed <- wqx_dictionary_candidates(matches[1, ], function(cas) dsstox[1, c("original_cas", "dtxsid")])
+  expect_identical(unnamed$wqx_cas_lookup_status, "candidate")
 })
 
 test_that("mapping preserves per-column WQX attribution and protects raw evidence columns", {
@@ -322,7 +341,7 @@ test_that("fuzzy dictionary classes remain name-only despite a CAS candidate", {
   expect_identical(result$wqx_match_tier, "fuzzy")
   expect_identical(result$wqx_input_name, "Arseni")
   expect_identical(result$wqx_name, "Arsenic")
-  expect_identical(result$wqx_cas_lookup_status, "candidate")
+  expect_identical(result$wqx_cas_lookup_status, "name_differs")
   expect_true(is.na(result$dtxsid))
   expect_true(is.na(result$consensus_dtxsid))
   expect_identical(result$consensus_status, "wqx")
