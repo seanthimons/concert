@@ -879,7 +879,8 @@ run_tiered_search <- function(dedup_result) {
 #     resolves against the other sources (an unresolved tie goes to review);
 #   - otherwise starts-with, then WQX exact/alias hits when they agree;
 #   - otherwise nothing.
-# Returns list(pos = row of `hits` or NA, tied = "a; b" or NA, tier = "miss" or NA).
+# Returns list(pos = row of `hits` or NA, tied = "a; b" or NA, tier = "miss" or NA). A tie also
+# returns `names`, the tied DTXSIDs' names joined in the same order (see synonym_tie_names()).
 pick_synonym_hit <- function(hits) {
   none <- list(pos = NA_integer_, tied = NA_character_, tier = if (nrow(hits) > 0L) "miss" else NA_character_)
   if (nrow(hits) == 0L) {
@@ -905,7 +906,8 @@ pick_synonym_hit <- function(hits) {
       pos <- best(definite[hits$dtxsid[definite] == candidates])
       return(list(pos = pos, tied = NA_character_, tier = NA_character_))
     }
-    return(list(pos = NA_integer_, tied = paste(candidates, collapse = "; "), tier = "exact_tied"))
+    return(list(pos = NA_integer_, tied = paste(candidates, collapse = "; "), tier = "exact_tied",
+      names = synonym_tie_names(hits, candidates)))
   }
 
   loose <- which(!is.na(hits$dtxsid) & tier == "starts_with")
@@ -918,6 +920,27 @@ pick_synonym_hit <- function(hits) {
     return(list(pos = vocab[1], tied = NA_character_, tier = NA_character_))
   }
   none
+}
+
+# Names for a synonym tie's DTXSIDs, joined in the same order as the DTXSIDs, like search_exact's
+# tied names, so a tie that consensus settles keeps the settled DTXSID's name (#203). Names come
+# from the definite hits and from each tied hit's own joined names. NA unless every DTXSID has one.
+synonym_tie_names <- function(hits, ids) {
+  known <- character()
+  tied_col <- as.character(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
+  for (r in seq_len(nrow(hits))) {
+    name <- as.character(hits$preferredName[r])
+    if (is.na(name)) next
+    if (!is.na(hits$dtxsid[r])) {
+      known[hits$dtxsid[r]] <- name
+    } else if (!is.na(tied_col[r])) {
+      tied_ids <- strsplit(tied_col[r], "; ", fixed = TRUE)[[1]]
+      tied_names <- strsplit(name, "; ", fixed = TRUE)[[1]]
+      if (length(tied_names) == length(tied_ids)) known[tied_ids] <- tied_names
+    }
+  }
+  found <- unname(known[ids])
+  if (anyNA(found)) NA_character_ else paste(found, collapse = "; ")
 }
 
 # ============================================================================
@@ -1042,6 +1065,7 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
         } else if (!is.na(pick$tied)) {
           tier_vec[ridx] <- pick$tier
           tied_vec[ridx] <- pick$tied
+          pref_vec[ridx] <- pick$names
         } else if (!is.na(pick$tier)) {
           tier_vec[ridx] <- pick$tier
         }
@@ -1098,6 +1122,21 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
 record_search_failure <- function(lookup, n_queries, message) {
   .search_failures$rows[[length(.search_failures$rows) + 1L]] <-
     tibble::tibble(lookup = lookup, n_queries = as.integer(n_queries), message = message)
+}
+
+# DSSTox names for pre-resolved isotope DTXSIDs. These rows skip the name search that would
+# otherwise supply the name (#203). A failed lookup leaves the names NA; the DTXSIDs still stand.
+isotope_preferred_names <- function(ids, lookup_fn) {
+  wanted <- unique(ids[!is.na(ids)])
+  details <- tryCatch(lookup_fn(wanted), error = function(e) e)
+  failed <- inherits(details, "error")
+  if (failed || !is.data.frame(details) || !all(c("dtxsid", "preferredName") %in% names(details))) {
+    reason <- if (failed) conditionMessage(details) else "Missing dtxsid or preferredName in the response"
+    message("[pipeline] Isotope name lookup failed, leaving names blank: ", reason)
+    record_search_failure("isotope_names", length(wanted), reason)
+    return(rep(NA_character_, length(ids)))
+  }
+  as.character(details$preferredName)[match(ids, as.character(details$dtxsid))]
 }
 
 collected_search_failures <- function() {
@@ -1179,7 +1218,8 @@ search_failure_message <- function(summary, hint) {
 #'   unresolved salt names without assigning them. Independent of `pubchem`.
 #' @param original_data Optional input rows used for the original name lookup.
 #' @param ignored_identifier_cols Deliberately unused identifier metadata columns.
-#' @param source_lookup_fn Injectable authoritative source DTXSID details lookup.
+#' @param source_lookup_fn Injectable authoritative DTXSID details lookup, used for source DTXSID
+#'   columns and for the names of isotope rows resolved during cleaning.
 #' @param wqx_cas_lookup_fn Injectable CAS lookup for canonical WQX dictionary
 #'   evidence. Receives deduplicated valid CAS values and returns original_cas
 #'   (or validated_cas), dtxsid, preferredName, and optional lookup_status. All
@@ -1259,6 +1299,11 @@ run_curation_pipeline <- function(
         n_cas = length(dedup_result$unique_cas)
       )
     ))
+  }
+
+  # Isotope rows skip the name search, so look up their names here, after the count-only preview.
+  if (NROW(pre_resolved) > 0L) {
+    pre_resolved$preferredName <- isotope_preferred_names(pre_resolved$dtxsid, source_lookup_fn)
   }
 
   # Stage 2: Tiered search (inline orchestration for progress callbacks)

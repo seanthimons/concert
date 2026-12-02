@@ -48,7 +48,8 @@ unresolved salt names without assigning them. Independent of \code{pubchem}.}
 
 \item{ignored_identifier_cols}{Deliberately unused identifier metadata columns.}
 
-\item{source_lookup_fn}{Injectable authoritative source DTXSID details lookup.}
+\item{source_lookup_fn}{Injectable authoritative DTXSID details lookup, used for source DTXSID
+columns and for the names of isotope rows resolved during cleaning.}
 
 \item{wqx_cas_lookup_fn}{Injectable CAS lookup for canonical WQX dictionary
 evidence. Receives deduplicated valid CAS values and returns original_cas
