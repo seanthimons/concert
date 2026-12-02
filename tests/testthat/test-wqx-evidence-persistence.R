@@ -1,5 +1,5 @@
-# Exercise the portable boundaries with actual WQX projections and attributed
-# query records. All registry and PubChem responses are deterministic fixtures.
+# Exercise the portable boundaries with actual WQX projections. All registry
+# responses are deterministic fixtures, and the fallbacks must not query WQX rows.
 wqx_portable_fixture <- function(raw = NULL, candidates = TRUE) {
   if (is.null(raw)) {
     raw <- tibble::tibble(
@@ -34,18 +34,10 @@ wqx_portable_fixture <- function(raw = NULL, candidates = TRUE) {
   df$consensus_dtxsid <- NA_character_
   df$consensus_source <- "Name"
   df$consensus_name <- matches$wqx_name
-  df <- add_pubchem_candidates(df, "name", original_data = raw,
-    search_fn = function(query, type) {
-      tibble::tibble(cid = if (candidates && query == "Arsenic") 12L else integer())
-    }, synonyms_fn = function(cid, tidy) tibble::tibble(cid = cid, synonym = "DTXSID104"))
-  df <- add_resolver_candidates(df, "name", original_data = raw,
-    lookup_fn = function(queries, tidy) lapply(queries, function(query) {
-      if (candidates && query %in% c("Arsenick", "Arsenic")) {
-        list(query = query, result = "FOUND", resolvedBy = "Name",
-          chemical = list(sid = if (query == "Arsenick") "DTXSID105" else "DTXSID106",
-            name = "Resolver candidate"))
-      } else list(query = query, result = "NOT_FOUND")
-    }), public_fn = function(ids) ids)
+  # WQX rows are never sent to the fallbacks (#203), so these lookups must not run.
+  never <- function(...) stop("WQX rows must not be queried")
+  df <- add_pubchem_candidates(df, "name", original_data = raw, search_fn = never, synonyms_fn = never)
+  df <- add_resolver_candidates(df, "name", original_data = raw, lookup_fn = never, public_fn = never)
   list(raw = raw, df = init_resolution_state(df), tags = list(name = "Name", cas = "CASRN"))
 }
 
@@ -61,13 +53,16 @@ wqx_portable_workbook <- function(fixture, evidence = NULL) {
   hydrate_session_state(parse_concert_export(path))$state
 }
 
-test_that("WQX evidence and query attribution survive a real workbook hydration", {
+test_that("WQX evidence survives a real workbook hydration without fallback evidence", {
   fixture <- wqx_portable_fixture()
   restored <- wqx_portable_workbook(fixture)
   fields <- c(wqx_review_columns(fixture$df), "lookup_evidence_columns",
     "pubchem_query", "pubchem_query_details", "pubchem_dtxsid_candidates",
     "resolver_query", "resolver_query_details", "resolver_dtxsid_candidate")
-  for (field in fields) expect_equal(restored$resolution_state[[field]], fixture$df[[field]])
+  # An all-NA column reads back from the workbook as logical, so compare the text.
+  for (field in fields) {
+    expect_equal(as.character(restored$resolution_state[[field]]), as.character(fixture$df[[field]]), info = field)
+  }
   expect_equal(restored$resolution_state[ names(fixture$raw) ], fixture$raw)
   expect_equal(restored$raw[ names(fixture$raw) ], fixture$raw)
   expect_equal(restored$resolution_state$original_row_id, c("11", "22"))
@@ -78,14 +73,10 @@ test_that("WQX evidence and query attribution survive a real workbook hydration"
   expect_false(any(after$dtxsid %in% c("DTXSID999", "DTXSID998")))
   expect_equal(after$dtxsid[after$role == "vocabulary_cas_candidate"],
     c("DTXSID101", "DTXSID102", "DTXSID103"))
-  expect_equal(after$query[after$source == "pubchem"], "Arsenic")
-  expect_equal(after$role[after$source == "pubchem"], "vocabulary_name_candidate")
-  expect_equal(after$query[after$source == "resolver"], c("Arsenic", "Arsenick"))
-  expect_equal(after$role[after$source == "resolver"], c("vocabulary_name_candidate", "candidate"))
-  details <- jsonlite::fromJSON(restored$resolution_state$pubchem_query_details[1])
-  expect_equal(details$query, c("Arsenick", "Arsenic"))
-  expect_equal(details$role, c("original", "wqx_canonical"))
-  expect_equal(details$original_row_id, c("11", "11"))
+  # The fallbacks never query WQX rows (#203), so only vocabulary evidence persists.
+  expect_false(any(after$source %in% c("pubchem", "resolver")))
+  expect_true(all(is.na(restored$resolution_state$pubchem_query_details)))
+  expect_true(all(is.na(restored$resolution_state$resolver_query_details)))
   expect_true(all(is.na(restored$resolution_state$consensus_dtxsid)))
 })
 
@@ -109,9 +100,8 @@ test_that("imported no-hit decisions and acknowledgments do not cover changed WQ
   expect_identical(acknowledged$decisions, evidence$decisions)
   expect_equal(compare_review_decision(acknowledged, "wqx-portable", scope, changed)$status, "acknowledged")
   query_changed <- imported
-  details <- jsonlite::fromJSON(query_changed$pubchem_query_details[1], simplifyVector = FALSE)
-  details[[2]]$role <- "original"
-  query_changed$pubchem_query_details[1] <- as.character(jsonlite::toJSON(details, auto_unbox = TRUE))
+  query_changed$pubchem_query_details[1] <- as.character(jsonlite::toJSON(list(list(query = "Arsenick",
+    role = "original", source_column = "name", original_row_id = "11", status = "no_hit")), auto_unbox = TRUE))
   expect_equal(compare_review_decision(acknowledged, "wqx-portable", scope,
     review_evidence_snapshot(query_changed, row_indices = 1L, scope_cols = cols))$status, "changed")
   unavailable <- imported
@@ -168,4 +158,18 @@ test_that("generated replay keeps WQX evidence, source lineage and deferred base
     "wqx-replay", scope, replayed)$status, "unchanged")
   expect_identical(normalize_review_candidates(restored$resolution_state), normalize_review_candidates(fixture$df))
   expect_true(all(is.na(result$data$consensus_dtxsid)))
+})
+
+test_that("stored WQX-canonical query records from older states still read as vocabulary candidates", {
+  # 0.7.x queried WQX canonical names; saved states keep those records after #203 stopped it.
+  df <- tibble::tibble(name = "Arsenick", consensus_status = "wqx", consensus_dtxsid = NA_character_,
+    pubchem_query = "Arsenick; Arsenic", pubchem_dtxsid_candidates = "12:DTXSID104",
+    pubchem_query_details = as.character(jsonlite::toJSON(list(
+      list(query = "Arsenick", role = "original", status = "no_hit", candidates = list()),
+      list(query = "Arsenic", role = "wqx_canonical", status = "hit", candidates = list("12:DTXSID104"))
+    ), auto_unbox = TRUE)))
+  candidates <- normalize_review_candidates(df)
+  expect_identical(candidates$role[candidates$source == "pubchem"], "vocabulary_name_candidate")
+  expect_identical(candidates$query[candidates$source == "pubchem"], "Arsenic")
+  expect_identical(candidates$dtxsid[candidates$source == "pubchem"], "DTXSID104")
 })

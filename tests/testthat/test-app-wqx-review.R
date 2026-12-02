@@ -24,8 +24,8 @@ test_that("actual app preserves WQX candidates through scoped GUI review and rer
       expect_identical(baseline$wqx_cas_lookup_status, c("candidate", "missing", "candidate"))
       expect_true(all(is.na(baseline$consensus_dtxsid)))
       expect_false(any(identity_review_state(baseline)$identity_eligible))
-      expect_identical(baseline$resolver_query,
-        c("Arsenick; Arsenic", "DO; Dissolved oxygen", "TETRACYCLINES; Tetracycline"))
+      # WQX rows are never sent to the resolver fallback (#203).
+      expect_true(all(is.na(baseline$resolver_query)))
       expect_equal(nrow(pending_rows(list(resolution_state = baseline, merged_chemical_tags = data_store$column_tags))), 3L)
 
       session$setInputs(`results-expert_override_click` = list(row = 1L))
