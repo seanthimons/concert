@@ -1734,6 +1734,21 @@ test_that("tied name hits are broken by other sources or sent to review", {
   expect_equal(result$consensus_dtxsid, c("DTXSID8031865", NA, NA))
 })
 
+test_that("a settled name tie keeps the settled DTXSID's name, not every tied name (#203)", {
+  ties <- "DTXSID40892486; DTXSID8031865"
+  df <- data.frame(
+    dtxsid_Name = NA_character_,
+    tied_dtxsids_Name = ties,
+    preferredName_Name = c("PFOA anion; PFOA", "PFOA anion; PFOA", "PFOA anion; PFOA", "Name; with; semicolons"),
+    dtxsid_CAS = c("DTXSID8031865", "DTXSID7020182", NA, "DTXSID8031865"),
+    stringsAsFactors = FALSE
+  )
+  result <- classify_consensus(df, c("dtxsid_Name", "dtxsid_CAS"))
+  expect_equal(result$dtxsid_Name, c("DTXSID8031865", NA, NA, "DTXSID8031865"))
+  # Unsettled ties keep every name for review; a name that cannot be lined up is dropped, not guessed.
+  expect_equal(result$preferredName_Name, c("PFOA", "PFOA anion; PFOA", "PFOA anion; PFOA", NA))
+})
+
 test_that("find_name_ties keeps only names with several top-rank DTXSIDs", {
   # The API echoes the matched synonym, not the query, as searchValue.
   stub <- function(names) {

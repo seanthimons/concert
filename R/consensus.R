@@ -179,8 +179,17 @@ classify_consensus <- function(df, dtxsid_cols) {
       others <- vapply(dtxsid_cols[-j], function(col) as.character(df[[col]][i]), character(1))
       others <- unique(others[!is.na(others)])
       if (length(others) == 0) next
-      if (all(others %in% strsplit(df[[tie_col]][i], "; ", fixed = TRUE)[[1]])) {
+      tied_ids <- strsplit(df[[tie_col]][i], "; ", fixed = TRUE)[[1]]
+      if (all(others %in% tied_ids)) {
         df[[dtxsid_cols[j]]][i] <- others[1]
+        # The name column held every tied name, joined in the same order as the DTXSIDs. Keep the
+        # settled DTXSID's name, or NA when a name itself holds "; " and the positions cannot line up.
+        name_col <- source_field_column(dtxsid_cols[j], "preferredName")
+        if (name_col %in% names(df) && !is.na(df[[name_col]][i])) {
+          tied_names <- strsplit(df[[name_col]][i], "; ", fixed = TRUE)[[1]]
+          aligned <- length(tied_names) == length(tied_ids)
+          df[[name_col]][i] <- if (aligned) tied_names[match(others[1], tied_ids)] else NA_character_
+        }
       } else {
         tie_conflict[i] <- TRUE
       }
