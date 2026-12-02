@@ -1,23 +1,20 @@
+# Rows the fallback lookups query: unresolved rows without a DTXSID. WQX rows are left out. Their
+# names are vocabulary terms, often aggregates such as Alkalinity, so a name lookup returns a wrong
+# single substance, and the candidate it adds changes reviewed evidence on every run (#203).
+fallback_rows <- function(df) {
+  ids <- df$consensus_dtxsid
+  which(df$consensus_status %in% c("error", "unresolvable") & (is.na(ids) | !nzchar(trimws(ids))))
+}
+
 unresolved_name_queries <- function(df, name_cols, original_data = NULL) {
   name_cols <- intersect(name_cols, names(df))
   empty <- list(rows = integer(), names = character(), role = character(), source_column = character(),
                 original_row_id = character())
   if (!length(name_cols) || !nrow(df)) return(empty)
-  ids <- df$consensus_dtxsid
-  unresolved <- which(df$consensus_status %in% c("error", "unresolvable", "wqx") &
-                        (is.na(ids) | !nzchar(trimws(ids))))
+  unresolved <- fallback_rows(df)
   if (!length(unresolved)) return(empty)
-  result <- empty
-  append_query <- function(rows, query, role, column) {
-    result$rows <<- c(result$rows, rows)
-    result$names <<- c(result$names, trimws(as.character(query)))
-    result$role <<- c(result$role, rep(role, length(rows)))
-    result$source_column <<- c(result$source_column, rep(column, length(rows)))
-    lineage <- if ("original_row_id" %in% names(df)) as.character(df$original_row_id[rows]) else rep(NA_character_, length(rows))
-    result$original_row_id <<- c(result$original_row_id, lineage)
-  }
-  # Keep the original first-Name behavior. Canonical queries supplement this
-  # input; they never replace it or substitute an unsplit parent for a part.
+  # Query the first Name column, as the source wrote it when that row is known.
+  # A split multi-analyte part keeps its own name, never the unsplit parent.
   column <- name_cols[1]
   original <- as.character(df[[column]][unresolved])
   if (!is.null(original_data) && column %in% names(original_data) && "original_row_id" %in% names(df)) {
@@ -32,71 +29,11 @@ unresolved_name_queries <- function(df, name_cols, original_data = NULL) {
     available <- !is.na(values) & nzchar(trimws(values))
     original[which(valid)[available]] <- values[available]
   }
-  append_query(unresolved, original, "original", column)
-  for (column in name_cols) {
-    canonical <- rep(NA_character_, length(unresolved))
-    if ("lookup_evidence_columns" %in% names(df)) {
-      # The registry owns generated fields, including arbitrarily repeated
-      # collision suffixes. Raw columns that resemble lookup output are never
-      # evidence. Bind each generated WQX input back to its tagged source.
-      for (lookup_col in find_dtxsid_cols(df)) {
-        input_col <- source_field_column(lookup_col, "wqx_input_name")
-        if (input_col %in% names(df)) {
-          associated <- !is.na(df[[input_col]][unresolved]) &
-            !is.na(df[[column]][unresolved]) &
-            as.character(df[[input_col]][unresolved]) == as.character(df[[column]][unresolved])
-        } else {
-          # Older registered lookup records may lack WQX input attribution.
-          # Only an unambiguous generated suffix can identify their source.
-          belongs <- vapply(name_cols, function(name) {
-            base <- paste0("dtxsid_lookup_", name)
-            identical(lookup_col, paste0("dtxsid_", name)) ||
-              (startsWith(lookup_col, base) &&
-                 grepl("^(_lookup)*$", substring(lookup_col, nchar(base) + 1L))) ||
-              (identical(lookup_col, "dtxsid") && length(name_cols) == 1L)
-          }, logical(1))
-          associated <- rep(sum(belongs) == 1L && isTRUE(belongs[match(column, name_cols)]), length(unresolved))
-        }
-        tier_col <- source_field_column(lookup_col, "source_tier")
-        if (!tier_col %in% names(df)) next
-        associated <- associated & is_wqx_tier(df[[tier_col]][unresolved])
-        canonical_col <- source_field_column(lookup_col, "wqx_name")
-        if (canonical_col %in% names(df)) {
-          candidate <- as.character(df[[canonical_col]][unresolved])
-        } else {
-          preferred <- source_field_column(lookup_col, "preferredName")
-          tier <- source_field_column(lookup_col, "source_tier")
-          if (!all(c(preferred, tier) %in% names(df))) next
-          candidate <- ifelse(is_wqx_tier(df[[tier]][unresolved]), as.character(df[[preferred]][unresolved]), NA_character_)
-        }
-        fill <- associated & (is.na(canonical) | !nzchar(trimws(canonical))) &
-          !is.na(candidate) & nzchar(trimws(candidate))
-        canonical[fill] <- candidate[fill]
-      }
-    } else {
-      suffixes <- c(paste0("_lookup_", column), paste0("_", column), if (length(name_cols) == 1L) "")
-      # A generated collision-safe field owns the evidence, even when empty;
-      # never fall back into the raw input column it was created to protect.
-      if (paste0("wqx_name_lookup_", column) %in% names(df)) suffixes <- suffixes[1L]
-      for (suffix in suffixes) {
-        canonical_col <- paste0("wqx_name", suffix)
-        if (canonical_col %in% names(df) && !canonical_col %in% name_cols) {
-          candidate <- as.character(df[[canonical_col]][unresolved])
-        } else {
-          preferred <- paste0("preferredName", suffix)
-          tier <- paste0("source_tier", suffix)
-          if (!all(c(preferred, tier) %in% names(df))) next
-          candidate <- ifelse(grepl("^wqx_", df[[tier]][unresolved]), as.character(df[[preferred]][unresolved]), NA_character_)
-        }
-        fill <- (is.na(canonical) | !nzchar(trimws(canonical))) & !is.na(candidate) & nzchar(trimws(candidate))
-        canonical[fill] <- candidate[fill]
-      }
-    }
-    keep <- !is.na(canonical) & nzchar(trimws(canonical)) &
-      (is.na(original) | tolower(trimws(canonical)) != tolower(trimws(original)))
-    append_query(unresolved[keep], canonical[keep], "wqx_canonical", column)
-  }
-  result
+  n <- length(unresolved)
+  lineage <- rep(NA_character_, n)
+  if ("original_row_id" %in% names(df)) lineage <- as.character(df$original_row_id[unresolved])
+  list(rows = unresolved, names = trimws(original), role = rep("original", n), source_column = rep(column, n),
+       original_row_id = lineage)
 }
 
 fallback_join <- function(values) {
@@ -154,11 +91,7 @@ add_pubchem_candidates <- function(df, name_cols, original_data = NULL,
     df$pubchem_query[row] <- fallback_join(query)
     df$pubchem_cid_candidates[row] <- fallback_join(unlist(cid_results[query], use.names = FALSE))
     df$pubchem_dtxsid_candidates[row] <- fallback_join(unlist(candidate_results[query], use.names = FALSE))
-    # An empty alternate query never hides a successful query. Failures remain
-    # in the summary as well as in the exact attributed query records.
-    status <- unique(unname(statuses[query]))
-    if ("hit" %in% status) status <- status[status != "no_hit"]
-    df$pubchem_lookup_status[row] <- fallback_join(status)
+    df$pubchem_lookup_status[row] <- fallback_join(unique(unname(statuses[query])))
     df$pubchem_query_details[row] <- fallback_query_details(info, indices, statuses, candidate_results, cid_results)
   }
 
@@ -172,8 +105,6 @@ add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
   df$parent_dtxsid_candidates <- NA_character_
   df$parent_lookup_status <- NA_character_
   queries_info <- unresolved_name_queries(df, name_cols, original_data)
-  original <- queries_info$role == "original"
-  queries_info <- lapply(queries_info, function(values) values[original])
   rows <- queries_info$rows
   if (!length(rows)) return(df)
 
@@ -405,11 +336,7 @@ add_resolver_candidates <- function(
   df$resolver_query <- NA_character_
   df$resolver_query_details <- NA_character_
   info <- unresolved_name_queries(df, name_cols, original_data)
-  unresolved <- which(
-    df$consensus_status %in%
-      c("error", "unresolvable", "wqx") &
-      (is.na(df$consensus_dtxsid) | !nzchar(trimws(df$consensus_dtxsid)))
-  )
+  unresolved <- fallback_rows(df)
   for (column in intersect(cas_cols, names(df))) {
     query <- trimws(as.character(df[[column]][unresolved]))
     # Only complete, checksum-valid CAS RNs; never rescue digits from structures or mixtures.

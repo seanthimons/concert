@@ -193,8 +193,10 @@ test_that("repeated CAS queries are deduplicated without losing row or column ev
     public_fn = identity
   )
   expect_identical(queried, "67-56-1")
-  expect_identical(out$resolver_dtxsid_candidate, rep("DTXSID1020323", 3L))
-  for (i in seq_len(nrow(df))) {
+  # The WQX row shares the CAS but is never queried (#203).
+  expect_identical(out$resolver_dtxsid_candidate, c(rep("DTXSID1020323", 2L), NA))
+  expect_true(is.na(out$resolver_query_details[3]))
+  for (i in 1:2) {
     details <- jsonlite::fromJSON(out$resolver_query_details[i])
     expect_identical(details$source_column, c("cas", "alternate_cas"))
     expect_identical(details$original_row_id, rep(as.character(df$original_row_id[i]), 2L))
@@ -350,16 +352,17 @@ test_that("CTX fallback answers, misses included, are cached; failed queries are
 test_that("resolver and CTX candidates on one row keep separate statuses", {
   df <- tibble::tibble(
     name = c("GenX", paste0("chem", 1:1000)),
-    wqx_name_name = c("chem1000", rep(NA, 1000)),
-    consensus_status = c("wqx", rep("error", 1000)),
+    cas = c("7732-18-5", rep(NA, 1000)),
+    consensus_status = "error",
     consensus_dtxsid = NA_character_
   )
   hit <- function(q) list(result = "FOUND", query = q, resolvedBy = "Name", chemical = list(sid = "DTXSID1", name = q))
-  # GenX is in the first chunk of 1000, which fails; its canonical name chem1000 is answered in the second.
+  # GenX is in the first chunk of 1000, which fails; its source CAS is answered in the second.
   lookup <- function(ids, tidy) if ("GenX" %in% ids) stop("502") else lapply(ids, hit)
   out <- suppressMessages(add_resolver_candidates(
     df,
     "name",
+    cas_cols = "cas",
     lookup_fn = lookup,
     public_fn = function(ids) character(),
     ctx_fn = ctx_stub(new.env()),
@@ -448,8 +451,7 @@ test_that("a failed resolver batch is answered by the local DSSTox build before 
   .search_failures$rows <- list()
   df <- tibble::tibble(
     name = c("GenX", "A/B", "Tantalum", "Flaky", "C/D"),
-    wqx_name_name = c("Tantalum", rep(NA, 4)),
-    consensus_status = c("wqx", rep("error", 4)),
+    consensus_status = "error",
     consensus_dtxsid = NA_character_
   )
   asked <- new.env()
