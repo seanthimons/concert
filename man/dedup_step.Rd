@@ -13,8 +13,8 @@ dedup_step(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5)
 
 \item{...}{Additional arguments passed to \code{step_fn} (e.g., \code{tag_map}).}
 
-\item{dedup_cols}{Character vector of column names to dedup on. The composite
-key is constructed by pasting these column values together.}
+\item{dedup_cols}{Character vector of column names to dedup on. Rows are grouped
+when their values in all of these columns are equal, with NA equal to NA.}
 
 \item{uniqueness_threshold}{Numeric in \verb{[0, 1]}. If n_distinct/n_total exceeds
 this value, skip dedup and call the step directly. Default: 0.5.}

@@ -224,8 +224,8 @@ remap_audit_to_parent <- function(audit_slice, parent_map) {
 #' @param step_fn Step function to call. Must return \code{list(cleaned_data, audit_trail)}.
 #' @param df Full parent dataframe to process.
 #' @param ... Additional arguments passed to \code{step_fn} (e.g., \code{tag_map}).
-#' @param dedup_cols Character vector of column names to dedup on. The composite
-#'   key is constructed by pasting these column values together.
+#' @param dedup_cols Character vector of column names to dedup on. Rows are grouped
+#'   when their values in all of these columns are equal, with NA equal to NA.
 #' @param uniqueness_threshold Numeric in `[0, 1]`. If n_distinct/n_total exceeds
 #'   this value, skip dedup and call the step directly. Default: 0.5.
 #' @return List with \code{cleaned_data} (same row count as \code{df}) and
@@ -233,12 +233,9 @@ remap_audit_to_parent <- function(audit_slice, parent_map) {
 #'   \code{step_fn(df, ...)} directly.
 #' @export
 dedup_step <- function(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5) {
-  # Build composite dedup key: NA values become "__NA__" sentinel (T-37-02)
-  key_parts <- lapply(dedup_cols, function(col) {
-    vals <- df[[col]]
-    ifelse(is.na(vals), "__NA__", as.character(vals))
-  })
-  key_vec <- do.call(paste0, key_parts)
+  # Group rows by their values in the dedup columns, with NA equal to NA. Pasting the values
+  # together let ("ab", "c") and ("a", "bc"), or NA and the text "__NA__", share a key.
+  key_vec <- vctrs::vec_group_id(df[dedup_cols])
 
   n_total <- length(key_vec)
   unique_keys <- unique(key_vec)
