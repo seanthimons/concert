@@ -313,7 +313,8 @@ structure_parent_error_rows <- function(df) {
 # The chemi resolver reaches DSSTox records the public CTX API lacks (e.g.
 # Prochloraz-d4, DTXSID801539501), so hits are review candidates only and
 # carry whether the DTXSIDs are in the public DSSTox build (public, not_public,
-# some_public when a query has several hits, unverified, no_hit, error).
+# some_public when a query has several hits, unverified, no_hit, error). structure_match is added
+# when a candidate came from the name parsed into a structure and matched by InChIKey.
 # Queries in a resolver batch that failed are looked up in the local DSSTox build when it is
 # installed (dsstox_public marks the candidates it found), and the ones it does not hold are asked
 # of the public CTX search, one exact-match GET each: ctx_public marks the candidates it found and
@@ -414,14 +415,18 @@ add_resolver_candidates <- function(
   statuses <- stats::setNames(rep("no_hit", length(queries)), queries)
   candidate_results <- name_results <- stats::setNames(vector("list", length(queries)), queries)
   public <- character()
-  # Identifier matches only; an InChIKey inferred from the name is not proof
-  # of source identity. DUPLICATE still carries an attributed candidate.
-  ok <- Filter(function(h) isTRUE(h$result %in% c("FOUND", "DUPLICATE")) &&
-    !is.null(h$chemical$sid) && isTRUE(h$resolvedBy %in% c("Name", "CAS", "DTXSID")), hits)
+  # Identifier matches, plus InChIKey matches: the resolver parses a systematic name into a
+  # structure and finds its record by InChIKey (#206). A formula or abbreviation parses too
+  # (PP -> Diphosphane), so an InChIKey hit counts only for a query with a run of four lowercase
+  # letters, and is marked structure_match for review. DUPLICATE still carries an attributed candidate.
+  by_structure <- function(h) isTRUE(h$resolvedBy %in% "InChIKey") && grepl("[a-z]{4,}", as.character(h$query))
+  ok <- Filter(function(h) isTRUE(h$result %in% c("FOUND", "DUPLICATE")) && !is.null(h$chemical$sid) &&
+    (isTRUE(h$resolvedBy %in% c("Name", "CAS", "DTXSID")) || by_structure(h)), hits)
   hit <- tibble::tibble(
     query = vapply(ok, function(h) as.character(h$query), character(1)),
     sid = vapply(ok, function(h) as.character(h$chemical$sid), character(1)),
     name = vapply(ok, function(h) as.character(h$chemical$name %||% NA_character_), character(1)))
+  structure_queries <- unique(hit$query[vapply(ok, by_structure, logical(1))])
   hit <- hit[!duplicated(hit[c("query", "sid")]), ]
   if (nrow(hit)) {
     public <- tryCatch(public_fn(unique(hit$sid)), error = function(e) {
@@ -439,6 +444,7 @@ add_resolver_candidates <- function(
         n <- sum(selected$sid %in% public)
         if (n == nrow(selected)) "public" else if (n == 0L) "not_public" else "some_public"
       }
+      if (query %in% structure_queries) statuses[query] <- paste(statuses[query], "structure_match", sep = "; ")
       if (failed) statuses[query] <- paste(statuses[query], "error", sep = "; ")
     } else if (failed) statuses[query] <- "error"
   }
@@ -479,6 +485,7 @@ add_resolver_candidates <- function(
         n <- sum(checked %in% public)
         if (n == length(checked)) "public" else if (n == 0L) "not_public" else "some_public"
       }
+      if (any(query %in% structure_queries)) status <- c(status, "structure_match")
       status <- c(status, intersect(c("dsstox_public", "ctx_public"), statuses[query]))
       if (any(grepl("error", statuses[query], fixed = TRUE))) status <- c(status, "error")
     }
