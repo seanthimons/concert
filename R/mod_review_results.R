@@ -3213,7 +3213,7 @@ mod_review_results_server <- function(id, data_store) {
         incProgress(0.3, detail = "Scanning for non-ASCII characters...")
 
         # Run QC on current resolution state
-        qc_results <- perform_unicode_qc(data_store$resolution_state)
+        qc_results <- perform_unicode_qc(data_store$resolution_state, unicode_qc_skip_columns(data_store))
         data_store$qc_results <- qc_results
 
         incProgress(0.7, detail = "Complete")

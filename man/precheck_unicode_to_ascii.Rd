@@ -4,16 +4,18 @@
 \alias{precheck_unicode_to_ascii}
 \title{Pre-check predicate for unicode_to_ascii step}
 \usage{
-precheck_unicode_to_ascii(df)
+precheck_unicode_to_ascii(df, cols = NULL)
 }
 \arguments{
 \item{df}{Dataframe to check.}
+
+\item{cols}{Optional column names to scan. \code{NULL} scans every character column.}
 }
 \value{
 list(should_run = logical, est_changes = integer).
 }
 \description{
-Performs a cheap vectorized scan of all character columns using
+Performs a cheap vectorized scan of character columns using
 \code{stringi::stri_enc_isascii()} to determine if any non-ASCII values
 exist that \code{clean_unicode()} would transform.
 }

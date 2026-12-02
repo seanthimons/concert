@@ -155,7 +155,9 @@ stage_clean <- function(state, multi_analyte_resolutions = NULL, value_correctio
       input_data,
       chemical_tag_map,
       state$reference_lists,
-      mask = cleaning_steps
+      mask = cleaning_steps,
+      # Unicode folding is limited to tagged columns, as in the app, so untagged keys keep the source text.
+      unicode_cols = names(state$tag_map)
     )
   }
   cleaning_result$audit_trail <- dplyr::bind_rows(correction_audit, cleaning_result$audit_trail)

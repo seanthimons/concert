@@ -359,15 +359,16 @@ build_skip_result <- function(df, step_name) {
 
 #' Pre-check predicate for unicode_to_ascii step
 #'
-#' Performs a cheap vectorized scan of all character columns using
+#' Performs a cheap vectorized scan of character columns using
 #' \code{stringi::stri_enc_isascii()} to determine if any non-ASCII values
 #' exist that \code{clean_unicode()} would transform.
 #'
 #' @param df Dataframe to check.
+#' @param cols Optional column names to scan. `NULL` scans every character column.
 #' @return list(should_run = logical, est_changes = integer).
 #' @keywords internal
-precheck_unicode_to_ascii <- function(df) {
-  char_cols <- names(df)[vapply(df, is.character, logical(1))]
+precheck_unicode_to_ascii <- function(df, cols = NULL) {
+  char_cols <- unicode_step_columns(df, cols)
   if (length(char_cols) == 0) {
     return(list(should_run = FALSE, est_changes = 0L))
   }
@@ -2583,6 +2584,8 @@ detect_non_ascii_chars <- function(x) {
 #' - What specific Unicode characters were found (with codepoints and counts)
 #'
 #' @param df Dataframe to scan (typically post-curation resolution_state)
+#' @param skip_cols Optional column names to leave out, such as untagged source columns that the
+#'   cleaning step keeps as written.
 #' @return List with: rows_with_non_ascii (integer), row_indices (integer vector),
 #'   unhandled_chars (named list keyed by "U+XXXX")
 #'
@@ -2593,7 +2596,7 @@ detect_non_ascii_chars <- function(x) {
 #' result$row_indices  # => c(2)
 #' result$unhandled_chars[["U+03B1"]]$count  # => 1
 #' @export
-perform_unicode_qc <- function(df) {
+perform_unicode_qc <- function(df, skip_cols = NULL) {
   # Handle empty dataframe
   if (nrow(df) == 0 || ncol(df) == 0) {
     return(list(
@@ -2604,7 +2607,7 @@ perform_unicode_qc <- function(df) {
   }
 
   # Get character columns
-  char_cols <- names(df)[sapply(df, is.character)]
+  char_cols <- setdiff(names(df)[sapply(df, is.character)], skip_cols)
 
   # Handle no character columns
   if (length(char_cols) == 0) {
@@ -2690,6 +2693,9 @@ perform_unicode_qc <- function(df) {
 #' @param mask Optional named list of logicals switching cleaning steps on or off
 #'   (`unicode`, `whitespace`, `cas`, `names`, `synonyms`, `isotopes`, `multi`, `chiral`,
 #'   `truncated`, `bare_formula`, `reference_flags`). Missing entries use the defaults.
+#' @param unicode_cols Optional column names for the Unicode-to-ASCII step. `NULL` (default)
+#'   converts every character column. The app and [curate_headless()] pass the tagged columns,
+#'   so untagged columns such as site or sample IDs keep the source text.
 #' @return List with cleaned_data (tibble), audit_trail (tibble), and new_tags (list)
 #'
 #' @examples
@@ -2704,14 +2710,16 @@ perform_unicode_qc <- function(df) {
 #' result <- run_cleaning_pipeline(df, tag_map)
 #' result$new_tags  # => list(cas_extract_name = "CASRN")
 #' @export
-run_cleaning_pipeline <- function(df, tag_map = NULL, reference_lists = NULL, use_dedup = TRUE, mask = NULL) {
+run_cleaning_pipeline <- function(df, tag_map = NULL, reference_lists = NULL, use_dedup = TRUE, mask = NULL,
+                                  unicode_cols = NULL) {
   run_cleaning_pipeline_masked(
     df = df,
     tag_map = tag_map,
     reference_lists = reference_lists,
     mask = mask,
     use_dedup = use_dedup,
-    respect_prechecks = TRUE
+    respect_prechecks = TRUE,
+    unicode_cols = unicode_cols
   )
 }
 
@@ -2744,6 +2752,12 @@ normalize_cleaning_step_mask <- function(mask = NULL) {
   normalized
 }
 
+# Character columns the Unicode-to-ASCII step converts: the named ones, or all when none are named.
+unicode_step_columns <- function(df, cols = NULL) {
+  char_cols <- names(df)[vapply(df, is.character, logical(1))]
+  if (is.null(cols)) char_cols else intersect(char_cols, cols)
+}
+
 rows_all_empty <- function(df, cols) {
   if (length(cols) == 0 || nrow(df) == 0) {
     return(rep(TRUE, nrow(df)))
@@ -2765,7 +2779,8 @@ run_cleaning_pipeline_masked <- function(
   reference_lists = NULL,
   mask = NULL,
   use_dedup = TRUE,
-  respect_prechecks = TRUE
+  respect_prechecks = TRUE,
+  unicode_cols = NULL
 ) {
   mask <- normalize_cleaning_step_mask(mask)
   reference_lists <- reference_lists %||% list()
@@ -2794,20 +2809,22 @@ run_cleaning_pipeline_masked <- function(
     out
   }
 
+  unicode_targets <- unicode_step_columns(df_work, unicode_cols)
   unicode_step_fn <- function(df_in, ...) {
     df_out <- df_in %>%
-      dplyr::mutate(dplyr::across(tidyselect::where(is.character), clean_unicode_cells))
+      dplyr::mutate(dplyr::across(tidyselect::all_of(unicode_targets), clean_unicode_cells))
     audit <- build_audit_trail(df_in, df_out, "unicode_to_ascii", function(field) {
       paste0("Convert unicode characters to ASCII equivalents (and collapse resulting spaces) in ", field)
     })
     list(cleaned_data = df_out, audit_trail = audit)
   }
 
-  if (mask$unicode && (!isTRUE(respect_prechecks) || precheck_unicode_to_ascii(df_work)$should_run)) {
+  unicode_needed <- !isTRUE(respect_prechecks) || precheck_unicode_to_ascii(df_work, unicode_targets)$should_run
+  if (mask$unicode && length(unicode_targets) && unicode_needed) {
     unicode_result <- run_step(
       unicode_step_fn,
       df_work,
-      dedup_cols = names(df_work)[vapply(df_work, is.character, logical(1))]
+      dedup_cols = unicode_targets
     )
     df_work <- unicode_result$cleaned_data
     audit_parts[[length(audit_parts) + 1]] <- unicode_result$audit_trail
