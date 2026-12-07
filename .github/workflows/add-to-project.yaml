@@ -14,7 +14,7 @@ permissions:
 jobs:
   add:
     name: Add to project
-    uses: seanthimons/baseline/.github/workflows/add-to-project.yaml@6390d0d0d52ab8eba81d81ce75215c6dd2ab377d # v2.3.0
+    uses: seanthimons/baseline/.github/workflows/add-to-project.yaml@0361db90d5b630dc8d204fb83cc5d17b8925a348 # v2.3.1
     with:
       project-url: https://github.com/users/seanthimons/projects/4
     secrets:
