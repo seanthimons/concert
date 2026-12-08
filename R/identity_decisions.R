@@ -35,10 +35,18 @@ identity_evidence_columns <- function(df) {
 }
 
 identity_new_chemical_columns <- function(df) {
-  names(df)[grepl(paste0("^(consensus_|dtxsid($|_)|preferredName($|_)|source_tier($|_)|",
-    "match_tier($|_)|tied_dtxsids($|_)|lookup_evidence_columns$|source_id_|",
-    "resolver_|pubchem_|parent_|multi_analyte_|component_|isotope_|wqx_)|",
-    "(^|_)(name|cas|casrn|dtxsid|smiles|inchi|inchikey|formula|chemical|compound|substance)(_|$)"), names(df))]
+  chemical <- grep(
+    paste0(
+      "^(consensus_|dtxsid($|_)|preferredName($|_)|source_tier($|_)|",
+      "match_tier($|_)|tied_dtxsids($|_)|lookup_evidence_columns$|source_id_|",
+      "resolver_|pubchem_|parent_|multi_analyte_|component_|isotope_|wqx_)|",
+      "(^|_)(name|cas|casrn|dtxsid|smiles|inchi|inchikey|formula|chemical|compound|substance)(_|$)"
+    ),
+    names(df),
+    value = TRUE
+  )
+  # Desalting adds these outputs after review. Previously captured fields still contribute through the saved column list.
+  grep("^parent_(dtxsid|name|casrn|status)_(qsar_ready|ms_ready)$", chemical, invert = TRUE, value = TRUE)
 }
 
 identity_fingerprint_values <- function(df, row, cols, version) {

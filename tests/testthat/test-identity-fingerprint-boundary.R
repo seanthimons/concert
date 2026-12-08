@@ -51,6 +51,31 @@ test_that("scoped registered mixture remains accepted through actual harmonizati
   expect_false("unrelated_plot_label" %in% record$evidence_columns)
 })
 
+test_that("derived structure parents preserve accepted source identities", {
+  local_mocked_bindings(validate_manual_dtxsids = function(dtxsids, ...) {
+    tibble::tibble(dtxsid = dtxsids, is_valid = TRUE)
+  })
+  before <- fingerprint_fixture()
+  reviewed <- apply_identity_decisions(
+    list(resolution_state = before),
+    list(fingerprint_decision(before))
+  )$resolution_state
+  cache <- tibble::tibble(
+    dtxsid = "DTXSID123",
+    workflow = DESALT_WORKFLOWS,
+    parent_dtxsid = c("DTXSID456", "DTXSID789"),
+    parent_name = "Derived parent",
+    parent_casrn = "9-87-6",
+    parent_status = "parent"
+  )
+  with_parents <- add_structure_parents(reviewed, cache)$data
+
+  expect_identical(with_parents$parent_dtxsid_qsar_ready, "DTXSID456")
+  expect_identical(with_parents$parent_dtxsid_ms_ready, "DTXSID789")
+  expect_identical(identity_evidence_fingerprint(with_parents, 1), identity_evidence_fingerprint(reviewed, 1))
+  expect_true(identity_review_state(with_parents)$identity_eligible)
+})
+
 test_that("captured source context and new chemical evidence still invalidate decisions", {
   local_mocked_bindings(validate_manual_dtxsids = function(dtxsids, ...) {
     tibble::tibble(dtxsid = dtxsids, is_valid = TRUE)
