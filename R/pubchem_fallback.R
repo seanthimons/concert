@@ -52,7 +52,8 @@ fallback_query_details <- function(info, indices, statuses, candidates, cids = N
 # PubChem is a source of review candidates, not a source of accepted DTXSIDs.
 add_pubchem_candidates <- function(df, name_cols, original_data = NULL,
                                    search_fn = ComptoxR::pubchem_search,
-                                   synonyms_fn = ComptoxR::pubchem_synonyms) {
+                                   synonyms_fn = ComptoxR::pubchem_synonyms,
+                                   recorded = getOption("concert.pubchem_evidence")) {
   df$pubchem_query <- NA_character_
   df$pubchem_cid_candidates <- NA_character_
   df$pubchem_dtxsid_candidates <- NA_character_
@@ -65,7 +66,18 @@ add_pubchem_candidates <- function(df, name_cols, original_data = NULL,
   if (!length(queries)) return(df)
   statuses <- stats::setNames(rep("no_hit", length(queries)), queries)
   cid_results <- candidate_results <- stats::setNames(vector("list", length(queries)), queries)
+  if (!is.null(recorded)) {
+    cached <- sum(queries %in% names(recorded))
+    message(sprintf("[pubchem] %d recorded queries reused, %d pending", cached, length(queries) - cached))
+  }
   for (query in queries) {
+    if (!is.null(recorded)) {
+      evidence <- recorded[[query]]
+      statuses[query] <- if (is.null(evidence)) "pending" else evidence$status
+      cid_results[query] <- list(evidence$cids)
+      candidate_results[query] <- list(evidence$candidates)
+      next
+    }
     hits <- tryCatch(search_fn(query, type = "name"), error = function(e) e)
     if (inherits(hits, "error")) { statuses[query] <- "error"; next }
     cids <- unique(as.character(hits$cid))

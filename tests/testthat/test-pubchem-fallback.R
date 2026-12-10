@@ -27,6 +27,26 @@ test_that("PubChem fallback keeps all candidates separate from consensus", {
   expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
 })
 
+test_that("recorded PubChem responses preserve candidates and leave uncached names pending", {
+  withr::local_options(concert.pubchem_evidence = list(
+    Recorded = list(status = "hit", cids = "10", candidates = "10:DTXSID123"),
+    Missing = list(status = "no_hit", cids = character(), candidates = character())
+  ))
+  df <- tibble::tibble(
+    raw_name = c("Recorded", "Missing", "Unqueried"),
+    consensus_status = "error",
+    consensus_dtxsid = NA_character_
+  )
+  network <- function(...) stop("Unexpected network call")
+  out <- expect_message(
+    add_pubchem_candidates(df, "raw_name", search_fn = network, synonyms_fn = network),
+    "2 recorded queries reused, 1 pending"
+  )
+  expect_identical(out$pubchem_lookup_status, c("hit", "no_hit", "pending"))
+  expect_identical(out$pubchem_dtxsid_candidates, c("10:DTXSID123", NA_character_, NA_character_))
+  expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
+})
+
 test_that("PubChem candidates require complete valid CID and DTXSID pairs", {
   df <- tibble::tibble(
     raw_name = c("Example", "Example", "Resolved"),
