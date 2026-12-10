@@ -277,6 +277,10 @@ stage_curate <- function(
       pubchem,
       desalt
     ))
+    recorded_pubchem <- getOption("concert.pubchem_evidence")
+    if (isTRUE(pubchem) && !is.null(recorded_pubchem)) {
+      key <- digest::digest(list(key, recorded_pubchem))
+    }
     search_cache_path <- file.path(cache_dir, paste0("curation_", key, ".rds"))
     enrichment_cache_path <- file.path(shared_dir, "enrichment.rds")
     if (file.exists(search_cache_path)) {
