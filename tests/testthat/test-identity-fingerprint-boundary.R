@@ -146,3 +146,17 @@ test_that("malformed persisted identity versions fail closed", {
     expect_false(identity_review_state(df)$identity_eligible)
   }
 })
+test_that("identity membership can use the exact-ID detail endpoint when equality is unavailable", {
+  validate <- validate_manual_dtxsids
+  id <- "DTXSID123"
+  local_mocked_bindings(validate_manual_dtxsids = function(ids, lookup_fn) {
+    if (missing(lookup_fn)) lookup_fn <- function(query) stop("HTTP 503")
+    validate(ids, lookup_fn = lookup_fn)
+  })
+  exact <- function(query) tibble::tibble(dtxsid = query)
+  different <- function(query) tibble::tibble(dtxsid = "DTXSID456")
+  ambiguous <- function(query) tibble::tibble(dtxsid = c(query, query))
+  expect_true(validate_identity_membership(id, exact)$is_valid)
+  expect_identical(validate_identity_membership(id, different)$validation_status, "returned_id_mismatch")
+  expect_identical(validate_identity_membership(id, ambiguous)$validation_status, "ambiguous")
+})
