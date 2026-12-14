@@ -45,7 +45,8 @@ is_cas <- function(x) {
 #' The function extracts all digits, trims any leading zeros, formats the
 #' result into the standard "xx-yy-z" structure, and then validates it using
 #' the `is_cas()` check-digit algorithm.
-#' EC-formatted and explicitly EC/EINECS/ELINCS-labelled identifiers are rejected.
+#' EC-formatted identifiers, EC/EINECS/ELINCS labels and E-prefixed numeric
+#' identifiers such as SRS codes are rejected before stripping non-digits.
 #'
 #' @param x A character vector of potential CASRN strings.
 #'
@@ -76,7 +77,7 @@ as_cas <- function(x) {
   # their digits happen to satisfy the CAS checksum after reformatting.
   nocas <- grepl("^\\s*NO[_[:space:]-]*CAS(?:[_[:space:]-]|$)", x, ignore.case = TRUE, perl = TRUE)
   other_id <- grepl("(?<![0-9])[0-9]{3}-[0-9]{3}-[0-9](?![0-9])", x, perl = TRUE) |
-    grepl("^\\s*(EC|EINECS|ELINCS)\\b", x, ignore.case = TRUE, perl = TRUE)
+    grepl("^\\s*(EC|EINECS|ELINCS)\\b|\\bE[0-9]", x, ignore.case = TRUE, perl = TRUE)
 
   # Keep only digits, trim leading zeros; a CASRN has 5 to 10 digits
   digits <- sub("^0+", "", gsub("[^0-9]", "", x))

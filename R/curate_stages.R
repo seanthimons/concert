@@ -266,7 +266,7 @@ stage_curate <- function(
       state$ignored_identifier_cols,
       "source-id-v1",
       "synonym-list-v1",
-      "resolver-source-cas-v1",
+      "resolver-source-cas-v2",
       "resolver-structure-match-v1",
       "row-local-cas-evidence-v1",
       "qualifier-fallback-v1",
