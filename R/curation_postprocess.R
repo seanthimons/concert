@@ -70,14 +70,15 @@ postprocess_curation_candidates <- function(
     dtxsids = all_unique_dtxsids,
     existing_cache = enrichment_cache
   )
-  enrichment_cache <- enrich_result$cache
-  enrichment_failed <- enrich_result$failed_dtxsids
-
+  # Only the incoming cache knows which IDs have already had a synonym lookup.
   synonym_result <- enrich_synonyms(
     dtxsids = all_unique_dtxsids,
-    existing_cache = enrichment_cache
+    existing_cache = if ("synonyms" %in% names(enrichment_cache)) enrichment_cache[c("dtxsid", "synonyms")]
   )
-  enrichment_cache <- synonym_result$cache
+  enrichment_cache <- enrich_result$cache
+  synonyms <- synonym_result$cache
+  enrichment_cache$synonyms <- synonyms$synonyms[match(enrichment_cache$dtxsid, synonyms$dtxsid)]
+  enrichment_failed <- union(enrich_result$failed_dtxsids, synonym_result$failed_dtxsids)
 
   if (
     !is.null(resolution_state) &&
