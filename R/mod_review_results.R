@@ -158,6 +158,7 @@ derive_match_type <- function(df) {
   tier_label_map <- c(
     "exact" = "Exact Match",
     "exact_tied" = "Exact Match (Tied)",
+    "qualifier_fallback" = "Qualifier Fallback",
     "cas" = "CAS Lookup",
     "starts_with" = "Starts-With",
     "wqx_exact" = "WQX Exact",
@@ -184,6 +185,7 @@ review_filter_domain_levels <- function(column_name) {
     column_name,
     match_type = c(
       "Exact Match",
+      "Qualifier Fallback",
       "CAS Lookup",
       "Starts-With",
       "WQX Exact",

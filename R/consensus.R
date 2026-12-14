@@ -142,6 +142,9 @@ compute_qc_tier <- function(status, n_matched, n_total) {
 #' may add additional status values: "manual" (manually-entered DTXSID) and
 #' "unresolvable" (error persisting after retry).
 #'
+#' A qualifier fallback without confirming CAS evidence stays in `disagree`
+#' for manual review even when it is the only candidate.
+#'
 #' @param df Data frame with DTXSID columns from map_results_to_rows()
 #' @param dtxsid_cols Character vector of DTXSID column names to compare
 #' @return Original df with added columns: consensus_status, consensus_dtxsid,
@@ -291,10 +294,12 @@ classify_consensus <- function(df, dtxsid_cols) {
     }
   }
 
-  consensus_status[tie_conflict] <- "disagree"
-  consensus_dtxsid[tie_conflict] <- NA_character_
-  consensus_source[tie_conflict] <- NA_character_
-  qc_tier[tie_conflict] <- compute_qc_tier("disagree", 0L, row_k[tie_conflict])
+  # A stripped name alone cannot establish which qualified substance was meant.
+  held <- tie_conflict | qualifier_fallback_holds(df, dtxsid_cols)
+  consensus_status[held] <- "disagree"
+  consensus_dtxsid[held] <- NA_character_
+  consensus_source[held] <- NA_character_
+  qc_tier[held] <- compute_qc_tier("disagree", 0L, row_k[held])
 
   df$consensus_status <- consensus_status
   df$consensus_dtxsid <- consensus_dtxsid
@@ -314,8 +319,8 @@ classify_consensus <- function(df, dtxsid_cols) {
 #' Adds .pinned column (FALSE), .manual_entry column (FALSE), public
 #' row_flag column (NA_character_), and row_flag_reason column
 #' (NA_character_) if not already present. Also adds
-#' .resolution_method and .resolution_reason columns (NA_character_) for tracking
-#' how each row was resolved (per D-11).
+#' .resolution_method and .resolution_reason to track decisions. The reason
+#' records any hold for a stripped name without confirming CAS evidence.
 #'
 #' Valid .resolution_method values: "auto", "suggested-accept", "bulk-accept", "manual", NA.
 #'
@@ -339,7 +344,9 @@ init_resolution_state <- function(df) {
     df$.resolution_method <- NA_character_
   }
   if (!".resolution_reason" %in% names(df)) {
-    df$.resolution_reason <- NA_character_
+    reason <- rep(NA_character_, nrow(df))
+    reason[qualifier_fallback_holds(df, find_dtxsid_cols(df))] <- QUALIFIER_FALLBACK_HOLD
+    df$.resolution_reason <- reason
   }
   df
 }
@@ -501,6 +508,7 @@ get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = 
   tier_labels <- c(
     "exact" = "Exact match",
     "exact_tied" = "Exact match (tied)",
+    "qualifier_fallback" = "Qualifier fallback",
     "cas" = "CAS lookup",
     "starts_with" = "Starts-with",
     "miss" = "No match",
@@ -760,6 +768,9 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
   df$.pinned[row_idx] <- TRUE
   df$.resolution_method[row_idx] <- "manual"
   # The reviewer overrode the hold; its reason no longer describes the row (#127).
+  if (!is_wqx_evidence && df$.resolution_reason[row_idx] %in% c(QUALIFIED_CAS_HOLD, QUALIFIER_FALLBACK_HOLD)) {
+    df$consensus_status[row_idx] <- "manual"
+  }
   if (isTRUE(startsWith(df$.resolution_reason[row_idx], "held:"))) {
     df$.resolution_reason[row_idx] <- NA_character_
   }
@@ -820,6 +831,23 @@ apply_priority_chain <- function(df, priority_order, dtxsid_cols) {
 # classify_auto_resolve
 # ============================================================================
 
+QUALIFIER_FALLBACK_HOLD <- "held: stripped name requires matching CAS evidence"
+
+qualifier_fallback_holds <- function(df, dtxsid_cols) {
+  fallback <- cas <- unresolved <- rep(FALSE, nrow(df))
+  for (col in dtxsid_cols) {
+    tier <- df[[source_field_column(col, "source_tier")]]
+    if (is.null(tier)) {
+      next
+    }
+    stripped <- tier %in% "qualifier_fallback"
+    fallback <- fallback | stripped
+    unresolved <- unresolved | (stripped & is.na(df[[col]]))
+    cas <- cas | (tier %in% "cas" & !is.na(df[[col]]))
+  }
+  (fallback & !cas) | unresolved
+}
+
 qualified_cas_conflicts <- function(df, dtxsid_cols, column_tags, rows) {
   name_cols <- names(column_tags)[column_tags == "Name"]
   # Older runs moved isomer labels into formula_extract_* during cleaning.
@@ -860,8 +888,9 @@ QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS 
 #'   - Leave as disagree: best score < 0.70
 #'
 #' Rows are also held as disagree, with the reason in `.resolution_reason`,
-#' when WQX name evidence conflicts with the DTXSID candidates, when a
-#' CAS match conflicts with another match for an isomer or technical grade, or when a
+#' when WQX name evidence conflicts with the DTXSID candidates, when a stripped
+#' name lacks CAS confirmation, when a CAS match conflicts with another match
+#' for an isomer or technical grade, or when a
 #' would-be suggestion's name has token Jaccard similarity below 0.5 with the input
 #' (or either name is missing)
 #' (see [name_token_similarity()]). Held rows are never bulk-accepted.
@@ -937,11 +966,16 @@ classify_auto_resolve <- function(
   # Held rows stay disagree so bulk acceptance can never pick them. Reasons are
   # assigned after the loop: per-row data frame writes dominate its cost.
   held_reason <- rep(NA_character_, nrow(resolution_state))
+  fallback <- qualifier_fallback_holds(resolution_state, dtxsid_cols)
   cas_conflict <- qualified_cas_conflicts(resolution_state, dtxsid_cols, column_tags, disagree_idx)
   tier_cols <- intersect(vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier"), names(resolution_state))
   has_wqx_tier <- Reduce(`|`, lapply(tier_cols, function(col) is_wqx_tier(resolution_state[[col]])), rep(FALSE, nrow(resolution_state)))
 
   for (i in disagree_idx) {
+    if (fallback[i]) {
+      held_reason[i] <- QUALIFIER_FALLBACK_HOLD
+      next
+    }
     input_name <- as.character(resolution_state[[name_col]][i])
     if (is.na(input_name) || nchar(trimws(input_name)) == 0) {
       next
@@ -1138,6 +1172,7 @@ audit_bulk_accepted <- function(df, dtxsid_cols, column_tags) {
   suggested <- identity_col(df, ".suggested_column")
 
   rows <- which(identity_col(df, ".resolution_method") %in% "bulk-accept")
+  fallback <- qualifier_fallback_holds(df, dtxsid_cols)
   cas_conflict <- qualified_cas_conflicts(df, dtxsid_cols, column_tags, rows)
   blocked <- bulk_blocked_rows(df)
   tier_cols <- intersect(vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier"), names(df))
@@ -1168,6 +1203,8 @@ audit_bulk_accepted <- function(df, dtxsid_cols, column_tags) {
   for (i in rows) {
     reason[i] <- if (has_wqx_tier[i] && has_wqx_evidence_conflict(df, dtxsid_cols, i)) {
       "held: WQX name evidence conflicts with DTXSID candidates"
+    } else if (fallback[i]) {
+      QUALIFIER_FALLBACK_HOLD
     } else if (cas_conflict[i]) {
       QUALIFIED_CAS_HOLD
     } else if (!isTRUE(similarity[i] >= 0.5)) {

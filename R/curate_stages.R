@@ -269,6 +269,7 @@ stage_curate <- function(
       "resolver-source-cas-v1",
       "resolver-structure-match-v1",
       "row-local-cas-evidence-v1",
+      "qualifier-fallback-v1",
       identity_policy_version(),
       comptoxr_cache_version(),
       unname(tools::md5sum(file.path(resolve_curation_reference_cache_dir(), "wqx_dictionary.rds"))),

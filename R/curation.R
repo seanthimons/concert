@@ -202,7 +202,7 @@ search_exact <- function(unique_names) {
     searchValue = if (length(col_map$searchValue) > 0) raw[[col_map$searchValue[1]]] else NA_character_,
     dtxsid = if (length(col_map$dtxsid) > 0) raw[[col_map$dtxsid[1]]] else NA_character_,
     preferredName = if (length(col_map$preferredName) > 0) raw[[col_map$preferredName[1]]] else NA_character_,
-    searchName = if (length(col_map$searchName) > 0) raw[[col_map$searchName[1]]] else NA_character_,
+    searchName = if (length(col_map$searchName) > 0) as.character(raw[[col_map$searchName[1]]]) else NA_character_,
     rank = if (length(col_map$rank) > 0) as.integer(raw[[col_map$rank[1]]]) else NA_integer_
   )
 
@@ -734,8 +734,45 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
 # run_tiered_search
 # ============================================================================
 
-exact_tier <- function(exact_results) {
-  ifelse(is.na(exact_results[["tied_dtxsids"]] %||% NA), "exact", "exact_tied")
+# A second query never changes the cleaned name or strips nested nomenclature.
+qualifier_lookup_name <- function(x) {
+  suffix <- stringr::str_extract(x, r"((?:\([^()\[\]]*\)|\[[^()\[\]]*\])\s*$)")
+  base <- stringr::str_remove(x, paste0("(?:,\\s*|\\s+)", TECHNICAL_QUALIFIER_PATTERN, "\\s*$"))
+  enclosed <- stringr::str_detect(suffix, ISOMER_OR_GRADE_PATTERN) %in% TRUE
+  base[enclosed] <- substr(x[enclosed], 1L, nchar(x[enclosed]) - nchar(suffix[enclosed]))
+  base[base == x] <- NA_character_
+  base <- trimws(base)
+  base[!nzchar(base)] <- NA_character_
+  base
+}
+
+search_name_candidates <- function(dedup) {
+  hits <- search_exact(dedup$unique_names)
+  tied <- !is.na(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
+  hits$source_tier <- ifelse(tied, "exact_tied", "exact")
+  missed <- setdiff(dedup$unique_names, hits$searchValue[!is.na(hits$dtxsid) | tied])
+  keys <- dedup$dedup_key_map
+  eligible <- keys$tag_type == "Name" & !keys$row_idx %in% dedup$skipped_rows
+  qualified <- intersect(missed, keys$dedup_key[eligible])
+  query <- qualifier_lookup_name(qualified)
+  if (all(is.na(query))) {
+    return(list(hits = hits, missed = missed))
+  }
+  extra <- setdiff(query[!is.na(query)], dedup$unique_names)
+  candidates <- if (length(extra)) dplyr::bind_rows(hits, search_exact(extra)) else hits
+  # Keep ties as evidence. Only a corroborating CAS can settle a fallback.
+  pos <- match(query, candidates$searchValue)
+  found <- !is.na(query) & (!is.na(candidates$dtxsid[pos]) | !is.na(candidates[["tied_dtxsids"]][pos] %||% NA))
+  if (any(found)) {
+    fallback <- candidates[pos[found], ]
+    fallback$searchName <- query[found]
+    fallback$searchValue <- qualified[found]
+    fallback$source_tier <- "qualifier_fallback"
+    hits <- dplyr::bind_rows(hits[!hits$searchValue %in% qualified[found], ], fallback)
+    shared <- keys$dedup_key[keys$tag_type %in% c("Other", "Synonym")]
+    missed <- setdiff(missed, setdiff(qualified[found], shared))
+  }
+  list(hits = hits, missed = missed)
 }
 
 #' Run tiered search: exact -> CAS -> starts-with (3-char min)
@@ -747,16 +784,11 @@ run_tiered_search <- function(dedup_result) {
 
   # Tier 1: Exact match on names
   if (length(dedup_result$unique_names) > 0) {
-    exact_results <- search_exact(dedup_result$unique_names)
-
-    if (nrow(exact_results) > 0) {
-      exact_results$source_tier <- exact_tier(exact_results)
-      all_results[[length(all_results) + 1]] <- exact_results
+    candidates <- search_name_candidates(dedup_result)
+    missed_names <- candidates$missed
+    if (nrow(candidates$hits) > 0) {
+      all_results[[length(all_results) + 1]] <- candidates$hits
     }
-
-    # Identify misses
-    matched_names <- exact_results$searchValue[!is.na(exact_results$dtxsid) | !is.na(exact_results[["tied_dtxsids"]] %||% NA)]
-    missed_names <- setdiff(dedup_result$unique_names, matched_names)
 
     # Tier 2: CAS validation on exact misses
     if (length(missed_names) > 0) {
@@ -964,6 +996,11 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
   # and be mistaken for attributed vocabulary evidence by downstream readers.
   reserved_fields <- c("dtxsid", wqx_candidate_fields())
 
+  # A name and a synonym can share a key. Only Name cells use the stripped query.
+  fallback <- lookup_results$source_tier %in% "qualifier_fallback"
+  fallback_hits <- lookup_results[fallback, , drop = FALSE]
+  lookup_results <- lookup_results[!fallback, , drop = FALSE]
+
   # Build a fast lookup table: searchValue -> best result
   # Prefer resolved rows (non-NA dtxsid or preferredName) over unresolved, then lowest rank
   lookup_deduped <- lookup_results |>
@@ -975,6 +1012,12 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
 
   # Named list for O(1) lookup by searchValue
   lookup_idx <- stats::setNames(seq_len(nrow(lookup_deduped)), lookup_deduped$searchValue)
+  name_idx <- lookup_idx
+  if (nrow(fallback_hits)) {
+    blocked <- get_blocked_cleaning_rows(df)
+    name_idx[fallback_hits$searchValue] <- nrow(lookup_deduped) + seq_len(nrow(fallback_hits))
+    lookup_deduped <- dplyr::bind_rows(lookup_deduped, fallback_hits)
+  }
 
   message(sprintf(
     "[map_results_to_rows] Input: %d rows, %d lookup results (%d unique searchValues)",
@@ -1072,8 +1115,13 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       }
     } else {
       # Fill in results by direct index lookup
+      pos <- lookup_idx[col_keys$dedup_key]
+      if (nrow(fallback_hits) && all(col_keys[["tag_type"]] == "Name")) {
+        eligible <- !col_keys$row_idx %in% blocked
+        pos[eligible] <- name_idx[col_keys$dedup_key[eligible]]
+      }
       for (i in seq_len(nrow(col_keys))) {
-        match_pos <- lookup_idx[col_keys$dedup_key[i]]
+        match_pos <- pos[i]
         if (!is.na(match_pos)) assign_hit(col_keys$row_idx[i], match_pos)
       }
     }
@@ -1200,6 +1248,10 @@ search_failure_message <- function(summary, hint) {
 
 #' Orchestrate the full curation pipeline: dedup -> search -> map -> consensus -> resolution
 #'
+#' A missed Name with a trailing isomer or technical qualifier gets a second
+#' exact lookup without the qualifier. The original name stays intact. A
+#' `qualifier_fallback` hit needs a matching CAS hit or an explicit reviewer pick.
+#'
 #' @param clean_data The cleaned data frame (data_store$clean)
 #' @param column_tags Named list (col_name -> "Name"|"CASRN"|"Other"|"Synonym").
 #'   A "Synonym" column holds `;`-separated extra names for the row's own
@@ -1317,17 +1369,12 @@ run_curation_pipeline <- function(
 
   # Tier 1: Exact match on names
   if (length(dedup_result$unique_names) > 0) {
-    exact_results <- search_exact(dedup_result$unique_names)
-
-    if (nrow(exact_results) > 0) {
-      exact_results$source_tier <- exact_tier(exact_results)
-      all_results[[length(all_results) + 1]] <- exact_results
-      n_exact <- sum(!is.na(exact_results$dtxsid))
+    candidates <- search_name_candidates(dedup_result)
+    missed_names <- candidates$missed
+    if (nrow(candidates$hits) > 0) {
+      all_results[[length(all_results) + 1]] <- candidates$hits
+      n_exact <- sum(candidates$hits$source_tier == "exact" & !is.na(candidates$hits$dtxsid))
     }
-
-    # Tied names are matched too; consensus decides between their candidates.
-    matched_names <- exact_results$searchValue[!is.na(exact_results$dtxsid) | !is.na(exact_results[["tied_dtxsids"]] %||% NA)]
-    missed_names <- setdiff(dedup_result$unique_names, matched_names)
 
     if (!is.null(progress_callback)) {
       progress_callback(
@@ -1539,6 +1586,13 @@ run_curation_pipeline <- function(
 
   # Stage 5: Initialize resolution state
   resolved_df <- init_resolution_state(classified_df)
+  conflicts <- qualified_cas_conflicts(
+    resolved_df,
+    dtxsid_cols,
+    column_tags,
+    which(resolved_df$consensus_status == "disagree")
+  )
+  resolved_df$.resolution_reason[conflicts] <- QUALIFIED_CAS_HOLD
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
   if (isTRUE(pubchem)) {
