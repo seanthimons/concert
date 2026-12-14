@@ -31,6 +31,7 @@ re-reviewed (#128). It does not modify \code{df}.
 A row is listed when any of these holds:
 \itemize{
 \item WQX name evidence conflicts with the DTXSID candidates;
+\item a CAS match conflicts with another match for an isomer or technical grade;
 \item the accepted candidate's preferred name has token Jaccard similarity below
 0.5 with the input name, or either name is missing
 (see \code{\link[=name_token_similarity]{name_token_similarity()}});
