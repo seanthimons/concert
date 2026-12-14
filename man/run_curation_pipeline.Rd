@@ -66,5 +66,7 @@ synonym_diagnostics (columns that look comma-delimited), and
 search_failures (lookups whose API call failed; see \code{\link[=search_failure_summary]{search_failure_summary()}})
 }
 \description{
-Orchestrate the full curation pipeline: dedup -> search -> map -> consensus -> resolution
+A missed Name with a trailing isomer or technical qualifier gets a second
+exact lookup without the qualifier. The original name stays intact. A
+\code{qualifier_fallback} hit needs a matching CAS hit or an explicit reviewer pick.
 }

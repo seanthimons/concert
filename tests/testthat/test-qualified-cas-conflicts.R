@@ -101,3 +101,99 @@ test_that("a qualifier alone does not block agreement or a match without CAS evi
   result <- classify_auto_resolve(classify_consensus(df, cols), NULL, cols, tags)
   expect_identical(result$consensus_status, c("agree_caveat", "single", "auto_resolved"))
 })
+
+test_that("a stripped lookup is evidence only until confirmed by CAS or a reviewer (#209)", {
+  input <- tibble::tibble(
+    name = c("X (alpha)", "X (beta)", "X, technical grade", "X (gamma)", "X (delta)", "Y [technical]", "Z (S)"),
+    registry = c(NA, "a", "b", "b", "a", NA, "b")
+  )
+  tags <- list(name = "Name", registry = "CASRN")
+  queries <- character()
+  testthat::local_mocked_bindings(
+    search_exact = function(x) {
+      queries <<- c(queries, x)
+      tibble::tibble(
+        searchValue = x,
+        dtxsid = unname(c("X" = "DTXSID1", "X (gamma)" = "DTXSID2", "X (delta)" = "DTXSID2", "Y" = "DTXSID1")[x]),
+        preferredName = x,
+        searchName = x,
+        rank = 1L,
+        tied_dtxsids = ifelse(x == "Z (S)", "DTXSID1; DTXSID2", NA_character_)
+      )
+    },
+    validate_and_lookup_cas = function(x, ...) {
+      tibble::tibble(
+        original_cas = x,
+        is_valid = TRUE,
+        dtxsid = unname(c(a = "DTXSID1", b = "DTXSID2")[x]),
+        preferredName = x,
+        rank = 1L
+      )
+    },
+    add_resolver_candidates = function(df, ...) df
+  )
+  state <- run_curation_pipeline(input, tags)$results
+  expect_identical(queries, c(input$name, "X", "Y"))
+  expect_identical(state$name, input$name)
+  expect_identical(state$searchName_name[1:3], rep("X", 3))
+  expect_identical(
+    state$source_tier_name,
+    c(rep("qualifier_fallback", 3), "exact", "exact", "qualifier_fallback", "exact_tied")
+  )
+  expect_identical(state$consensus_status, c("disagree", "agree", "disagree", "agree", "disagree", "disagree", "agree"))
+  cols <- find_dtxsid_cols(state)
+  held <- c(1, 3, 5, 6)
+  scored <- classify_auto_resolve(state, NULL, cols, tags)
+  for (df in list(state, scored)) {
+    expect_match(df$.resolution_reason[held], "^held: .*CAS", all = TRUE)
+    expect_true(all(is.na(apply_priority_chain(df, cols, cols)$consensus_dtxsid[held])))
+    expect_true(all(is.na(accept_all_suggestions(df, cols)$consensus_dtxsid[held])))
+    expect_identical(identity_review_state(df)$accepted_dtxsid, c(NA, "DTXSID1", NA, "DTXSID2", NA, NA, "DTXSID2"))
+  }
+  expect_identical(get_resolution_options(scored, 1, cols)$dtxsid_name$source_tier, "Qualifier fallback")
+  picked <- resolve_row(scored, 1, "dtxsid_name", cols)
+  expect_identical(identity_review_state(picked)$accepted_dtxsid[1], "DTXSID1")
+})
+
+test_that("a shared base is queried once and its fallback stays on eligible Name cells", {
+  df <- tibble::tibble(
+    name = c("X (alpha)", "X (alpha)", "X"),
+    other = c("X (alpha)", NA, NA),
+    cleaning_flag = c(NA, "BLOCK: test", NA)
+  )
+  keys <- deduplicate_tagged_columns(df, list(name = "Name", other = "Other"), skip_rows = 2L)
+  testthat::local_mocked_bindings(
+    cached_lookup = function(endpoint, queries, ...) {
+      expect_identical(queries, c("X (alpha)", "X"))
+      tibble::tibble(
+        searchValue = queries,
+        searchName = NA,
+        dtxsid = c(NA, "DTXSID1"),
+        preferredName = c(NA, "X"),
+        rank = c(NA, 9L)
+      )
+    }
+  )
+  result <- search_name_candidates(keys)
+  expect_identical(result$missed, "X (alpha)")
+  mapped <- map_results_to_rows(df, keys$dedup_key_map, result$hits)
+  expect_identical(mapped$dtxsid_name, c("DTXSID1", NA, "DTXSID1"))
+  expect_true(all(is.na(mapped$dtxsid_other)))
+})
+
+test_that("only a terminal qualifier produces a nonempty second query", {
+  expect_identical(
+    qualifier_lookup_name(c("X (alpha) (alpha)", "X (mixed isomers)", "X (SAN) Trimer (THNA isomer)")),
+    c("X (alpha)", "X", "X (SAN) Trimer")
+  )
+  expect_true(all(is.na(qualifier_lookup_name(c(
+    "X (III)",
+    "X (13C)",
+    "X (alphabet)",
+    "X (alpha) acid",
+    "X [DE-71 (technical grade)]",
+    "(alpha)",
+    "X ",
+    NA
+  )))))
+})
