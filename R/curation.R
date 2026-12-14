@@ -1248,6 +1248,7 @@ search_failure_message <- function(summary, hint) {
 
 #' Orchestrate the full curation pipeline: dedup -> search -> map -> consensus -> resolution
 #'
+#' A conflict between an exact Name hit and a CAS hit requires manual review.
 #' A missed Name with a trailing isomer or technical qualifier gets a second
 #' exact lookup without the qualifier. The original name stays intact. A
 #' `qualifier_fallback` hit needs a matching CAS hit or an explicit reviewer pick.
@@ -1586,13 +1587,14 @@ run_curation_pipeline <- function(
 
   # Stage 5: Initialize resolution state
   resolved_df <- init_resolution_state(classified_df)
-  conflicts <- qualified_cas_conflicts(
+  conflicts <- cas_conflict_reasons(
     resolved_df,
     dtxsid_cols,
     column_tags,
     which(resolved_df$consensus_status == "disagree")
   )
-  resolved_df$.resolution_reason[conflicts] <- QUALIFIED_CAS_HOLD
+  held <- !is.na(conflicts)
+  resolved_df$.resolution_reason[held] <- conflicts[held]
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
   if (isTRUE(pubchem)) {

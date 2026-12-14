@@ -46,8 +46,8 @@ per-candidate scores and applies threshold logic (D-01/D-02/D-03):
 \details{
 Rows are also held as disagree, with the reason in \code{.resolution_reason},
 when WQX name evidence conflicts with the DTXSID candidates, when a stripped
-name lacks CAS confirmation, when a CAS match conflicts with another match
-for an isomer or technical grade, or when a
+name lacks CAS confirmation, when a CAS hit conflicts with an exact Name hit
+or another match for an isomer or technical grade, or when a
 would-be suggestion's name has token Jaccard similarity below 0.5 with the input
 (or either name is missing)
 (see \code{\link[=name_token_similarity]{name_token_similarity()}}). Held rows are never bulk-accepted.
