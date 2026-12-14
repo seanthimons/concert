@@ -768,7 +768,10 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
   df$.pinned[row_idx] <- TRUE
   df$.resolution_method[row_idx] <- "manual"
   # The reviewer overrode the hold; its reason no longer describes the row (#127).
-  if (!is_wqx_evidence && df$.resolution_reason[row_idx] %in% c(QUALIFIED_CAS_HOLD, QUALIFIER_FALLBACK_HOLD)) {
+  if (
+    !is_wqx_evidence &&
+      df$.resolution_reason[row_idx] %in% c(EXACT_CAS_HOLD, QUALIFIED_CAS_HOLD, QUALIFIER_FALLBACK_HOLD)
+  ) {
     df$consensus_status[row_idx] <- "manual"
   }
   if (isTRUE(startsWith(df$.resolution_reason[row_idx], "held:"))) {
@@ -848,7 +851,11 @@ qualifier_fallback_holds <- function(df, dtxsid_cols) {
   (fallback & !cas) | unresolved
 }
 
-qualified_cas_conflicts <- function(df, dtxsid_cols, column_tags, rows) {
+cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
+  reason <- rep(NA_character_, nrow(df))
+  if (!length(rows)) {
+    return(reason)
+  }
   name_cols <- names(column_tags)[column_tags == "Name"]
   # Older runs moved isomer labels into formula_extract_* during cleaning.
   fields <- intersect(c(name_cols, paste0("formula_extract_", name_cols)), names(df))
@@ -856,27 +863,36 @@ qualified_cas_conflicts <- function(df, dtxsid_cols, column_tags, rows) {
   for (field in fields) {
     qualified <- qualified | stringr::str_detect(df[[field]][rows], ISOMER_OR_GRADE_PATTERN) %in% TRUE
   }
-  rows <- rows[qualified]
-  held <- rep(FALSE, nrow(df))
-  if (!length(rows)) {
-    return(held)
-  }
-
   cas_cols <- names(column_tags)[column_tags == "CASRN"]
   first_id <- rep(NA_character_, length(rows))
-  has_cas <- conflict <- rep(FALSE, length(rows))
+  has_cas <- has_exact <- conflict <- rep(FALSE, length(rows))
   for (col in dtxsid_cols) {
     id <- df[[col]][rows]
     tier <- df[[source_field_column(col, "source_tier")]]
-    from_cas <- if (is.null(tier)) source_column_name(col) %in% cas_cols else tier[rows] %in% "cas"
+    source <- source_column_name(col)
+    if (!source %in% names(column_tags) && startsWith(source, "lookup_")) {
+      # map_results_to_rows protects existing input fields with a lookup_ prefix.
+      source <- sub("^lookup_", "", source)
+      while (!source %in% names(column_tags) && endsWith(source, "_lookup")) {
+        source <- sub("_lookup$", "", source)
+      }
+    }
+    from_cas <- if (is.null(tier)) source %in% cas_cols else tier[rows] %in% "cas"
+    from_name <- !is.null(tier) && (source %in% name_cols || col == "dtxsid")
+    exact <- if (from_name) tier[rows] %in% "exact" else FALSE
     has_cas <- has_cas | (from_cas & !is.na(id))
+    has_exact <- has_exact | (exact & !is.na(id))
+    # Other fields can disagree even when the exact name and CAS agree.
+    id[!qualified & !from_cas & !exact] <- NA_character_
     first_id <- dplyr::coalesce(first_id, id)
     conflict <- conflict | (!is.na(id) & id != first_id)
   }
-  held[rows] <- has_cas & conflict
-  held
+  reason[rows[has_cas & conflict & has_exact]] <- EXACT_CAS_HOLD
+  reason[rows[has_cas & conflict & qualified]] <- QUALIFIED_CAS_HOLD
+  reason
 }
 
+EXACT_CAS_HOLD <- "held: exact name and CAS lookup identify different substances"
 QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS evidence"
 
 #' Classify disagree rows as auto-resolved, suggested, or leave as disagree
@@ -889,8 +905,8 @@ QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS 
 #'
 #' Rows are also held as disagree, with the reason in `.resolution_reason`,
 #' when WQX name evidence conflicts with the DTXSID candidates, when a stripped
-#' name lacks CAS confirmation, when a CAS match conflicts with another match
-#' for an isomer or technical grade, or when a
+#' name lacks CAS confirmation, when a CAS hit conflicts with an exact Name hit
+#' or another match for an isomer or technical grade, or when a
 #' would-be suggestion's name has token Jaccard similarity below 0.5 with the input
 #' (or either name is missing)
 #' (see [name_token_similarity()]). Held rows are never bulk-accepted.
@@ -965,9 +981,8 @@ classify_auto_resolve <- function(
 
   # Held rows stay disagree so bulk acceptance can never pick them. Reasons are
   # assigned after the loop: per-row data frame writes dominate its cost.
-  held_reason <- rep(NA_character_, nrow(resolution_state))
+  held_reason <- cas_conflict_reasons(resolution_state, dtxsid_cols, column_tags, disagree_idx)
   fallback <- qualifier_fallback_holds(resolution_state, dtxsid_cols)
-  cas_conflict <- qualified_cas_conflicts(resolution_state, dtxsid_cols, column_tags, disagree_idx)
   tier_cols <- intersect(vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier"), names(resolution_state))
   has_wqx_tier <- Reduce(`|`, lapply(tier_cols, function(col) is_wqx_tier(resolution_state[[col]])), rep(FALSE, nrow(resolution_state)))
 
@@ -988,8 +1003,7 @@ classify_auto_resolve <- function(
       next
     }
 
-    if (cas_conflict[i]) {
-      held_reason[i] <- QUALIFIED_CAS_HOLD
+    if (!is.na(held_reason[i])) {
       next
     }
 
@@ -1143,7 +1157,8 @@ accept_all_suggestions <- function(df, dtxsid_cols) {
 #'
 #' A row is listed when any of these holds:
 #'   - WQX name evidence conflicts with the DTXSID candidates;
-#'   - a CAS match conflicts with another match for an isomer or technical grade;
+#'   - a CAS hit conflicts with an exact Name hit or another match for an
+#'     isomer or technical grade;
 #'   - the accepted candidate's preferred name has token Jaccard similarity below
 #'     0.5 with the input name, or either name is missing
 #'     (see [name_token_similarity()]);
@@ -1173,7 +1188,7 @@ audit_bulk_accepted <- function(df, dtxsid_cols, column_tags) {
 
   rows <- which(identity_col(df, ".resolution_method") %in% "bulk-accept")
   fallback <- qualifier_fallback_holds(df, dtxsid_cols)
-  cas_conflict <- qualified_cas_conflicts(df, dtxsid_cols, column_tags, rows)
+  cas_conflict <- cas_conflict_reasons(df, dtxsid_cols, column_tags, rows)
   blocked <- bulk_blocked_rows(df)
   tier_cols <- intersect(vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier"), names(df))
   has_wqx_tier <- Reduce(`|`, lapply(tier_cols, function(col) is_wqx_tier(df[[col]])), rep(FALSE, nrow(df)))
@@ -1205,8 +1220,8 @@ audit_bulk_accepted <- function(df, dtxsid_cols, column_tags) {
       "held: WQX name evidence conflicts with DTXSID candidates"
     } else if (fallback[i]) {
       QUALIFIER_FALLBACK_HOLD
-    } else if (cas_conflict[i]) {
-      QUALIFIED_CAS_HOLD
+    } else if (!is.na(cas_conflict[i])) {
+      cas_conflict[i]
     } else if (!isTRUE(similarity[i] >= 0.5)) {
       if (is.na(similarity[i])) {
         "held: name token similarity unavailable"

@@ -197,3 +197,50 @@ test_that("only a terminal qualifier produces a nonempty second query", {
     NA
   )))))
 })
+
+test_that("an exact name cannot outrank a conflicting CAS hit, even on a tie", {
+  df <- data.frame(
+    chemical = c("Chlorite", "Nickel Oxide", "Chlorite"),
+    registry = c("7758-19-2", "1313-99-1", "7758-19-2"),
+    dtxsid_chemical = c("DTXSID7021522", "DTXSID301015445", "DTXSID8021272"),
+    preferredName_chemical = c("Chlorite", "Nickel oxide", "Sodium chlorite"),
+    source_tier_chemical = "exact",
+    dtxsid_registry = c("DTXSID8021272", "DTXSID7025710", "DTXSID8021272"),
+    preferredName_registry = c("Sodium chlorite", "Nickel oxide", "Sodium chlorite"),
+    source_tier_registry = "cas",
+    dtxsid_note = c(NA, NA, "DTXSID7021522"),
+    source_tier_note = c(NA, NA, "exact")
+  )
+  tags <- list(chemical = "Name", registry = "CASRN", note = "Other")
+  cols <- find_dtxsid_cols(df)
+  state <- classify_consensus(df, cols)
+  for (order in list(cols, rev(cols))) {
+    result <- classify_auto_resolve(state, NULL, order, tags)
+    expect_match(result$.resolution_reason[1:2], "^held: .*CAS", all = TRUE)
+    expect_false(grepl("CAS", result$.resolution_reason[3]))
+    expect_true(all(is.na(result$.suggested_column[1:2])))
+    expect_true(all(is.na(accept_all_suggestions(result, cols)$consensus_dtxsid[1:2])))
+    expect_true(all(is.na(apply_priority_chain(result, order, cols)$consensus_dtxsid[1:2])))
+    picked <- resolve_row(result, 1, "dtxsid_registry", cols)
+    expect_identical(identity_review_state(picked)$accepted_dtxsid[1], "DTXSID8021272")
+  }
+  state$.resolution_method <- "bulk-accept"
+  state$consensus_dtxsid <- df$dtxsid_chemical
+  expect_identical(audit_bulk_accepted(state, cols, tags)$row_id, 1:2)
+})
+
+test_that("a conflict in a second Name column survives lookup field collisions and an empty first name", {
+  df <- data.frame(
+    first = NA_character_,
+    second = "Chlorite",
+    dtxsid_lookup_second_lookup = "DTXSID7021522",
+    source_tier_lookup_second_lookup = "exact",
+    dtxsid_registry = "DTXSID8021272",
+    source_tier_registry = "cas"
+  )
+  cols <- find_dtxsid_cols(df)
+  tags <- list(first = "Name", second = "Name", registry = "CASRN")
+  result <- classify_auto_resolve(classify_consensus(df, cols), NULL, cols, tags)
+  expect_match(result$.resolution_reason, "^held: .*CAS")
+  expect_true(is.na(apply_priority_chain(result, cols, cols)$consensus_dtxsid))
+})
