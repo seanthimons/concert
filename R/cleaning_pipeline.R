@@ -35,10 +35,19 @@ LOCANT_PATTERN <- "(?<![[:alnum:]_,])\\d+(?:,\\d+)+\\s*-(?![[:alnum:]_])"
 CHARGE_PATTERN <- "(?<![[:alnum:]_])(?<!\\d,)(?:\\d\\s*[+-]|[+-]\\s*\\d)(?![[:alnum:]_])"
 PCB_REPORTING_BASIS_PATTERN <- "(?<![[:alnum:]_])(?i:as\\s+PCB\\s*(?:no\\.?\\s*)?[#-]?\\s*\\d{1,3})(?![[:alnum:]_])"
 
+TECHNICAL_QUALIFIER_PATTERN <- "(?i:\\btechnical(?:\\s+(?:mixture|grade))?\\b)(?=\\s*(?:[)\\]]|$))"
+ISOMER_OR_GRADE_PATTERN <- paste0(
+  "(?i:\\b(?:alpha|beta|gamma|delta|cis|trans|ortho|meta|para|isomers?)\\b)",
+  "|(?:^|[(\\[])\\s*[EZRS]\\s*(?:[)\\]]|$)",
+  "|",
+  TECHNICAL_QUALIFIER_PATTERN
+)
+
 is_identity_qualifier <- function(content) {
   normalized <- stringr::str_replace_all(content, "\\s*,\\s*", ",")
   identity_content <- stringr::str_remove_all(normalized, PCB_REPORTING_BASIS_PATTERN)
   stringr::str_detect(identity_content, IDENTITY_QUALIFIER_PATTERN) |
+    stringr::str_detect(content, ISOMER_OR_GRADE_PATTERN) |
     stringr::str_detect(normalized, LOCANT_PATTERN) |
     stringr::str_detect(normalized, CHARGE_PATTERN)
 }
@@ -1072,6 +1081,8 @@ detect_multi_cas <- function(df, tag_map) {
 #' name-attached isotope tokens remain supported. Unsupported synonym
 #' enclosures such as Tryptophan-P-1 follow ordinary annotation stripping.
 #' Single-digit charges with a preceding or following sign are also protected.
+#' Isomer labels (e.g. "alpha", "cis", "E", "THNA isomer") and technical
+#' grade or mixture qualifiers are kept because they can identify distinct substances.
 #' Numeric comma lists ending in a hyphen (e.g. 1,3- or 2,4,6-) are protected
 #' as positional locants, not charges. Comma spacing affects recognition only;
 #' single locants, primed locants, and general structural-name parsing are not
@@ -1296,7 +1307,8 @@ strip_terminal_enclosures <- function(df, name_cols) {
 #' Strip quality adjectives from name fields
 #'
 #' Removes quality words like "pure", "purified", "technical", "grade", "chemical"
-#' from Name-tagged columns. Uses word boundaries for clean removal.
+#' from Name-tagged columns. Keeps "technical", "technical grade" and
+#' "technical mixture" at the end of a name or enclosure.
 #'
 #' @param df Dataframe with name columns
 #' @param name_cols Character vector of Name-tagged column names
@@ -1310,14 +1322,17 @@ strip_quality_adjectives <- function(df, name_cols) {
   # Save before state
   df_before <- df
 
-  # Quality word pattern
-  pattern <- "\\b(pure|purif\\w*|tech|technical|grade|chemical)\\b"
+  # Keep the entire technical suffix while still removing quality words elsewhere.
+  pattern <- stringr::regex(
+    paste0("(", TECHNICAL_QUALIFIER_PATTERN, ")|\\b(?:pure|purif\\w*|tech|technical|grade|chemical)\\b"),
+    ignore_case = TRUE
+  )
 
   # Apply to each name column
   df_after <- df
   for (col_name in name_cols) {
     df_after[[col_name]] <- df[[col_name]] %>%
-      stringr::str_remove_all(stringr::regex(pattern, ignore_case = TRUE)) %>%
+      stringr::str_replace_all(pattern, "\\1") %>%
       stringr::str_squish()
   }
 
@@ -2913,7 +2928,10 @@ run_cleaning_pipeline_masked <- function(
             local_audits[[length(local_audits) + 1]] <- unspec_result$audit_trail
 
             if (!is.null(reference_lists_inner$strip_terms)) {
-              strip_ref_result <- strip_reference_terms(df_name, name_cols_inner, reference_lists_inner$strip_terms)
+              # The quality step already handled these defaults with the technical suffix intact.
+              terms <- reference_lists_inner$strip_terms
+              redundant <- terms$source %in% "app_default" & terms$term %in% c("technical", "grade")
+              strip_ref_result <- strip_reference_terms(df_name, name_cols_inner, terms[!redundant, , drop = FALSE])
               df_name <- strip_ref_result$cleaned_data
               local_audits[[length(local_audits) + 1]] <- strip_ref_result$audit_trail
             }

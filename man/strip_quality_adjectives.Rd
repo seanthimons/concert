@@ -16,7 +16,8 @@ List with cleaned_data and audit_trail
 }
 \description{
 Removes quality words like "pure", "purified", "technical", "grade", "chemical"
-from Name-tagged columns. Uses word boundaries for clean removal.
+from Name-tagged columns. Keeps "technical", "technical grade" and
+"technical mixture" at the end of a name or enclosure.
 }
 \examples{
 df <- tibble::tibble(chemical_name = c("technical grade ethanol", "purified water"))
