@@ -11,10 +11,86 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 ```
 
-Headless curation runs the whole pipeline from a script. It queries the
-CompTox dashboard, so the code in this vignette is shown but not executed.
+Headless curation runs from R scripts. The examples below are displayed
+without running live CompTox searches during the package build.
 
-## One call
+## Using CONCERT with targets
+
+For a recurring analysis, keep curation and review outside `tar_make()`.
+Run the [agent loop](#agent-loop) from the project root. Generate
+`decisions.R` once, check its tags and paths, and keep it with the decision
+ledger and any referenced tables. Use project-relative paths when sharing
+a project. Run `concert::curate_iterate("output/loop/decisions.R")` after
+changes and work through `pending.csv` until the queue is complete.
+
+| Downstream task | File to use |
+|---|---|
+| Join reviewed identities to source rows | `output/loop/mapping.csv` from a completed `curate_iterate()` run |
+| Analyze harmonized results | `*_toxval.parquet` beside the workbook when `harmonize <- TRUE` and `format <- "parquet"` or `"both"` |
+| Inspect the audit trail or resume a Shiny session | The curated Excel workbook |
+
+### Check the run before reading the mapping
+
+Put this in the analysis project's `_targets.R`. Run `targets::tar_make()`
+from the same directory you used for curation.
+
+```{r concert-targets}
+library(targets)
+
+list(
+  tar_target(
+    mapping_file,
+    {
+      lock <- concert::curate_iterate("output/loop/decisions.R", check_lock = TRUE)
+      path <- "output/loop/mapping.csv"
+      if (!lock$current || !lock$done || !file.exists(path)) {
+        stop("Rerun curate_iterate() and check output/loop/status.md and pending.csv.")
+      }
+      path
+    },
+    format = "file",
+    cue = tar_cue(mode = "always")
+  ),
+  tar_target(
+    mapping,
+    readr::read_csv(mapping_file, col_types = readr::cols(.default = readr::col_character()), na = "")
+  )
+)
+```
+
+The [always cue](https://docs.ropensci.org/targets/reference/tar_cue.html)
+checks freshness on every build without running the searches. The
+[file target](https://docs.ropensci.org/targets/reference/tar_target.html)
+lets downstream work stay cached when the mapping is unchanged. If the
+check fails, inspect `lock$changed` from a separate `check_lock = TRUE` call.
+Regenerate missing files through the loop. An old workbook can survive a
+pending run and cannot establish freshness.
+
+The lock covers the input, decisions, ledger, files named literally in
+`decisions.R`, and the CONCERT, ComptoxR and local DSSTox versions. It
+doesn't track cached web responses or discover arbitrary files read by
+sourced scripts. Name extra inputs explicitly in `decisions.R` and rerun
+curation when those dependencies change.
+
+### Use the accepted identity
+
+Read identifiers as text. Keep `original_row_id` and, for split rows,
+`multi_analyte_part_index`. Check key uniqueness before joining. A name or
+CAS can occur on several rows. The mapping's `dtxsid` is the accepted ID.
+Keep missing IDs missing and inspect `wqx_name`, `row_flag`, `identity_status`
+and `identity_blockers` for the reason. A reviewed WQX characteristic can
+stand alone. A completed queue can still include `FOLLOW-UP` rows.
+
+For measurement analysis, use the same check in a file target for the
+Parquet output and read it with `arrow::read_parquet()`. For example,
+`inventory_curated.xlsx` produces `inventory_curated_toxval.parquet`.
+Use a dedicated output directory per dataset and regenerate the export
+when you change formats. The lock checks inputs and versions, so an old
+Parquet file can remain after a CSV-only run. Set
+`toxval_identity_mode <- "accepted"` in `decisions.R` when you require
+accepted identities. The default is `"lookup"`.
+
+## One call for a workbook or in-memory results
 
 ```{r}
 library(concert)
@@ -170,8 +246,8 @@ the reproducibility record.
 ## Agent loop
 
 For unattended curation, the package ships a decide-run-inspect loop. An
-agent (or you) edits one file, `decisions.R`, and re-runs until no row is
-pending.
+agent (or you) updates `decisions.R` and any identity ledger, then reruns
+curation until no row is pending.
 
 ```{r}
 curate_decisions_template("data/inventory.xlsx", out_dir = "output/loop")
@@ -185,7 +261,9 @@ decision object. Then:
 curate_iterate("output/loop/decisions.R")
 ```
 
-Each run writes:
+A completed queue produces `mapping.csv` for [targets](#using-concert-with-targets).
+Check `run_lock.json` as shown above before reading the mapping. Each iteration also writes
+the following files.
 
 - `status.md`: done or not, errors, unmatched decision keys, and a list of
   low-similarity matches that deserve a second look.

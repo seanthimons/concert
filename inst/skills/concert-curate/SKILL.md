@@ -1,13 +1,24 @@
 ---
 name: concert-curate
-description: Curate a chemical dataset with the CONCERT R package without the Shiny app. Use when asked to curate, clean, resolve, or harmonize a CSV/XLSX of chemical names, CAS numbers, and measurements headlessly. Runs a decide-run-inspect loop until every row is resolved or explicitly flagged, and leaves a replay.R script that reproduces the result in one call.
+description: Curate chemical names, CAS numbers and measurements headlessly with CONCERT, or connect existing CONCERT results to an R targets pipeline. Use for identity joins from mapping.csv, checking freshness, and reading harmonized ToxVal Parquet.
 ---
 
 # CONCERT headless curation loop
 
-You edit one file (`decisions.R`). A runner turns it into `status.md`, `pending.csv`, and `replay.R`. Repeat until `status.md` says `done: TRUE`. Never edit R package code to resolve a dataset; every decision lives in `decisions.R`.
+## Pipeline inputs and targets
+
+For an existing curation, start here. For a new dataset, follow Setup and Loop, then return here. Keep dataset decisions in `decisions.R` and the identity ledger. Leave package code unchanged.
+
+1. From the curation working directory, run `CONCERT_SKIP_INSTALL=1 Rscript <runner> check <out_dir>/decisions.R` with the project's installed package. If the run used a separate output directory, pass `--out-dir <dir>` and read the results there. Exit 0 means current and done. Exit 3 means rerun the loop. On any other error, diagnose it before continuing. Check that the required output exists.
+2. For identity joins, read **`<out_dir>/mapping.csv`** as text. Keep `original_row_id` and the split key `multi_analyte_part_index` when present. Verify join cardinality. Use `dtxsid` as the accepted ID. Preserve blanks, reviewed `wqx_name`, flags and blockers. Never fill a blank from lookup candidates.
+3. For harmonized measurements, read **`*_toxval.parquet`** with `arrow::read_parquet()`. Set `harmonize <- TRUE` and `format <- "parquet"` in `decisions.R`. Use `toxval_identity_mode <- "accepted"` when accepted identities are required.
+4. In `_targets.R`, follow “Using CONCERT with targets” in `vignette("headless-curation", package = "concert")`. Run `concert::curate_iterate(decisions_path, check_lock = TRUE)` inside a `format = "file"` target with `cue = targets::tar_cue(mode = "always")`. Require `current`, `done` and an existing file. Read the file in a downstream target. Keep review outside `tar_make()`.
+
+If a file is missing or stale, regenerate it with the loop. Never parse Excel sheets to build a mapping or as a fallback. Reserve the workbook for human review and Shiny restore.
 
 ## Setup
+
+For a pinned project, set `export CONCERT_SKIP_INSTALL=1` before invoking the runner, including during setup. Otherwise it tries to install the latest release on every invocation and falls back to the installed version if installation fails.
 
 This skill ships inside the concert package. From any repo, locate it with `Rscript -e 'system.file("skills/concert-curate/SKILL.md", package = "concert")'`; do not copy it per repo.
 
@@ -17,8 +28,6 @@ Rscript <runner> --template <input.csv> <out_dir> [--harmonize]
 ```
 
 This writes `<out_dir>/decisions.R` with the detected header row, suggested column tags, the pinned reference-list snapshot, and a commented schema example for every other decision object.
-
-The runner installs the latest concert GitHub release before each run, so it works from any directory. If the runner file itself changed in that release, re-run the locate command once to pick up the new path. If the install fails (read-only library, `--vanilla`, offline) the runner warns and uses the installed concert; set `CONCERT_SKIP_INSTALL=1` to skip the attempt.
 
 ## Loop
 
@@ -40,7 +49,7 @@ Stop after 10 iterations if `pending.csv` is not shrinking. Report what is left 
 | pending_type | What it means | Decision object |
 |---|---|---|
 | `multi_analyte` | Cell names several analytes ("Lead + Zinc"). `suggested_split` shows the parts. | `multi_analyte_resolutions`: `name`, `casrn` (both as shown in `pending.csv`; blank `casrn` matches blank CAS only), `action` (`split`, `keep`, `rename`), optional `value` (rename value, or split parts separated by `;`) and `note` |
-| `disagree` | Name and CAS resolved to different DTXSIDs. `candidates` lists `dtxsid | preferredName | tier`. | `review_picks` with the correct `dtxsid`, or `row_flags` if neither candidate is right |
+| `disagree` | Name and CAS conflict, or a stripped name lacks CAS confirmation. Inspect the IDs, preferred names and tiers in `candidates`. | `review_picks` with the correct `dtxsid`, or `row_flags` if neither candidate is right |
 | `suggested` | Scored candidate below the auto-accept bar. `suggested_dtxsid` is CONCERT's pick. | Leave `accept_suggestions <- TRUE` to accept all, or override individual rows with `review_picks` |
 | `no_match` | Nothing in CompTox matched. | Fix the name with `value_corrections` or a reference-list override, supply a `review_picks` DTXSID you know, or `row_flags` with `FOLLOW-UP` |
 | `identity_drift` | An identity decision in the ledger was recorded against evidence that has since changed (new input, new concert or DSSTox version). The decision was not applied. `drift_decision` shows what it was, `drift_changed_columns` what changed (when the decision carries a snapshot); the rest of the row shows the evidence now. | Review the row again, then use the ledger commands below: `reconfirm` if the decision still holds, `record` to change or withdraw it. |
@@ -79,7 +88,7 @@ Do not pick a DTXSID you have not seen in `candidates` unless you are certain. P
 
 ## Flags
 
-`row_flags` takes `flag` in `FOLLOW-UP` (needs a human), `BAD` (row is not a chemical or is unusable), `VERIFIED` (you confirmed the existing resolution). Always give a `reason`. Flagged rows leave `pending.csv` and stay flagged in the workbook.
+`row_flags` takes `flag` in `FOLLOW-UP` (needs a human), `BAD` (row is not a chemical or is unusable), `VERIFIED` (you confirmed the existing resolution). Always give a `reason`. Check `row_flag` in `mapping.csv` after the queue closes.
 
 ## Harmonization
 
@@ -90,15 +99,14 @@ Set `harmonize <- TRUE` when measurements should be parsed and unit-converted in
 `done: TRUE` means no row is pending. It does not mean every match is right. Before reporting:
 
 1. Read `## Low-similarity matches` in `status.md`. These are accepted DTXSIDs whose preferred name barely resembles the input name (past misses: "Total PFAS" to "Total Furans", "COD" to "Total Oxygen Demand", "TKN" to nitrogen gas). For each row add `row_flags` with `VERIFIED` if correct, `review_picks` if wrong, or `FOLLOW-UP` if unsure.
-2. Skim the workbook's preferred names once for analogs (methyl vs ethyl, salt vs parent, gas vs ion). Automatic and `accept_suggestions` hits get no other second look.
+2. Compare `preferred_name` in `mapping.csv` with each source name for analogs (methyl vs ethyl, salt vs parent, gas vs ion). Automatic and `accept_suggestions` hits get no other second look.
 3. Re-run until the low-similarity section is empty or every row in it is flagged.
 
-Then:
+Hand off the checked outputs from **Pipeline inputs and targets**. Report any outstanding `FOLLOW-UP` rows even when the queue is complete.
 
-- `<out_dir>/<input>_curated.xlsx` holds the workbook (plus `_toxval.parquet` when harmonized).
-- `<out_dir>/mapping.csv` (written when done) is the flat result for a pipeline: one line per row with the source columns, `dtxsid`, `wqx_name`, `preferred_name`, `identity_status`, `decided_by` (`automatic`, `pick`, `accepted_suggestion`, `identity_decision`, `flag`), `row_flag` and `identity_blockers`. Read this; do not write a script to build one.
-- `<out_dir>/run_lock.json` records what the run read: a hash of the input file, `decisions.R`, the ledger and every file `decisions.R` names, plus the concert, ComptoxR and DSSTox versions. `Rscript <runner> check <out_dir>/decisions.R` exits 0 when the last run is done and none of that changed, 3 when a re-run is needed. Do not hash inputs yourself.
+- `mapping.csv` records `identity_status`, `identity_blockers` and `decided_by` (`automatic`, `pick`, `accepted_suggestion`, `identity_decision`, `flag`) alongside the identifiers.
+- Keep `run_lock.json` with its run. CONCERT checks the input, decisions, ledger, literal file references and installed versions. Name additional inputs explicitly in `decisions.R`.
 - For a trial run that leaves the committed outputs alone, add `--out-dir <scratch_dir> --output <scratch_dir>/curated.xlsx`. Do not copy or rewrite `decisions.R` for this.
-- `<out_dir>/replay.R` reproduces the run with one `curate_headless()` call. Hand this to the user; it is the deliverable that makes the curation reproducible.
+- `<out_dir>/replay.R` reproduces the run with one `curate_headless()` call. Include it for reproducibility.
 
 Report: rows resolved by CONCERT, rows you picked, rows you flagged and why, and any reference-list or value corrections you introduced.

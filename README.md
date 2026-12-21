@@ -50,10 +50,29 @@ It includes the complete long Override dialog as overlapping screenshots.
 
 ## Headless Curation
 
+### Using CONCERT with targets
+
+Use **`mapping.csv` for identity joins** and **`*_toxval.parquet` for
+harmonized measurements**. The Excel workbook is for human review and
+Shiny session restore. Keep it out of downstream data imports.
+
+1. Create `decisions.R` once with `concert::curate_decisions_template()`.
+   Review the tags and run `concert::curate_iterate("output/loop/decisions.R")`
+   until `pending.csv` is clear.
+2. On each build, call `curate_iterate()` with `check_lock = TRUE`. Require
+   both `current` and `done` and check that the desired file exists.
+3. Track the file with `format = "file"`. Use the mapping's `dtxsid` for
+   accepted identities and preserve flags and missing IDs.
+
+See the [working example for `_targets.R`](vignettes/headless-curation.Rmd#using-concert-with-targets)
+for the freshness check, join keys and Parquet settings.
+
+### One-off workbook export
+
 ```r
 concert::curate_headless(
-  input = "path/to/input.xlsx",
-  output = "path/to/output.xlsx",
+  input_path = "path/to/input.xlsx",
+  output_path = "path/to/output.xlsx",
   tag_map = list(
     chemical_name = "Name",
     casrn = "CASRN"
