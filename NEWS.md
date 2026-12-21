@@ -1,6 +1,53 @@
 
 
 
+## concert 0.7.3 (2026-12-21)
+
+#### Bug fixes
+
+- prevent E-prefixed SRS identifiers from becoming CAS numbers
+  ([fac832e](https://github.com/seanthimons/concert/tree/fac832e5db1577181b8f0f2f148697cd86b352d9))
+- hold conflicting exact name and CAS matches for review (#209)
+  ([45ea5bc](https://github.com/seanthimons/concert/tree/45ea5bc6317b6d66b862db5c32a6c4fe41afdb0e))
+- fetch synonyms for new IDs in a warm details cache
+  ([9f10221](https://github.com/seanthimons/concert/tree/9f10221de5fba0e64b6314e759da5810b41e3a90))
+- require CAS confirmation or review for stripped-name matches (#209)
+  ([b5731b3](https://github.com/seanthimons/concert/tree/b5731b3f2c7330c6f7b5dda7b98308c5b40b88c3))
+- preserve isomer and technical qualifiers and hold CAS conflicts for
+  review (#209)
+  ([59ccb8b](https://github.com/seanthimons/concert/tree/59ccb8b319183ebdcf721ae3b675f5c8c4a5fad9))
+- verify membership through exact-ID details when search is unavailable
+  ([4905476](https://github.com/seanthimons/concert/tree/490547638802a560aae919085afdd562d9492a26))
+- reuse recorded PubChem evidence in provisional replays
+  ([6317b26](https://github.com/seanthimons/concert/tree/6317b2683536d3b1b30f394e70e703a0583d4613))
+- align the ComptoxR remote with the restore pin
+  ([2303be8](https://github.com/seanthimons/concert/tree/2303be88c1bd6ca3d69429d231f10ecfab1326f8))
+- preserve identity decisions through parent derivation
+  ([0829f0f](https://github.com/seanthimons/concert/tree/0829f0f56e6dc2107414651c34c0a9b828aef8c9))
+
+#### Docs
+
+- distinguish identity mappings from review evidence and decision
+  history
+  ([4a4f99c](https://github.com/seanthimons/concert/tree/4a4f99c4c3b9bee43911d27539510d7ca829f2a0))
+- use checked mapping and ToxVal files in targets pipelines
+  ([34d9e62](https://github.com/seanthimons/concert/tree/34d9e62235e866f5c4b5e4b8fd0ea7719ddca5c8))
+- correct the ComptoxR installation and lockfile versions
+  ([5eea955](https://github.com/seanthimons/concert/tree/5eea955f0f0d489a4b7e19feeadaf691985aa004))
+
+#### Style
+
+- format identity validation and PubChem replay changes
+  ([2bea27c](https://github.com/seanthimons/concert/tree/2bea27c4ed4fe6476ab1977233935b91d79c6f8f))
+
+#### Other changes
+
+- bump version to 0.7.3 \[skip ci\]
+  ([36d1b12](https://github.com/seanthimons/concert/tree/36d1b12d0d71708fcd311a0b06b8e4904e743d59))
+
+Full set of changes:
+[`v0.7.2...v0.7.3`](https://github.com/seanthimons/concert/compare/v0.7.2...v0.7.3)
+
 ## concert 0.7.2 (2026-12-02)
 
 #### Bug fixes
@@ -25,6 +72,11 @@
 
 - lock clean_unicode coverage for real uncurated records (#202)
   ([33f61f5](https://github.com/seanthimons/concert/tree/33f61f58682971078394ee2aeb4c030c8bbb51c0))
+
+#### Docs
+
+- update NEWS.md for v0.7.2 \[skip ci\]
+  ([bc1bf56](https://github.com/seanthimons/concert/tree/bc1bf56b1e8a96aa86e585fa9097c34d0a954d02))
 
 #### Other changes
 
