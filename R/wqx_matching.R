@@ -21,8 +21,9 @@ normalize_wqx_key <- function(x) {
 
   # Normalize comma spacing inside locant groups only:
   # "(a, h)" -> "(a,h)", "[g, h, i]" -> "[g,h,i]".
-  x <- stringr::str_replace_all(
-    x,
+  spaced <- grepl("\\s,|,\\s", x, perl = TRUE)
+  x[spaced] <- stringr::str_replace_all(
+    x[spaced],
     "([\\(\\[])([a-z0-9]+(?:\\s*,\\s*[a-z0-9]+)*)([\\)\\]])",
     function(m) gsub("\\s*,\\s*", ",", m, perl = TRUE)
   )
@@ -81,13 +82,17 @@ fuzzy_name_tokens <- function(x) {
 FUZZY_MULTIPLIER <- "^(?:mono|di|tri|tetra|penta|hexa|hepta|octa|nona|deca)(?=[a-z]{4})"
 FUZZY_SATURATION <- "[aey](?=ne$)"
 fuzzy_feature_swapped <- function(tok, words, pattern, both_present = TRUE, token_cutoff = 0.15) {
-  feature <- function(x) dplyr::coalesce(stringr::str_extract(x, pattern), "")
-  rest <- function(x) stringr::str_remove(x, pattern)
-  differs <- feature(words) != feature(tok)
+  features <- stringi::stri_extract_first_regex(c(tok, words), pattern)
+  features[is.na(features)] <- ""
+  differs <- features[-1L] != features[1L]
   if (both_present) {
-    differs <- differs & nzchar(feature(words)) & nzchar(feature(tok))
+    differs <- differs & nzchar(features[-1L]) & nzchar(features[1L])
   }
-  differs & stringdist::stringdist(rest(tok), rest(words), method = "jw") <= token_cutoff
+  if (any(differs)) {
+    rest <- stringi::stri_replace_first_regex(c(tok, words[differs]), pattern, "")
+    differs[differs] <- stringdist::stringdist(rest[1L], rest[-1L], method = "jw", nthread = 1L) <= token_cutoff
+  }
+  differs
 }
 
 # Every token on each side needs a counterpart on the other. Tokens that carry
@@ -114,7 +119,7 @@ fuzzy_tokens_aligned <- function(input, candidate, token_cutoff = 0.15) {
           !fuzzy_feature_swapped(tok, y_words, FUZZY_MULTIPLIER, both_present = FALSE, token_cutoff = token_cutoff) &
             !fuzzy_feature_swapped(tok, y_words, FUZZY_SATURATION, token_cutoff = token_cutoff)
         ]
-        length(y_words) > 0L && min(stringdist::stringdist(tok, y_words, method = "jw")) <= token_cutoff
+        length(y_words) > 0L && min(stringdist::stringdist(tok, y_words, method = "jw", nthread = 1L)) <= token_cutoff
       },
       logical(1)
     ))
