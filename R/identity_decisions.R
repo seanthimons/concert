@@ -256,8 +256,11 @@ apply_identity_decisions <- function(state, identity_decisions, on_drift = c("st
       }
       if (!id %in% validated_ids) {
         validation <- validate_identity_membership(id)
-        if (nrow(validation) != 1L || !isTRUE(validation$is_valid[1]) ||
-            !identical(as.character(validation$dtxsid[1]), id)) {
+        if (
+          nrow(validation) != 1L ||
+            !isTRUE(validation$is_valid[1]) ||
+            !identical(as.character(validation$dtxsid[1]), id)
+        ) {
           stop("Authoritative membership invalid or unavailable; identity remains provisional.", call. = FALSE)
         }
         validated_ids <- c(validated_ids, id)
@@ -292,11 +295,15 @@ apply_identity_decisions <- function(state, identity_decisions, on_drift = c("st
 
 validate_identity_membership <- function(id, detail = ComptoxR::ct_chemical_detail_search_by_dtxsid) {
   validation <- validate_manual_dtxsids(id)
-  if (nrow(validation) == 1L &&
-      any(validation[["validation_status"]] %in% c("unavailable", "not_found"))) {
+  if (
+    nrow(validation) == 1L &&
+      any(validation[["validation_status"]] %in% c("unavailable", "not_found"))
+  ) {
     validation <- validate_manual_dtxsids(id, lookup_fn = function(query) {
       result <- detail(query)
-      if (is.data.frame(result)) result$searchValue <- rep(query, nrow(result))
+      if (is.data.frame(result)) {
+        result$searchValue <- rep(query, nrow(result))
+      }
       result
     })
   }
