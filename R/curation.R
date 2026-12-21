@@ -1622,11 +1622,6 @@ run_curation_pipeline <- function(
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
   elapsed("mapping and consensus")
-  if (isTRUE(pubchem)) {
-    name_cols <- names(column_tags)[column_tags == "Name"]
-    resolved_df <- add_pubchem_candidates(resolved_df, name_cols, original_data)
-  }
-  elapsed("PubChem")
   if (isTRUE(desalt)) {
     name_cols <- names(column_tags)[column_tags == "Name"]
     resolved_df <- add_salt_parent_candidates(resolved_df, name_cols, original_data)
@@ -1641,6 +1636,11 @@ run_curation_pipeline <- function(
   )
 
   elapsed("resolver")
+  if (isTRUE(pubchem)) {
+    name_cols <- names(column_tags)[column_tags == "Name"]
+    resolved_df <- add_pubchem_candidates(resolved_df, name_cols, original_data)
+    elapsed("PubChem")
+  }
   # Return full pipeline result
   list(
     results = resolved_df,

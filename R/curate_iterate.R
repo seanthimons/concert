@@ -561,17 +561,28 @@ write_status_md <- function(path, state, pending, done, decisions, error = NULL)
     "and accepted identity are separate; acknowledgments never clear flags.",
     "",
     if (!is.null(error)) c("## Error", "", "```", conditionMessage(error), "```", "") else character(0),
-    if (NROW(state$search_failures)) c(
-      "## Search failures",
-      "",
-      "These lookups failed and their hits are missing. Rerun with `refresh_cache = TRUE` once the API recovers",
-      "(a plain rerun retries `structure_parent`).",
-      "",
-      "| lookup | failed | unit |",
-      "|---|---|---|",
-      paste0("| ", state$search_failures$lookup, " | ", state$search_failures$n, " | ", state$search_failures$unit, " |"),
-      ""
-    ) else character(0),
+    if (NROW(state$search_failures)) {
+      c(
+        "## Search failures",
+        "",
+        "Rerun after the service recovers to retry failed lookups. Fallback candidates remain review evidence.",
+        "",
+        "| lookup | failed | unit |",
+        "|---|---|---|",
+        paste0(
+          "| ",
+          state$search_failures$lookup,
+          " | ",
+          state$search_failures$n,
+          " | ",
+          state$search_failures$unit,
+          " |"
+        ),
+        ""
+      )
+    } else {
+      character(0)
+    },
     "## Consensus",
     "",
     "| status | n |",

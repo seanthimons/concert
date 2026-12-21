@@ -49,13 +49,35 @@ fallback_query_details <- function(info, indices, statuses, candidates, cids = N
   as.character(jsonlite::toJSON(records, auto_unbox = TRUE, na = "null", null = "null"))
 }
 
+# The client can warn and return an empty table for HTTP or decoding failures.
+# Only a genuine miss may become reusable negative evidence.
+pubchem_response <- function(expr) {
+  tryCatch(
+    withCallingHandlers(expr, warning = function(w) {
+      if (!grepl("PUGREST[.]NotFound|No PubChem CIDs found", conditionMessage(w))) {
+        stop(conditionMessage(w), call. = FALSE)
+      }
+      invokeRestart("muffleWarning")
+    }),
+    error = identity
+  )
+}
+
+pubchem_fields <- c(
+  "pubchem_query",
+  "pubchem_cid_candidates",
+  "pubchem_dtxsid_candidates",
+  "pubchem_lookup_status",
+  "pubchem_query_details"
+)
+
 # PubChem is a source of review candidates, not a source of accepted DTXSIDs.
 add_pubchem_candidates <- function(
   df,
   name_cols,
   original_data = NULL,
-  search_fn = ComptoxR::pubchem_search,
-  synonyms_fn = ComptoxR::pubchem_synonyms,
+  search_fn = function(...) ComptoxR::pubchem_search(..., cache = FALSE),
+  synonyms_fn = function(...) ComptoxR::pubchem_synonyms(..., cache = FALSE),
   recorded = getOption("concert.pubchem_evidence")
 ) {
   df$pubchem_query <- NA_character_
@@ -74,42 +96,81 @@ add_pubchem_candidates <- function(
     cached <- sum(queries %in% names(recorded))
     message(sprintf("[pubchem] %d recorded queries reused, %d pending", cached, length(queries) - cached))
   }
-  for (query in queries) {
-    if (!is.null(recorded)) {
-      evidence <- recorded[[query]]
-      statuses[query] <- if (is.null(evidence)) "pending" else evidence$status
-      cid_results[query] <- list(evidence$cids)
-      candidate_results[query] <- list(evidence$candidates)
-      next
-    }
-    hits <- tryCatch(search_fn(query, type = "name"), error = function(e) e)
-    if (inherits(hits, "error")) { statuses[query] <- "error"; next }
-    cids <- unique(as.character(hits$cid))
-    cids <- cids[!is.na(cids) & nzchar(cids)]
-    if (!length(cids)) next
-    cid_results[[query]] <- cids
-    syns <- tryCatch(synonyms_fn(as.integer(cids), tidy = TRUE), error = function(e) e)
-    if (inherits(syns, "error")) { statuses[query] <- "synonyms_error"; next }
-    if (all(c("cid", "synonym") %in% names(syns))) {
-      cid <- as.character(syns$cid)
-      synonym <- as.character(syns$synonym)
-      if (length(cid) == length(synonym)) {
-        matches <- !is.na(cid) & grepl("^[1-9][0-9]*$", cid) &
-          !is.na(synonym) & grepl("^DTXSID[0-9]+$", synonym)
-        if (any(matches)) candidate_results[[query]] <- unique(paste0(cid[matches], ":", synonym[matches]))
+  path <- if (is.null(recorded)) chemical_cache_path("pubchem")
+  cached <- read_chemical_cache(path, queries)$rows
+  if (NROW(cached)) {
+    statuses[cached$.query] <- cached$status
+    cid_results[cached$.query] <- cached$cids
+    candidate_results[cached$.query] <- cached$candidates
+  }
+  todo <- setdiff(queries, cached$.query)
+  if (is.null(recorded)) {
+    message(sprintf("[pubchem] %d cached, %d to search", NROW(cached), length(todo)))
+  }
+  for (chunk in split(todo, ceiling(seq_along(todo) / 100L))) {
+    for (query in chunk) {
+      if (!is.null(recorded)) {
+        evidence <- recorded[[query]]
+        statuses[query] <- if (is.null(evidence)) "pending" else evidence$status
+        cid_results[query] <- list(evidence$cids)
+        candidate_results[query] <- list(evidence$candidates)
+        next
       }
+      hits <- pubchem_response(search_fn(query, type = "name"))
+      if (inherits(hits, "error") || !"cid" %in% names(hits)) {
+        statuses[query] <- "error"
+        next
+      }
+      cids <- unique(as.character(hits$cid))
+      cids <- cids[!is.na(cids) & nzchar(cids)]
+      if (!length(cids)) {
+        next
+      }
+      cid_results[[query]] <- cids
+      syns <- pubchem_response(synonyms_fn(as.integer(cids), tidy = TRUE))
+      if (inherits(syns, "error")) {
+        statuses[query] <- "synonyms_error"
+        next
+      }
+      if (all(c("cid", "synonym") %in% names(syns))) {
+        cid <- as.character(syns$cid)
+        synonym <- as.character(syns$synonym)
+        if (length(cid) == length(synonym)) {
+          matches <- !is.na(cid) & grepl("^[1-9][0-9]*$", cid) & !is.na(synonym) & grepl("^DTXSID[0-9]+$", synonym)
+          if (any(matches)) candidate_results[[query]] <- unique(paste0(cid[matches], ":", synonym[matches]))
+        }
+      }
+      statuses[query] <- "hit"
     }
-    statuses[query] <- "hit"
+    if (!is.null(path)) {
+      answered <- chunk[statuses[chunk] %in% c("hit", "no_hit")]
+      checkpoint_chemicals(
+        path,
+        answered,
+        tibble::tibble(
+          .query = answered,
+          status = unname(statuses[answered]),
+          cids = unname(cid_results[answered]),
+          candidates = unname(candidate_results[answered])
+        )
+      )
+    }
   }
-  for (row in unique(info$rows[keep])) {
-    indices <- which(keep & info$rows == row)
-    query <- unique(info$names[indices])
-    df$pubchem_query[row] <- fallback_join(query)
-    df$pubchem_cid_candidates[row] <- fallback_join(unlist(cid_results[query], use.names = FALSE))
-    df$pubchem_dtxsid_candidates[row] <- fallback_join(unlist(candidate_results[query], use.names = FALSE))
-    df$pubchem_lookup_status[row] <- fallback_join(unique(unname(statuses[query])))
-    df$pubchem_query_details[row] <- fallback_query_details(info, indices, statuses, candidate_results, cid_results)
-  }
+
+  # unresolved_name_queries supplies one original name per eligible row.
+  rows <- info$rows[keep]
+  keys <- info$names[keep]
+  df$pubchem_query[rows] <- keys
+  df$pubchem_cid_candidates[rows] <- vapply(cid_results[keys], fallback_join, character(1))
+  df$pubchem_dtxsid_candidates[rows] <- vapply(candidate_results[keys], fallback_join, character(1))
+  df$pubchem_lookup_status[rows] <- unname(statuses[keys])
+  df$pubchem_query_details[rows] <- vapply(
+    which(keep),
+    function(i) {
+      fallback_query_details(info, i, statuses, candidate_results, cid_results)
+    },
+    character(1)
+  )
 
   df
 }
@@ -179,23 +240,33 @@ DESALT_WORKFLOWS <- c("qsar-ready", "ms-ready")
 # ponytail: fixed chunk size and one retry; make them arguments if the API needs tuning.
 # Returns the per-chunk responses, the items of the chunks that failed twice and the first error.
 chunked_lookup <- function(items, lookup_fn) {
-  results <- list()
-  failed <- character()
+  chunks <- split(items, ceiling(seq_along(items) / 1000))
+  results <- vector("list", length(chunks))
+  failed <- logical(length(chunks))
   failure <- NULL
-  for (chunk in split(items, ceiling(seq_along(items) / 1000))) {
-    response <- tryCatch(lookup_fn(chunk), error = function(e) e)
+  consecutive <- 0L
+  for (i in seq_along(chunks)) {
+    chunk <- chunks[[i]]
+    response <- tryCatch(lookup_fn(chunk), error = identity)
     if (inherits(response, "error")) {
       Sys.sleep(1)
-      response <- tryCatch(lookup_fn(chunk), error = function(e) e)
+      response <- tryCatch(lookup_fn(chunk), error = identity)
     }
     if (inherits(response, "error")) {
-      failed <- c(failed, chunk)
+      failed[i] <- TRUE
       failure <- failure %||% conditionMessage(response)
+      consecutive <- consecutive + 1L
+      if (consecutive == 2L && i < length(chunks)) {
+        message("[resolver] Two consecutive batches failed twice. Deferring remaining batches to the next run.")
+        failed[seq.int(i + 1L, length(chunks))] <- TRUE
+        break
+      }
     } else {
-      results <- c(results, list(response))
+      consecutive <- 0L
+      results[i] <- list(response)
     }
   }
-  list(results = results, failed = failed, failure = failure)
+  list(results = results[!failed], failed = as.character(unlist(chunks[failed], use.names = FALSE)), failure = failure)
 }
 
 # Returns one row per requested DTXSID; unresolved records keep NA fields.
@@ -347,11 +418,15 @@ add_resolver_candidates <- function(
   ctx_fn = ComptoxR::ct_chemical_search_equal,
   local_fn = dsstox_name_hits
 ) {
-  df$resolver_dtxsid_candidate <- NA_character_
-  df$resolver_name <- NA_character_
-  df$resolver_lookup_status <- NA_character_
-  df$resolver_query <- NA_character_
-  df$resolver_query_details <- NA_character_
+  query_text <- candidate_text <- name_text <- status_text <- detail_text <- rep(NA_character_, nrow(df))
+  finish <- function() {
+    df$resolver_dtxsid_candidate <- candidate_text
+    df$resolver_name <- name_text
+    df$resolver_lookup_status <- status_text
+    df$resolver_query <- query_text
+    df$resolver_query_details <- detail_text
+    df
+  }
   info <- unresolved_name_queries(df, name_cols, original_data)
   unresolved <- fallback_rows(df)
   for (column in intersect(cas_cols, names(df))) {
@@ -373,14 +448,26 @@ add_resolver_candidates <- function(
   }
   keep <- !is.na(info$names) & nzchar(info$names)
   queries <- unique(info$names[keep])
-  if (!length(queries)) return(df)
-  looked <- chunked_lookup(queries, function(chunk) lookup_fn(chunk, tidy = FALSE))
-  hits <- c(list(), do.call(c, looked$results))
+  if (!length(queries)) {
+    return(finish())
+  }
+  path <- chemical_cache_path("resolver")
+  cached <- read_chemical_cache(path, queries)
+  looked <- chunked_lookup(setdiff(queries, cached$queried), function(chunk) {
+    response <- lookup_fn(chunk, tidy = FALSE)
+    keys <- vapply(response, function(h) as.character(h$query %||% NA_character_), character(1))
+    valid <- vapply(response, function(h) isTRUE(h$result %in% c("FOUND", "DUPLICATE", "NOT_RESOLVED")), logical(1))
+    answered <- setdiff(intersect(chunk, keys), keys[!valid])
+    checkpoint_chemicals(path, answered, tibble::tibble(.query = keys, response = response))
+    response
+  })
+  hits <- c(list(), cached$rows$response, do.call(c, looked$results))
   failed_queries <- looked$failed
   failure <- looked$failure
   local_answered <- ctx_answered <- character()
   local_rows <- ctx_rows <- NULL
   if (length(failed_queries)) {
+    record_search_failure("resolver_service", length(failed_queries), failure)
     message(sprintf(
       "[resolver] Lookup failed for %d of %d queries: %s",
       length(failed_queries),
@@ -449,10 +536,13 @@ add_resolver_candidates <- function(
       message("[resolver] Hits left unverified: ", conditionMessage(e)); e
     })
   }
-  for (query in queries) {
-    selected <- hit[hit$query == query, ]
-    responses <- Filter(function(h) identical(as.character(h$query), query), hits)
-    failed <- any(vapply(responses, function(h) isTRUE(h$result %in% c("ERROR", "FAILED")), logical(1)))
+  response_errors <- vapply(hits, function(h) isTRUE(h$result %in% c("ERROR", "FAILED")), logical(1))
+  errors <- vapply(hits[response_errors], function(h) as.character(h$query %||% NA_character_), character(1))
+  statuses[intersect(errors, queries)] <- "error"
+  grouped <- split(seq_len(nrow(hit)), hit$query)
+  for (query in intersect(queries, names(grouped))) {
+    selected <- hit[grouped[[query]], ]
+    failed <- query %in% errors
     if (nrow(selected)) {
       candidate_results[[query]] <- selected$sid
       name_results[[query]] <- selected$name
@@ -485,13 +575,14 @@ add_resolver_candidates <- function(
   candidate_results[names(fallback_candidates)] <- fallback_candidates
   name_results[names(fallback_candidates)] <- split(best$name, best$query)
   statuses[best$query] <- best$status
-  for (row in unique(info$rows[keep])) {
-    indices <- which(keep & info$rows == row)
+  row_groups <- split(which(keep), info$rows[keep])
+  for (indices in row_groups) {
+    row <- info$rows[indices[1]]
     query <- unique(info$names[indices])
     candidates <- unique(unlist(candidate_results[query], use.names = FALSE))
-    df$resolver_query[row] <- fallback_join(query)
-    df$resolver_dtxsid_candidate[row] <- fallback_join(candidates)
-    df$resolver_name[row] <- fallback_join(unlist(name_results[query], use.names = FALSE))
+    query_text[row] <- fallback_join(query)
+    candidate_text[row] <- fallback_join(candidates)
+    name_text[row] <- fallback_join(unlist(name_results[query], use.names = FALSE))
     status <- unique(unname(statuses[query]))
     if (length(candidates)) {
       # Local DSSTox and CTX candidates are public by construction and keep their own status.
@@ -505,11 +596,11 @@ add_resolver_candidates <- function(
       status <- c(status, intersect(c("dsstox_public", "ctx_public"), statuses[query]))
       if (any(grepl("error", statuses[query], fixed = TRUE))) status <- c(status, "error")
     }
-    df$resolver_lookup_status[row] <- fallback_join(status)
-    df$resolver_query_details[row] <- fallback_query_details(info, indices, statuses, candidate_results)
+    status_text[row] <- fallback_join(status)
+    detail_text[row] <- fallback_query_details(info, indices, statuses, candidate_results)
   }
 
-  df
+  finish()
 }
 
 .dsstox_checked <- new.env(parent = emptyenv())

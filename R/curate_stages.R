@@ -245,6 +245,8 @@ stage_curate <- function(
   cleaned <- state$cleaning_result$cleaned_data
   search_cache_path <- NULL
   enrichment_cache_path <- NULL
+  pubchem_path <- NULL
+  retry_resolver <- FALSE
   pipeline_result <- NULL
   if (!is.null(cache_dir)) {
     # Raw lookups and candidate enrichment hold API responses, so they outlive a concert upgrade and
@@ -279,18 +281,27 @@ stage_curate <- function(
       unname(tools::md5sum(file.path(resolve_curation_reference_cache_dir(), "wqx_dictionary.rds"))),
       wqx_threshold,
       starts_with,
-      pubchem,
+      FALSE, # PubChem is a separate pass over the same primary result.
       desalt
     ))
-    recorded_pubchem <- getOption("concert.pubchem_evidence")
-    if (isTRUE(pubchem) && !is.null(recorded_pubchem)) {
-      key <- digest::digest(list(key, recorded_pubchem))
+    if (isTRUE(pubchem)) {
+      evidence_key <- digest::digest(list(key, getOption("concert.pubchem_evidence")))
+      pubchem_path <- file.path(cache_dir, paste0("pubchem_", evidence_key, ".rds"))
     }
     search_cache_path <- file.path(cache_dir, paste0("curation_", key, ".rds"))
     enrichment_cache_path <- file.path(shared_dir, "enrichment.rds")
     if (file.exists(search_cache_path)) {
       pipeline_result <- readRDS(search_cache_path)
-      if (any(pipeline_result$source_identifier_evidence$validation_status %in% "unavailable")) pipeline_result <- NULL
+      failed <- search_failure_summary(pipeline_result)$lookup
+      # Unverified means the local public-ID check was unavailable. Retain
+      # that evidence for review instead of replacing it on a network retry.
+      retry_resolver <- any(failed %in% c("resolver_ctx", "resolver_service")) ||
+        any(grepl("(^|; )error(; |$)", pipeline_result$results[["resolver_lookup_status"]]))
+      other_failures <- setdiff(failed, c("resolver", "resolver_ctx", "resolver_service"))
+      if ("source_identifier" %in% failed || (!is.null(chemical_cache_path("resolver")) && length(other_failures))) {
+        pipeline_result <- NULL
+        retry_resolver <- FALSE
+      }
     }
     message(if (is.null(pipeline_result)) {
       "[headless] No reusable cached curation search for these inputs; searching afresh"
@@ -324,7 +335,7 @@ stage_curate <- function(
       state$merged_chemical_tags,
       wqx_threshold = wqx_threshold,
       starts_with = starts_with,
-      pubchem = pubchem,
+      pubchem = FALSE,
       desalt = desalt,
       original_data = state$clean_data,
       ignored_identifier_cols = state$ignored_identifier_cols %||% character()
@@ -333,13 +344,55 @@ stage_curate <- function(
       saveRDS(pipeline_result, search_cache_path)
     }
   }
-  # Loud, not strict: a cache with failures is still reused, so one query that
-  # always fails cannot disable the cache.
+  if (retry_resolver) {
+    message("[headless] Retrying resolver evidence against cached primary matches")
+    tags <- state$merged_chemical_tags
+    .search_failures$rows <- list()
+    pipeline_result$results <- add_resolver_candidates(
+      pipeline_result$results,
+      names(tags)[tags == "Name"],
+      state$clean_data,
+      cas_cols = names(tags)[tags == "CASRN"]
+    )
+    failures <- pipeline_result$search_failures
+    if (NROW(failures)) {
+      failures <- failures[!failures$lookup %in% c("resolver_ctx", "resolver_service"), ]
+    }
+    pipeline_result$search_failures <- dplyr::bind_rows(failures, collected_search_failures())
+    saveRDS(pipeline_result, search_cache_path)
+  }
+
+  # Save the primary result before a long PubChem pass. Enabling it later or
+  # retrying failed requests must not repeat WQX, consensus or the resolver.
+  if (isTRUE(pubchem)) {
+    started <- proc.time()[["elapsed"]]
+    evidence <- if (reused && !is.null(pubchem_path) && file.exists(pubchem_path)) readRDS(pubchem_path)
+    if (is.null(evidence) || any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error"))) {
+      tags <- state$merged_chemical_tags
+      pipeline_result$results <- add_pubchem_candidates(
+        pipeline_result$results,
+        names(tags)[tags == "Name"],
+        state$clean_data
+      )
+      if (!is.null(pubchem_path)) saveRDS(pipeline_result$results[pubchem_fields], pubchem_path)
+    } else {
+      pipeline_result$results[pubchem_fields] <- evidence
+    }
+    message(sprintf("[timing] PubChem %.2fs", proc.time()[["elapsed"]] - started))
+  }
   state$search_failures <- search_failure_summary(pipeline_result)
-  degraded <- search_failure_message(state$search_failures,
-    "Rerun with refresh_cache = TRUE once the CompTox API recovers.")
+  degraded <- search_failure_message(
+    state$search_failures,
+    if (is.null(chemical_cache_path("resolver"))) {
+      "Rerun with refresh_cache = TRUE once the CompTox API recovers."
+    } else {
+      "Rerun to retry failed lookups after the service recovers."
+    }
+  )
   if (!is.null(degraded)) {
-    if (reused) degraded <- paste("Reusing cached search with failed lookups.", degraded)
+    if (reused && !retry_resolver) {
+      degraded <- paste("Reusing cached search with failed lookups.", degraded)
+    }
     # Also a message: R keeps only the first 50 warnings of a long run.
     message("[headless] ", degraded)
     warning(degraded, call. = FALSE)

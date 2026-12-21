@@ -85,7 +85,12 @@ test_that("curate_iterate reuses chemical responses across batches and keeps dec
     readr::write_csv(tibble::tibble(chemical = "Acetone", source_pair_id = id, result = "5"), input)
     decisions <- file.path(dir, "decisions.R")
     writeLines(
-      c(sprintf("input_path <- %s", deparse(input)), 'tag_map <- list(chemical = "Name")', "header_row <- 1L"),
+      c(
+        sprintf("input_path <- %s", deparse(input)),
+        'tag_map <- list(chemical = "Name")',
+        "header_row <- 1L",
+        if (id == "first") 'row_flags <- data.frame(name="Acetone", flag="FOLLOW-UP", reason="First batch only")'
+      ),
       decisions
     )
     curate_iterate(decisions, verbose = FALSE)
@@ -95,6 +100,124 @@ test_that("curate_iterate reuses chemical responses across batches and keeps dec
   second <- run("second")
   expect_identical(queried, "Acetone")
   expect_identical(first$source_pair_id, "first")
+  expect_identical(first$row_flag, "FOLLOW-UP")
+  expect_false("FOLLOW-UP" %in% second$row_flag)
   expect_identical(second$source_pair_id, "second")
   expect_identical(second$consensus_dtxsid, "DTXSID8021482")
+})
+
+empty_dictionary <- function(...) tibble::tibble(name = character(), canonical_name = character(), type = character())
+
+test_that("PubChem follows the resolver and retries only failed names across runs", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  asked <- character()
+  local_mocked_bindings(load_wqx_dictionary = empty_dictionary)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      asked <<- c(asked, "resolver")
+      lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
+    },
+    pubchem_search = function(query, ...) {
+      asked <<- c(asked, query)
+      if (query == "Missing") {
+        return(tibble::tibble(cid = integer()))
+      }
+      if (query == "Retry" && sum(asked == "Retry") == 1) {
+        stop("unavailable")
+      }
+      tibble::tibble(cid = 10L)
+    },
+    pubchem_synonyms = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID123"),
+    .package = "ComptoxR"
+  )
+  run <- function() {
+    run_curation_pipeline(
+      tibble::tibble(chemical = c("Tested", "Missing", "Retry", "Tested")),
+      list(chemical = "Name"),
+      pubchem = TRUE
+    )$results
+  }
+  first <- run()
+  expect_identical(asked, c("resolver", "Tested", "Missing", "Retry"))
+  expect_identical(first$pubchem_lookup_status, c("hit", "no_hit", "error", "hit"))
+  second <- run()
+  expect_identical(asked, c("resolver", "Tested", "Missing", "Retry", "Retry"))
+  expect_identical(second$pubchem_dtxsid_candidates, c("10:DTXSID123", NA, "10:DTXSID123", "10:DTXSID123"))
+  expect_true(all(is.na(second$consensus_dtxsid)))
+  withr::local_options(concert.pubchem_evidence = list())
+  expect_true(all(run()$pubchem_lookup_status == "pending"))
+})
+
+test_that("curate_headless can add PubChem later and recover failed evidence without repeating WQX", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = file.path(dir, "shared"))
+  input <- file.path(dir, "sample.csv")
+  readr::write_csv(tibble::tibble(chemical = c("Unmatchedone", "Unmatchedtwo"), result = 1:2, unit = "mg/L"), input)
+  wqx <- 0L
+  calls <- character()
+  local_mocked_bindings(load_wqx_dictionary = function(...) {
+    wqx <<- wqx + 1L
+    empty_dictionary()
+  })
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    pubchem_search = function(query, ...) {
+      calls <<- c(calls, query)
+      if (length(calls) == 2L) {
+        warning("PubChem request failed with HTTP 503")
+      }
+      tibble::tibble(cid = integer())
+    },
+    .package = "ComptoxR"
+  )
+  run <- function(pubchem) {
+    curate_headless(
+      input,
+      NULL,
+      list(chemical = "Name"),
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      cache_dir = file.path(dir, "batch"),
+      pubchem = pubchem
+    )
+  }
+  run(FALSE)
+  expect_length(calls, 0L)
+  expect_warning(run(TRUE), "pubchem 1 rows")
+  recovered <- run(TRUE)
+  expect_identical(recovered$data$pubchem_lookup_status, c("no_hit", "no_hit"))
+  expect_identical(calls, c("Unmatchedone", "Unmatchedtwo", "Unmatchedtwo"))
+  expect_equal(wqx, 1L)
+})
+
+test_that("repeated resolver outages stop further chunks and leave skipped queries retryable", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  local_mocked_bindings(load_wqx_dictionary = empty_dictionary, dsstox_name_hits = function(...) NULL)
+  attempts <- 0L
+  online <- FALSE
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      attempts <<- attempts + 1L
+      if (!online) {
+        stop("connection failed")
+      }
+      lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
+    },
+    .package = "ComptoxR"
+  )
+  # A slash precludes a CTX fallback. All rows must remain visible.
+  data <- chemical_state(sprintf("batch/%04d", seq_len(2001)))
+  dir <- withr::local_tempdir()
+  expect_warning(first <- stage_curate(data, cache_dir = dir), "resolver")
+  expect_equal(attempts, 4L)
+  expect_true(all(first$resolution_state$resolver_lookup_status == "error"))
+  online <- TRUE
+  second <- stage_curate(data, cache_dir = dir)
+  expect_equal(attempts, 7L)
+  expect_true(all(second$resolution_state$resolver_lookup_status == "no_hit"))
+  expect_equal(nrow(second$search_failures), 0)
 })
