@@ -351,20 +351,18 @@ stage_curate <- function(
   # Save the primary result before a long PubChem pass. Enabling it later or
   # retrying failed requests must not repeat WQX, consensus or the resolver.
   if (isTRUE(pubchem)) {
-    started <- proc.time()[["elapsed"]]
     evidence <- if (reused && !is.null(pubchem_path) && file.exists(pubchem_path)) readRDS(pubchem_path)
-    if (is.null(evidence) || any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error"))) {
-      tags <- state$merged_chemical_tags
-      pipeline_result$results <- add_pubchem_candidates(
-        pipeline_result$results,
-        names(tags)[tags == "Name"],
-        state$clean_data
-      )
-      if (!is.null(pubchem_path)) saveRDS(pipeline_result$results[pubchem_fields], pubchem_path)
-    } else {
-      pipeline_result$results[pubchem_fields] <- evidence
+    if (any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error"))) {
+      evidence <- NULL
     }
-    message(sprintf("[timing] PubChem %.2fs", proc.time()[["elapsed"]] - started))
+    pipeline_result$results <- pubchem_pass(
+      pipeline_result$results,
+      state$merged_chemical_tags,
+      state$clean_data,
+      desalt,
+      evidence
+    )
+    if (is.null(evidence) && !is.null(pubchem_path)) saveRDS(pipeline_result$results[pubchem_fields], pubchem_path)
   }
   state$search_failures <- search_failure_summary(pipeline_result)
   degraded <- search_failure_message(

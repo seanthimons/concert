@@ -1641,9 +1641,7 @@ run_curation_pipeline <- function(
 
   elapsed("resolver")
   if (isTRUE(pubchem)) {
-    name_cols <- names(column_tags)[column_tags == "Name"]
-    resolved_df <- add_pubchem_candidates(resolved_df, name_cols, original_data)
-    elapsed("PubChem")
+    resolved_df <- pubchem_pass(resolved_df, column_tags, original_data, desalt)
   }
   # Return full pipeline result
   list(

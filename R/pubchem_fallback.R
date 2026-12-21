@@ -71,6 +71,24 @@ pubchem_fields <- c(
   "pubchem_query_details"
 )
 
+# Running PubChem last must not move its columns behind salt and resolver
+# evidence in the exported workbook. Restore the same order for saved results.
+pubchem_pass <- function(df, tags, original_data, desalt, evidence = NULL) {
+  started <- proc.time()[["elapsed"]]
+  if (is.null(evidence)) {
+    df <- add_pubchem_candidates(df, names(tags)[tags == "Name"], original_data)
+  } else {
+    df[pubchem_fields] <- evidence
+  }
+  anchor <- if (desalt) "parent_name_candidate" else "resolver_dtxsid_candidate"
+  fields <- setdiff(names(df), pubchem_fields)
+  if (anchor %in% fields) {
+    df <- df[append(fields, pubchem_fields, after = match(anchor, fields) - 1L)]
+  }
+  message(sprintf("[timing] PubChem %.2fs", proc.time()[["elapsed"]] - started))
+  df
+}
+
 # PubChem is a source of review candidates, not a source of accepted DTXSIDs.
 add_pubchem_candidates <- function(
   df,
