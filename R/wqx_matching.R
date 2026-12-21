@@ -200,33 +200,13 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
   # --- Normalize once for dictionary key lookup ---
   names_clean <- normalize_wqx_key(names)
 
-  # --- Build hash tables from dictionary ---
-  # Tier 1: canonical rows only
-  canonical_rows <- dictionary[dictionary$type == "canonical", ]
-
-  # Tier 2: alias rows (synonym, standardize, retired)
-  alias_rows <- dictionary[dictionary$type %in% c("synonym", "standardize", "retired"), ]
-
-  # Alias type precedence remains standardize > synonym > retired. Equal
-  # highest-priority rows must agree on the normalized canonical target; an
-  # arbitrary first row must not choose either a vocabulary name or its CAS.
-  alias_type_priority <- c("standardize" = 1L, "synonym" = 2L, "retired" = 3L)
-  alias_rows$.lower_name <- normalize_wqx_key(alias_rows$name)
-  alias_priorities <- alias_type_priority[alias_rows$type]
-  alias_groups <- split(seq_len(nrow(alias_rows)), alias_rows$.lower_name)
-  ambiguous_aliases <- vapply(alias_groups, function(rows) {
-    highest <- rows[alias_priorities[rows] == min(alias_priorities[rows])]
-    length(unique(normalize_wqx_key(alias_rows$canonical_name[highest]))) > 1L
-  }, logical(1))
-  ambiguous_alias_keys <- names(alias_groups)[ambiguous_aliases]
-  alias_rows <- alias_rows[order(alias_priorities), ]
-  alias_rows <- alias_rows[!alias_rows$.lower_name %in% ambiguous_alias_keys, ]
-  alias_rows <- dplyr::distinct(alias_rows, .lower_name, .keep_all = TRUE)
-
-  # O(1) named-vector maps
-  tier1_map <- stats::setNames(canonical_rows$name, normalize_wqx_key(canonical_rows$name))
-  tier2_map <- stats::setNames(alias_rows$canonical_name, alias_rows$.lower_name)
-  tier2_type_map <- stats::setNames(alias_rows$type, alias_rows$.lower_name)
+  index <- wqx_dictionary_index(dictionary)
+  canonical_rows <- index$canonical_rows
+  canonical_keys <- index$canonical_keys
+  tier1_map <- index$tier1_map
+  tier2_map <- index$tier2_map
+  tier2_type_map <- index$tier2_type_map
+  ambiguous_alias_keys <- index$ambiguous_alias_keys
 
   # --- Tier 1: Exact canonical match ---
   tier1_hits <- tier1_map[names_clean[valid_idx]]
@@ -246,8 +226,10 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
   tier2_resolved <- unresolved_idx[!is.na(tier2_hits)]
   # Ambiguous aliases remain unresolved rather than escaping their tie through
   # a fuzzy match to one of the competing canonical names.
-  still_unresolved_idx <- unresolved_idx[is.na(tier2_hits) &
-    !names_clean[unresolved_idx] %in% ambiguous_alias_keys]
+  still_unresolved_idx <- unresolved_idx[
+    is.na(tier2_hits) &
+      !names_clean[unresolved_idx] %in% ambiguous_alias_keys
+  ]
 
   if (length(tier2_resolved) > 0) {
     resolved_hits <- tier2_hits[!is.na(tier2_hits)]
@@ -260,35 +242,20 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
 
   # --- Tier 3: Fuzzy Jaro-Winkler match (canonical names only) ---
   # Only runs on unresolved remainder after tiers 1 and 2.
-  # NOTE: At scale (1000+ unresolved x 23K canonical), this matrix is ~180MB RAM.
-  # For Phase 45 (production wiring), consider chunked batching. See RESEARCH.md Pitfall 4.
   nearest_candidate <- rep(NA_character_, n)
 
   if (length(still_unresolved_idx) > 0 && nrow(canonical_rows) > 0) {
-    canonical_name_vec <- canonical_rows$name
-    canonical_key_vec <- normalize_wqx_key(canonical_name_vec)
-
-    # JW distance: 0 = identical, 1 = maximally different
-    # cutoff = 1 - threshold (e.g., threshold 0.85 -> cutoff 0.15)
-    dist_matrix <- stringdist::stringdistmatrix(
-      names_clean[still_unresolved_idx],
-      canonical_key_vec,
-      method = "jw"
+    nearest <- nearest_wqx_keys(names_clean[still_unresolved_idx], canonical_keys)
+    best_dist <- nearest$distance
+    best_match <- canonical_rows$name[nearest$position]
+    # Identity checks use the original spelling, even for identical distance keys.
+    accepted <- best_dist <= (1 - threshold) & !nearest$tied
+    eligible <- which(accepted)
+    accepted[eligible] <- fuzzy_identity_ok(
+      names[still_unresolved_idx[eligible]],
+      best_match[eligible],
+      token_cutoff = min(1 - threshold, 0.15)
     )
-
-    best_dist <- apply(dist_matrix, 1, min)
-    best_idx <- apply(dist_matrix, 1, which.min)
-    best_match <- canonical_name_vec[best_idx]
-
-    # A distance tie between different canonical keys is unresolved evidence,
-    # not a reason to choose whichever dictionary row appears first.
-    tied_keys <- vapply(seq_along(best_dist), function(i) {
-      length(unique(canonical_key_vec[abs(dist_matrix[i, ] - best_dist[i]) <= 1e-12])) > 1L
-    }, logical(1))
-
-    # JW distance: 0=identical, cutoff = 1 - threshold
-    accepted <- best_dist <= (1 - threshold) & !tied_keys &
-      fuzzy_identity_ok(names[still_unresolved_idx], best_match, token_cutoff = min(1 - threshold, 0.15))
 
     # Vectorized assignment: all unresolved positions get distance and nearest candidate
     match_distance[still_unresolved_idx] <- best_dist
@@ -312,7 +279,6 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
   wqx_cas_provenance <- rep(NA_character_, n)
   matched_idx <- which(!is.na(wqx_name))
   selected_keys <- normalize_wqx_key(wqx_name[matched_idx])
-  canonical_keys <- normalize_wqx_key(canonical_rows$name)
   canonical_groups <- split(seq_len(nrow(canonical_rows)), canonical_keys)
   canonical_cas <- if ("cas_number" %in% colnames(canonical_rows)) {
     trimws(as.character(canonical_rows$cas_number))
@@ -325,7 +291,9 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
     wqx_cas_provenance[positions] <- paste0("canonical:", key)
     values <- canonical_cas[canonical_groups[[key]]]
     values <- sort(unique(values[!is.na(values) & nzchar(values)]))
-    if (length(values) == 0) next
+    if (length(values) == 0) {
+      next
+    }
     wqx_cas_raw[positions] <- paste(values, collapse = " | ")
     if (length(values) > 1) {
       wqx_cas_status[positions] <- "ambiguous"
@@ -408,4 +376,82 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
     wqx_cas_raw = wqx_cas_raw,
     wqx_cas_provenance = wqx_cas_provenance
   )
+}
+
+# Keep only the last dictionary. A different dictionary (including changed CAS
+# evidence) replaces it, even within the same session.
+wqx_dictionary_index <- local({
+  previous <- NULL
+  index <- NULL
+  function(dictionary) {
+    if (!is.null(index) && identical(previous, dictionary)) {
+      return(index)
+    }
+    # --- Build hash tables from dictionary ---
+    # Tier 1: canonical rows only
+    canonical_rows <- dictionary[dictionary$type == "canonical", ]
+
+    # Tier 2: alias rows (synonym, standardize, retired)
+    alias_rows <- dictionary[dictionary$type %in% c("synonym", "standardize", "retired"), ]
+
+    # Alias type precedence remains standardize > synonym > retired. Equal
+    # highest-priority rows must agree on the normalized canonical target; an
+    # arbitrary first row must not choose either a vocabulary name or its CAS.
+    alias_type_priority <- c("standardize" = 1L, "synonym" = 2L, "retired" = 3L)
+    alias_rows$.lower_name <- normalize_wqx_key(alias_rows$name)
+    alias_priorities <- alias_type_priority[alias_rows$type]
+    alias_groups <- split(seq_len(nrow(alias_rows)), alias_rows$.lower_name)
+    targets <- normalize_wqx_key(alias_rows$canonical_name)
+    ambiguous_aliases <- vapply(
+      alias_groups,
+      function(rows) {
+        highest <- rows[alias_priorities[rows] == min(alias_priorities[rows])]
+        length(unique(targets[highest])) > 1L
+      },
+      logical(1)
+    )
+    ambiguous_alias_keys <- names(alias_groups)[ambiguous_aliases]
+    alias_rows <- alias_rows[order(alias_priorities), ]
+    alias_rows <- alias_rows[!alias_rows$.lower_name %in% ambiguous_alias_keys, ]
+    alias_rows <- dplyr::distinct(alias_rows, .lower_name, .keep_all = TRUE)
+
+    # O(1) named-vector maps
+    canonical_keys <- normalize_wqx_key(canonical_rows$name)
+    tier1_map <- stats::setNames(canonical_rows$name, canonical_keys)
+    tier2_map <- stats::setNames(alias_rows$canonical_name, alias_rows$.lower_name)
+    tier2_type_map <- stats::setNames(alias_rows$type, alias_rows$.lower_name)
+
+    previous <<- dictionary
+    index <<- list(
+      canonical_rows = canonical_rows,
+      canonical_keys = canonical_keys,
+      tier1_map = tier1_map,
+      tier2_map = tier2_map,
+      tier2_type_map = tier2_type_map,
+      ambiguous_alias_keys = ambiguous_alias_keys
+    )
+    index
+  }
+})
+
+# Reduce each block before allocating the next. Compare all canonical rows
+# to preserve the original nearest distance and ties between distinct keys.
+nearest_wqx_keys <- function(keys, canonical) {
+  queries <- unique(keys)
+  position <- integer(length(queries))
+  distance <- numeric(length(queries))
+  tied <- logical(length(queries))
+  for (rows in split(seq_along(queries), ceiling(seq_along(queries) / 512L))) {
+    distances <- stringdist::stringdistmatrix(queries[rows], canonical, method = "jw")
+    for (i in seq_along(rows)) {
+      values <- distances[i, ]
+      j <- which.min(values)
+      position[rows[i]] <- j
+      distance[rows[i]] <- values[j]
+      tied[rows[i]] <- any(canonical[abs(values - values[j]) <= 1e-12] != canonical[j])
+    }
+    rm(distances)
+  }
+  idx <- match(keys, queries)
+  list(position = position[idx], distance = distance[idx], tied = tied[idx])
 }

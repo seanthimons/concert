@@ -218,10 +218,20 @@ test_that("match_wqx returns zero-row tibble for empty input", {
   result <- match_wqx(character(0), mock_dict)
 
   expect_equal(nrow(result), 0L)
-  expect_named(result, c(
-    "input_name", "wqx_name", "match_tier", "match_distance", "alias_type",
-    "wqx_cas", "wqx_cas_status", "wqx_cas_raw", "wqx_cas_provenance"
-  ))
+  expect_named(
+    result,
+    c(
+      "input_name",
+      "wqx_name",
+      "match_tier",
+      "match_distance",
+      "alias_type",
+      "wqx_cas",
+      "wqx_cas_status",
+      "wqx_cas_raw",
+      "wqx_cas_provenance"
+    )
+  )
   expect_s3_class(result, "tbl_df")
 })
 
@@ -240,10 +250,20 @@ test_that("match_wqx return tibble has the stable additive evidence columns", {
   result <- match_wqx("Arsenic", mock_dict)
 
   expect_s3_class(result, "tbl_df")
-  expect_named(result, c(
-    "input_name", "wqx_name", "match_tier", "match_distance", "alias_type",
-    "wqx_cas", "wqx_cas_status", "wqx_cas_raw", "wqx_cas_provenance"
-  ))
+  expect_named(
+    result,
+    c(
+      "input_name",
+      "wqx_name",
+      "match_tier",
+      "match_distance",
+      "alias_type",
+      "wqx_cas",
+      "wqx_cas_status",
+      "wqx_cas_raw",
+      "wqx_cas_provenance"
+    )
+  )
   expect_equal(ncol(result), 9L)
 })
 
@@ -291,8 +311,7 @@ test_that("WQX CAS evidence comes from canonical rows across match tiers", {
   expect_equal(result$wqx_cas, c("7440-38-2", "7782-44-7", "7440-38-2"))
   expect_equal(result$wqx_cas_status, rep("valid", 3))
   expect_equal(result$wqx_cas_raw, result$wqx_cas)
-  expect_equal(result$wqx_cas_provenance,
-    c("canonical:arsenic", "canonical:dissolved oxygen", "canonical:arsenic"))
+  expect_equal(result$wqx_cas_provenance, c("canonical:arsenic", "canonical:dissolved oxygen", "canonical:arsenic"))
 })
 
 test_that("aliases resolve CAS using normalized canonical keys and priority", {
@@ -471,4 +490,31 @@ test_that("fuzzy_identity_ok compares locant order and multiplicity", {
 test_that("fuzzy_identity_ok tolerates empty and missing input", {
   expect_identical(fuzzy_identity_ok(character(0), character(0)), logical(0))
   expect_false(isTRUE(fuzzy_identity_ok(NA_character_, "Arsenic")))
+})
+
+test_that("fuzzy blocks preserve nearest distances, tie rules and input order", {
+  queries <- c("arsenick", sprintf("label %04d", 1:1025), "arsenick", "zzz")
+  canonical <- c("arsenic", "arsenic", "lead", "mercury")
+  matrix <- stringdist::stringdistmatrix(queries, canonical, method = "jw")
+  best <- apply(matrix, 1L, min)
+  tied <- vapply(
+    seq_along(queries),
+    function(i) {
+      length(unique(canonical[abs(matrix[i, ] - best[i]) <= 1e-12])) > 1L
+    },
+    logical(1)
+  )
+  out <- nearest_wqx_keys(queries, canonical)
+  expect_identical(out$distance, best)
+  expect_identical(out$position, apply(matrix, 1L, which.min))
+  expect_identical(out$tied, tied)
+  expect_false(out$tied[1])
+  expect_true(tail(out$tied, 1))
+})
+
+test_that("cached dictionary keys follow changed canonical evidence", {
+  changed <- mock_dict
+  changed$cas_number[1] <- "7732-18-5"
+  expect_identical(match_wqx("Arsenic", mock_dict)$wqx_cas, "7440-38-2")
+  expect_identical(match_wqx("Arsenic", changed)$wqx_cas, "7732-18-5")
 })
