@@ -210,6 +210,12 @@ responses, and PubChem evidence. It includes query text and confirmed misses.
 It excludes source tables, consensus decisions, review flags and row IDs.
 A shared Shiny service account shares this cache across sessions.
 
+WQX fuzzy matching also reuses the nearest dictionary entry, distance and
+tie status for each normalized name, including names that failed the
+threshold. The WQX cache uses a hash of the name. Changing the canonical
+keys or their order starts a new set of scores. Each search still evaluates
+the current threshold, original spelling, identity checks and CAS evidence.
+
 The cache format is independent of CONCERT and ComptoxR versions. Responses
 remain available until refreshed or removed. Existing dataset caches stay in
 place. CONCERT does not scan other projects for old cache files.

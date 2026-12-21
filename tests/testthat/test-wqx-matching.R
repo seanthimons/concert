@@ -542,3 +542,63 @@ test_that("large fuzzy searches retain exhaustive winners, distances and ties", 
   expect_identical(result$distance, best)
   expect_identical(result$tied, expected)
 })
+
+test_that("shared WQX distances cover only unchanged keys and never freeze acceptance or CAS evidence", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  distance <- stringdist::stringdist
+  scored <- character()
+  local_mocked_bindings(
+    stringdist = function(a, b, ...) {
+      scored <<- union(scored, a)
+      distance(a, b, ...)
+    },
+    .package = "stringdist"
+  )
+  first <- match_wqx(c("Arsenick", "zzzzz"), mock_dict, threshold = 1)
+  expect_identical(first$match_tier, c("none", "none"))
+  scored <- character()
+  changed <- mock_dict
+  changed$cas_number[1] <- "7732-18-5"
+  mixed <- match_wqx(c("zzzzz", " ARSENICK ", "new-key", "Arsenick"), changed, threshold = 1)
+  expect_identical(scored, "new-key")
+  expect_identical(mixed$match_distance[c(2, 1, 4)], first$match_distance[c(1, 2, 1)])
+  hit <- match_wqx("Arsenick", changed)
+  expect_identical(hit$match_tier, "fuzzy")
+  expect_identical(hit$wqx_cas, "7732-18-5")
+  reordered <- changed[rev(seq_len(nrow(changed))), ]
+  scored <- character()
+  expect_identical(match_wqx("Arsenick", reordered, threshold = 1)$match_distance, first$match_distance[1])
+  expect_identical(scored, "arsenick")
+  withr::local_options(concert.chemical_cache = FALSE)
+  scored <- character()
+  match_wqx("zzzzz", mock_dict, threshold = 1)
+  expect_identical(scored, "zzzzz")
+})
+
+test_that("stage_curate refreshes fuzzy scores only when requested", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  local_mocked_bindings(load_wqx_dictionary = function(...) mock_dict)
+  local_mocked_bindings(ct_chemical_search_equal_bulk = function(...) tibble::tibble(), .package = "ComptoxR")
+  distance <- stringdist::stringdist
+  scored <- 0L
+  local_mocked_bindings(
+    stringdist = function(a, b, ...) {
+      scored <<- scored + length(a)
+      distance(a, b, ...)
+    },
+    .package = "stringdist"
+  )
+  data <- tibble::tibble(chemical = "zzzzz")
+  state <- list(
+    cleaning_result = list(cleaned_data = data),
+    clean_data = data,
+    merged_chemical_tags = list(chemical = "Other")
+  )
+  first <- stage_curate(state)
+  expect_gt(scored, 0L)
+  scored <- 0L
+  expect_identical(stage_curate(state)$resolution_state, first$resolution_state)
+  expect_equal(scored, 0L)
+  expect_identical(stage_curate(state, refresh_cache = TRUE)$resolution_state, first$resolution_state)
+  expect_gt(scored, 0L)
+})

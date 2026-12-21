@@ -1,13 +1,15 @@
-# Share only service responses across projects. The format, service and
-# endpoint determine compatibility independently of either package version.
-chemical_cache_path <- function(source) {
+# Share lookup results across projects. Remote services are keyed by endpoint,
+# local WQX distances by their dictionary and distance algorithm.
+chemical_cache_path <- function(source, context = NULL) {
   root <- getOption("concert.chemical_cache", tools::R_user_dir("concert", "cache"))
   if (identical(root, FALSE)) {
     return(NULL)
   }
-  key <- switch(source, pubchem = "pubchem_burl", resolver = "chemi_burl", "ctx_burl")
-  endpoint <- getOption(paste0("ComptoxR.", key), Sys.getenv(key))
-  file.path(root, "chemicals-v1", paste0(source, "-", digest::digest(endpoint), ".rds"))
+  if (is.null(context)) {
+    key <- switch(source, pubchem = "pubchem_burl", resolver = "chemi_burl", "ctx_burl")
+    context <- getOption(paste0("ComptoxR.", key), Sys.getenv(key))
+  }
+  file.path(root, "chemicals-v1", paste0(source, "-", digest::digest(context), ".rds"))
 }
 
 read_chemical_cache <- function(path, queries = NULL) {

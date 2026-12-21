@@ -154,6 +154,11 @@ fuzzy_identity_ok <- function(input, candidate, token_cutoff = 0.15) {
 #' (3) Jaro-Winkler fuzzy against canonical names only. Returns a tibble
 #' with one row per input name.
 #'
+#' Fuzzy searches reuse nearest distances and ties from the user chemical
+#' cache for the same ordered canonical keys. The current input, threshold
+#' and dictionary always determine acceptance and CAS evidence. Set
+#' `options(concert.chemical_cache = FALSE)` to disable sharing.
+#'
 #' @param names Character vector of analyte names to match
 #' @param dictionary Tibble from load_wqx_dictionary() with columns: name, canonical_name, type,
 #'   and optionally cas_number. CAS evidence comes only from canonical entries.
@@ -479,6 +484,30 @@ wqx_possible_matches <- function(queries, canonical, index) {
 
 nearest_wqx_keys <- function(keys, canonical) {
   queries <- unique(keys)
+  # Positions depend on key order. CAS evidence, aliases, spelling checks
+  # and thresholds are applied outside this cache, even for repeat queries.
+  path <- chemical_cache_path("wqx", list("jw-v1", utils::packageVersion("stringdist"), canonical))
+  hashes <- if (!is.null(path)) {
+    vapply(enc2utf8(queries), digest::digest, character(1), algo = "sha256", serialize = FALSE, USE.NAMES = FALSE)
+  }
+  cached <- read_chemical_cache(path, hashes)$rows
+  pending <- if (NROW(cached)) which(!hashes %in% cached$.query) else seq_along(queries)
+  if (length(pending)) {
+    fresh <- score_wqx_keys(queries[pending], canonical)
+    if (!is.null(path)) {
+      fresh$.query <- hashes[pending]
+      checkpoint_chemicals(path, fresh$.query, fresh)
+    }
+    cached <- dplyr::bind_rows(cached, fresh)
+  }
+  idx <- match(keys, queries)
+  if (!is.null(path)) {
+    idx <- match(hashes[idx], cached$.query)
+  }
+  list(position = cached$position[idx], distance = cached$distance[idx], tied = cached$tied[idx])
+}
+
+score_wqx_keys <- function(queries, canonical) {
   position <- integer(length(queries))
   distance <- numeric(length(queries))
   tied <- logical(length(queries))
@@ -517,6 +546,5 @@ nearest_wqx_keys <- function(keys, canonical) {
       tied[rows[i]] <- any(canonical[close] != canonical[best])
     }
   }
-  idx <- match(keys, queries)
-  list(position = position[idx], distance = distance[idx], tied = tied[idx])
+  tibble::tibble(position = position, distance = distance, tied = tied)
 }
