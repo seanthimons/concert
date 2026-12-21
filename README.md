@@ -15,11 +15,9 @@ and export reviewable ToxVal-compatible outputs.
 pak::pak("seanthimons/concert")
 ```
 
-GitHub-only dependencies (ComptoxR and a pinned reactable revision) are
-installed automatically from `Remotes` in `DESCRIPTION`. CONCERT requires
-ComptoxR 4.0.8 or newer. The ComptoxR remote is not pinned to a release, so a
-fresh install takes the current ComptoxR default branch; pin a release in your
-own lockfile if you need one. This repo's lockfile uses `v4.0.8`.
+The `Remotes` field in `DESCRIPTION` pins ComptoxR to `v4.0.9` and reactable
+to a specific revision. `pak` installs both from GitHub. CONCERT requires
+ComptoxR 4.0.8 or newer, and this repo's `renv.lock` uses `v4.0.9`.
 
 ### CompTox API key
 
