@@ -370,7 +370,7 @@ find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
 
 # Per-query store of raw search responses, so a run that adds rows only
 # searches the values no earlier run searched (#151). stage_curate() loads it
-# from cache_dir and enables it; when disabled every lookup goes to the API.
+# from cache_dir. The user cache can also supply answers without a run directory.
 .lookup_cache <- new.env(parent = emptyenv())
 .lookup_cache$enabled <- FALSE
 .lookup_cache$lookups <- list()
@@ -466,10 +466,18 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
     }
     raw
   }
-  if (!isTRUE(.lookup_cache$enabled) || !length(values)) {
+  path <- chemical_cache_path(lookup)
+  local <- isTRUE(.lookup_cache$enabled)
+  if ((!local && is.null(path)) || !length(values)) {
     return(fetch_retry(values))
   }
-  store <- .lookup_cache$lookups[[lookup]] %||% list(rows = NULL, queried = character())
+  store <- if (local) .lookup_cache$lookups[[lookup]]
+  store <- store %||% list(rows = NULL, queried = character())
+  shared <- read_chemical_cache(path, setdiff(values, store$queried))
+  if (length(shared$queried)) {
+    store$queried <- c(store$queried, shared$queried)
+    if (NROW(shared$rows)) store$rows <- bind_lookup_rows(store$rows, shared$rows)
+  }
   todo <- setdiff(values, store$queried)
   if (length(todo)) {
     raw <- fetch_retry(todo)
@@ -483,7 +491,11 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
     }
     # Misses are stored unless a failure leaves them in doubt; a fetch that names its failed values removes the doubt.
     known <- if (is.null(attr(raw, "failed"))) returned else setdiff(todo, attr(raw, "failed"))
-    store$queried <- c(store$queried, if (is.null(failure)) todo else known)
+    answered_values <- if (is.null(failure)) todo else known
+    store$queried <- c(store$queried, answered_values)
+    checkpoint_chemicals(path, answered_values, if (NROW(raw)) raw)
+  }
+  if (local) {
     .lookup_cache$lookups[[lookup]] <- store
   }
   message(sprintf("[lookup cache] %s: %d cached, %d searched", lookup, length(values) - length(todo), length(todo)))

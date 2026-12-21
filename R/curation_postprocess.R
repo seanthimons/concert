@@ -66,6 +66,13 @@ postprocess_curation_candidates <- function(
     return(empty_postprocess_result(resolution_state, enrichment_cache, enrichment_failed))
   }
 
+  path <- chemical_cache_path("enrichment")
+  shared <- read_chemical_cache(path, setdiff(all_unique_dtxsids, enrichment_cache$dtxsid))$rows
+  if (NROW(shared)) {
+    shared$.query <- NULL
+    enrichment_cache <- dplyr::bind_rows(enrichment_cache, shared)
+  }
+  missing_ids <- setdiff(all_unique_dtxsids, enrichment_cache$dtxsid)
   enrich_result <- enrich_candidates(
     dtxsids = all_unique_dtxsids,
     existing_cache = enrichment_cache
@@ -79,6 +86,14 @@ postprocess_curation_candidates <- function(
   synonyms <- synonym_result$cache
   enrichment_cache$synonyms <- synonyms$synonyms[match(enrichment_cache$dtxsid, synonyms$dtxsid)]
   enrichment_failed <- union(enrich_result$failed_dtxsids, synonym_result$failed_dtxsids)
+  if (!is.null(path) && length(missing_ids)) {
+    ids <- setdiff(missing_ids, enrichment_failed)
+    fields <- c(names(empty_candidate_detail_cache()), "synonyms")
+    fresh <- enrichment_cache[enrichment_cache$dtxsid %in% ids, fields]
+    fresh <- fresh[!is.na(fresh$preferredName) | !is.na(fresh$casrn), ]
+    fresh$.query <- fresh$dtxsid
+    checkpoint_chemicals(path, fresh$.query, fresh)
+  }
 
   if (
     !is.null(resolution_state) &&

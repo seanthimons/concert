@@ -239,6 +239,9 @@ stage_curate <- function(
   desalt_workflows = c("qsar-ready", "ms-ready"),
   refresh_cache = FALSE
 ) {
+  previous_refresh <- .lookup_cache$refresh
+  .lookup_cache$refresh <- refresh_cache
+  on.exit(.lookup_cache$refresh <- previous_refresh, add = TRUE)
   cleaned <- state$cleaning_result$cleaned_data
   search_cache_path <- NULL
   enrichment_cache_path <- NULL
