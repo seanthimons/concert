@@ -18,8 +18,8 @@ One of "parquet", "csv", or "both". Default "parquet". Ignored when
 harmonize=FALSE.}
 
 \item{write_files}{Logical. If TRUE (default), writes XLSX and optional
-parquet/CSV outputs. If FALSE, runs fully in memory and returns the same
-list without requiring or creating output files.}
+parquet/CSV outputs. If FALSE, returns the same list without writing exports.
+Cache settings apply independently.}
 }
 \value{
 The list documented under the \code{\link[=curate_headless]{curate_headless()}} return value.

@@ -102,6 +102,19 @@ system.file("scripts/curate_loop.R", package = "concert")
 system.file("skills/concert-curate/SKILL.md", package = "concert")
 ```
 
+### Chemical lookup cache
+
+CONCERT saves chemical queries and service responses for the current OS user
+in `file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")`.
+Projects and package upgrades can reuse these answers. Source rows and review
+decisions stay with the run. Query text can be sensitive, especially when
+several people use one Shiny service account.
+
+Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
+private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`
+to fetch fresh answers for the current input. For a faster initial review, you
+can [add PubChem evidence in a second pass](vignettes/headless-curation.Rmd#re-running-after-review-edits).
+
 ### Replay scripts
 
 A curation run leaves one self-contained `replay.R` that reproduces it; the

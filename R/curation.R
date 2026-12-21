@@ -1265,6 +1265,10 @@ search_failure_message <- function(summary, hint) {
 #' exact lookup without the qualifier. The original name stays intact. A
 #' `qualifier_fallback` hit needs a matching CAS hit or an explicit reviewer pick.
 #'
+#' Exact queries, resolver responses and PubChem evidence are shared across
+#' projects for the current OS user. See [curate_headless()] for cache controls.
+#' Set `options(concert.chemical_cache = FALSE)` to opt out.
+#'
 #' @param clean_data The cleaned data frame (data_store$clean)
 #' @param column_tags Named list (col_name -> "Name"|"CASRN"|"Other"|"Synonym").
 #'   A "Synonym" column holds `;`-separated extra names for the row's own

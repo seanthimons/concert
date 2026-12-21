@@ -188,16 +188,48 @@ curate_headless(
 )
 ```
 
-The file is always re-read and re-cleaned. The search is repeated whenever
-the cleaned data, the tag map, a search switch, the WQX dictionary, or the
-concert or ComptoxR version changes; the progress messages say which
-happened. Even then, each CompTox name and CAS search answered by an earlier
-run is reused, so appending rows only searches their new values; the
-consensus and review steps are always redone on the full table. A search
-that failed is never stored and a run that reuses failed lookups warns. The
-cache is a snapshot of the external services, so pass
-`refresh_cache = TRUE` to search afresh. Use one `cache_dir` per dataset and
-do not share it between concurrent runs.
+Use one `cache_dir` per dataset and keep concurrent runs in separate
+directories. CONCERT reads and cleans the file each time. It recomputes the
+primary search when the cleaned or original input, tags, primary search
+settings, WQX dictionary, or package versions change.
+
+For a quick first pass, set `pubchem = FALSE`. To add PubChem candidates later,
+rerun with `pubchem = TRUE` and the same `cache_dir`. In a
+`curate_iterate()` batch, change `pubchem <- FALSE` to `pubchem <- TRUE`
+in that batch's decisions file. The primary matches remain available if
+PubChem is interrupted. PubChem checks unresolved names after the resolver.
+Its candidates remain review evidence. Review changed evidence before
+accepting an identity.
+
+### Sharing chemical responses across projects
+
+By default, the app and headless runs share a cache under the current OS
+account, including runs with `cache_dir = NULL`. The cache stores exact
+CompTox queries and tie checks, candidate details and synonyms, Chemi resolver
+responses, and PubChem evidence. It includes query text and confirmed misses.
+It excludes source tables, consensus decisions, review flags and row IDs.
+A shared Shiny service account shares this cache across sessions.
+
+The cache format is independent of CONCERT and ComptoxR versions. Responses
+remain available until refreshed or removed. Existing dataset caches stay in
+place. CONCERT does not scan other projects for old cache files.
+
+```{r}
+# Locate the default shared cache.
+file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")
+
+# Choose a private cache root or disable cross-project reuse.
+options(concert.chemical_cache = "~/private-cache")
+options(concert.chemical_cache = FALSE)
+```
+
+A normal rerun retries failed resolver and PubChem requests. After two
+consecutive resolver batches each fail twice, the remaining queries use
+fallback sources and stay eligible for retry. PubChem saves successful
+answers every 100 names and after the last group. Use
+`curate_headless(refresh_cache = TRUE)` to bypass shared answers and reset
+the current dataset's active caches. Successful fresh lookups replace the
+corresponding shared entries. Other projects retain their own run snapshots.
 
 ## Stages
 

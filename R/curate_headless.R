@@ -125,24 +125,21 @@
 #'   `generate_concert_script()`; reconstructs the effective media map from
 #'   package defaults plus embedded deltas. Mutually exclusive with `media_map`.
 #' @param write_files Logical. If TRUE (default), writes XLSX and optional
-#'   parquet/CSV outputs. If FALSE, runs fully in memory and returns the same
-#'   list without requiring or creating output files.
-#' @param cache_dir Optional directory for on-disk curation state. When set,
-#'   the CompTox/PubChem search result, candidate enrichment, and structure
-#'   parents are stored there and reused by later calls, so a re-run that only
-#'   changes review inputs (`review_picks`, `row_flags`, `review_overrides`,
-#'   `accept_suggestions`, `review_decision_evidence`, `candidate_validation`,
-#'   `identity_decisions`) skips the search. File reading and cleaning always
-#'   re-run, and the search is repeated whenever their output, the tag map, the
-#'   search switches, the WQX dictionary, or the concert or ComptoxR version
-#'   changes. After a concert upgrade the repeated search still reuses the
-#'   stored per-query lookups and enrichment, which are kept per ComptoxR
-#'   version. A progress message says whether the search was reused. The cache
-#'   is a snapshot of the external services: use `refresh_cache` to pick up
-#'   upstream changes. Use one directory per dataset, not shared by concurrent
-#'   runs. Default NULL: nothing is cached.
-#' @param refresh_cache Logical. If TRUE, discards the cached state in
-#'   `cache_dir` and searches afresh.
+#'   parquet/CSV outputs. If FALSE, returns the same list without writing exports.
+#'   Cache settings apply independently.
+#' @param cache_dir Optional directory for one dataset's search snapshots,
+#'   candidate enrichment and structure parents. Use separate directories for
+#'   concurrent runs. Reading and cleaning always run. An unchanged primary
+#'   search can be reused when review inputs change or PubChem is enabled later.
+#'   With NULL (default), no dataset snapshot is saved. Chemical queries and
+#'   answers are still shared across projects and package upgrades under
+#'   `file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")`.
+#'   Set `options(concert.chemical_cache = FALSE)` to disable sharing or set
+#'   that option to a private cache root. Shared entries can contain sensitive
+#'   query text. Source rows and review decisions stay in the dataset.
+#' @param refresh_cache Logical. If TRUE, discard active run caches under
+#'   `cache_dir` and bypass shared answers for this search. Successful responses
+#'   update the user cache without clearing unrelated entries.
 #' @param source_name Optional dataset identifier for ToxVal `source`. Defaults
 #'   to the input filename stem.
 #'

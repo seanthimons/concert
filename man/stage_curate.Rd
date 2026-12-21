@@ -28,16 +28,16 @@ search for names unresolved by exact, CAS, and WQX matching.}
 similarity scoring, and auto-resolve pass used by the Shiny app after
 curation. Default FALSE for backward compatibility.}
 
-\item{cache_dir}{Optional directory. When set, the CompTox search result is
-cached by a hash of the cleaned data, the detected input data, and the
-search settings, and the candidate enrichment and structure-parent caches
-persist across runs, so a re-run after review edits skips the API. The
-search result and structure parents live in a per-concert-version
-subdirectory (\verb{concert-<version>/}). The raw per-query lookups and the
-candidate enrichment live in a subdirectory keyed on the ComptoxR version
-(\verb{comptoxr-<version>-v1/}), so a concert upgrade repeats the search logic
-without repeating the API calls. Use one directory per dataset and do not
-share it between concurrent runs.}
+\item{cache_dir}{Optional directory for one dataset's search snapshots,
+candidate enrichment and structure parents. Use separate directories for
+concurrent runs. Reading and cleaning always run. An unchanged primary
+search can be reused when review inputs change or PubChem is enabled later.
+With NULL (default), no dataset snapshot is saved. Chemical queries and
+answers are still shared across projects and package upgrades under
+\code{file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")}.
+Set \code{options(concert.chemical_cache = FALSE)} to disable sharing or set
+that option to a private cache root. Shared entries can contain sensitive
+query text. Source rows and review decisions stay in the dataset.}
 
 \item{pubchem}{Logical. If TRUE, searches unresolved names in PubChem and
 exports candidates without assigning DTXSIDs.}
@@ -50,10 +50,9 @@ rows via the chemi standardizer. Independent of \code{pubchem}.}
 \item{desalt_workflows}{Standardizer workflows used when \code{desalt = TRUE}:
 "qsar-ready", "ms-ready", or both (default).}
 
-\item{refresh_cache}{Logical. If TRUE, deletes this concert version's cache
-and the lookups and enrichment for the installed ComptoxR version under
-\code{cache_dir} first, forcing a fresh search. Caches written by other concert
-or ComptoxR versions are left in place.}
+\item{refresh_cache}{Logical. If TRUE, discard active run caches under
+\code{cache_dir} and bypass shared answers for this search. Successful responses
+update the user cache without clearing unrelated entries.}
 }
 \value{
 The state with \code{resolution_state}, \code{consensus_summary},

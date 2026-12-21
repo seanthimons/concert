@@ -71,3 +71,8 @@ A missed Name with a trailing isomer or technical qualifier gets a second
 exact lookup without the qualifier. The original name stays intact. A
 \code{qualifier_fallback} hit needs a matching CAS hit or an explicit reviewer pick.
 }
+\details{
+Exact queries, resolver responses and PubChem evidence are shared across
+projects for the current OS user. See \code{\link[=curate_headless]{curate_headless()}} for cache controls.
+Set \code{options(concert.chemical_cache = FALSE)} to opt out.
+}
