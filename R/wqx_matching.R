@@ -434,23 +434,88 @@ wqx_dictionary_index <- local({
   }
 })
 
-# Reduce each block before allocating the next. Compare all canonical rows
-# to preserve the original nearest distance and ties between distinct keys.
+# Each bit says whether a character occurs at least k times. The dot product
+# counts shared occurrences. Grouping non-ASCII characters and allowing all
+# excess occurrences to match can only overestimate the number of matches.
+wqx_character_counts <- function(keys) {
+  vapply(
+    enc2utf8(keys),
+    function(key) tabulate(pmin.int(utf8ToInt(key), 128L), nbins = 128L),
+    integer(128L),
+    USE.NAMES = FALSE
+  )
+}
+
+wqx_character_index <- function(canonical) {
+  counts <- wqx_character_counts(canonical)
+  limits <- pmin.int(apply(counts, 1L, max), 8L)
+  bins <- rep.int(seq_along(limits), limits)
+  levels <- sequence(limits)
+  bits <- counts[bins, , drop = FALSE] >= levels
+  n <- nchar(canonical)
+  storage.mode(bits) <- "double"
+  list(bits = bits, bins = bins, levels = levels, extra = n - colSums(bits), inverse = 1 / n)
+}
+
+wqx_possible_matches <- function(queries, canonical, index) {
+  counts <- wqx_character_counts(queries)
+  bits <- counts[index$bins, , drop = FALSE] >= index$levels
+  n <- nchar(queries)
+  extra <- n - colSums(bits)
+  shared <- crossprod(index$bits, bits)
+
+  lapply(seq_along(queries), function(i) {
+    # With stringdist's default p = 0, Jaro similarity is at most
+    # (m / len1 + m / len2 + 1) / 3 for at most m shared characters.
+    m <- shared[, i] + pmin.int(index$extra, extra[i])
+    lower <- (2 - m * (index$inverse + 1 / n[i])) / 3
+    # A small sample establishes an attainable score. Keep every candidate
+    # that can beat or tie it, in dictionary order, including rounding slack.
+    seed <- order(lower, method = "radix")[seq_len(32L)]
+    score <- min(stringdist::stringdist(queries[i], canonical[seed], method = "jw", nthread = 1L))
+    which(lower <= score + 2e-12)
+  })
+}
+
 nearest_wqx_keys <- function(keys, canonical) {
   queries <- unique(keys)
   position <- integer(length(queries))
   distance <- numeric(length(queries))
   tied <- logical(length(queries))
-  for (rows in split(seq_along(queries), ceiling(seq_along(queries) / 512L))) {
-    distances <- stringdist::stringdistmatrix(queries[rows], canonical, method = "jw")
-    for (i in seq_along(rows)) {
-      values <- distances[i, ]
-      j <- which.min(values)
-      position[rows[i]] <- j
-      distance[rows[i]] <- values[j]
-      tied[rows[i]] <- any(canonical[abs(values - values[j]) <= 1e-12] != canonical[j])
+  # Skip index construction for small requests or empty strings.
+  index <- if (
+    length(canonical) >= 256L &&
+      length(queries) >= 64L &&
+      all(nzchar(canonical)) &&
+      all(nzchar(queries)) &&
+      !anyNA(canonical) &&
+      !anyNA(queries)
+  ) {
+    wqx_character_index(canonical)
+  }
+  for (rows in split(seq_along(queries), ceiling(seq_along(queries) / 128L))) {
+    candidates <- if (is.null(index)) {
+      rep(list(seq_along(canonical)), length(rows))
+    } else {
+      wqx_possible_matches(queries[rows], canonical, index)
     }
-    rm(distances)
+    sizes <- lengths(candidates)
+    distances <- stringdist::stringdist(
+      rep.int(queries[rows], sizes),
+      canonical[unlist(candidates, use.names = FALSE)],
+      method = "jw"
+    )
+    offset <- 0L
+    for (i in seq_along(rows)) {
+      values <- distances[offset + seq_len(sizes[i])]
+      offset <- offset + sizes[i]
+      j <- which.min(values)
+      best <- candidates[[i]][j]
+      position[rows[i]] <- best
+      distance[rows[i]] <- values[j]
+      close <- candidates[[i]][abs(values - values[j]) <= 1e-12]
+      tied[rows[i]] <- any(canonical[close] != canonical[best])
+    }
   }
   idx <- match(keys, queries)
   list(position = position[idx], distance = distance[idx], tied = tied[idx])

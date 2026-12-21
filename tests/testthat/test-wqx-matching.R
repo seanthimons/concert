@@ -518,3 +518,27 @@ test_that("cached dictionary keys follow changed canonical evidence", {
   expect_identical(match_wqx("Arsenic", mock_dict)$wqx_cas, "7440-38-2")
   expect_identical(match_wqx("Arsenic", changed)$wqx_cas, "7732-18-5")
 })
+
+test_that("large fuzzy searches retain exhaustive winners, distances and ties", {
+  withr::local_options(concert.chemical_cache = FALSE)
+  withr::local_seed(25)
+  words <- function(n) {
+    alphabet <- c(letters[1:6], " ", "-", "2", "\u03b1", "\u03b2", "\u00e9")
+    replicate(n, paste(sample(alphabet, sample(2:55, 1), replace = TRUE), collapse = ""))
+  }
+  queries <- c(words(513), "arsenick", strrep("a", 180), "zzz", "arsenick", "\u03b1\u03b2")
+  canonical <- c(words(1024), "arsenic", "arsenic", strrep("a", 181), "\u03b2\u03b1")
+  distances <- stringdist::stringdistmatrix(queries, canonical, method = "jw")
+  best <- apply(distances, 1L, min)
+  expected <- vapply(
+    seq_along(queries),
+    function(i) {
+      length(unique(canonical[abs(distances[i, ] - best[i]) <= 1e-12])) > 1L
+    },
+    logical(1)
+  )
+  result <- nearest_wqx_keys(queries, canonical)
+  expect_identical(result$position, apply(distances, 1L, which.min))
+  expect_identical(result$distance, best)
+  expect_identical(result$tied, expected)
+})
