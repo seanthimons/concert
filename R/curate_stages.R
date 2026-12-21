@@ -270,6 +270,10 @@ stage_curate <- function(
       FALSE, # PubChem is a separate pass over the same primary result.
       desalt
     ))
+    snapshot <- cichem_version()
+    if (!is.null(snapshot)) {
+      key <- digest::digest(list(key, snapshot))
+    }
     if (isTRUE(pubchem)) {
       evidence_key <- digest::digest(list(key, getOption("concert.pubchem_evidence")))
       pubchem_path <- file.path(cache_dir, paste0("pubchem_", evidence_key, ".rds"))
@@ -284,7 +288,10 @@ stage_curate <- function(
       retry_resolver <- any(failed %in% c("resolver_ctx", "resolver_service")) ||
         any(grepl("(^|; )error(; |$)", pipeline_result$results[["resolver_lookup_status"]]))
       other_failures <- setdiff(failed, c("resolver", "resolver_ctx", "resolver_service"))
-      if ("source_identifier" %in% failed || (!is.null(chemical_cache_path("resolver")) && length(other_failures))) {
+      if (
+        any(failed %in% c("source_identifier", "cichem")) ||
+          (!is.null(chemical_cache_path("resolver")) && length(other_failures))
+      ) {
         pipeline_result <- NULL
         retry_resolver <- FALSE
       }
@@ -298,7 +305,7 @@ stage_curate <- function(
 
   reused <- !is.null(pipeline_result)
   if (!reused) {
-    message("[headless] Running curation pipeline (CompTox API search)...")
+    message("[headless] Running curation pipeline (chemical search)...")
     if (!is.null(cache_dir)) {
       # Per-query responses survive input edits that miss the cache above, so
       # appended rows only search their new values (#151). Saved even when the

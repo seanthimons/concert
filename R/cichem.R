@@ -1,0 +1,153 @@
+# Only look in the dedicated download directory. scytale publishes a completed
+# release by renaming its staging directory, so partial downloads are invisible.
+cichem_path <- function() {
+  path <- getOption("concert.cichem_path")
+  if (identical(path, FALSE)) {
+    return(NULL)
+  }
+  if (is.null(path)) {
+    root <- file.path(tools::R_user_dir("concert", "cache"), "cichem")
+    paths <- Sys.glob(file.path(root, "cipher-*-v*-*", "*cichem_views*.duckdb"))
+    if (!length(paths)) {
+      return(NULL)
+    }
+    versions <- as.numeric(sub("^cipher-[0-9]+-v([0-9]+)-.*$", "\\1", basename(dirname(paths))))
+    path <- paths[which.max(versions)]
+  }
+  if (length(path) == 1L && file.exists(path) && !dir.exists(path)) path else NULL
+}
+
+# One scan of the snapshot for both name and CAS columns. Never put local
+# evidence in the CompTox response cache or assign it a CompTox rank.
+cichem_matches <- function(dedup, path = cichem_path()) {
+  if (is.null(path)) {
+    return(NULL)
+  }
+  cas <- as_cas(dedup$unique_cas)
+  queries <- union(dedup$unique_names, cas[!is.na(cas)])
+  queries <- queries[nzchar(trimws(queries))]
+  if (!length(queries)) {
+    return(NULL)
+  }
+
+  hits <- tryCatch(cipher_lookup(queries, path = path), error = function(e) {
+    record_search_failure("cichem", length(queries), conditionMessage(e))
+    message("[CICHEM] Local lookup failed, continuing with CompTox: ", conditionMessage(e))
+    NULL
+  })
+  if (!NROW(hits)) {
+    return(NULL)
+  }
+
+  # Test ambiguity before dropping records without an active DTXSID.
+  ambiguous <- duplicated(hits$query_index) | duplicated(hits$query_index, fromLast = TRUE)
+  hits <- hits[!ambiguous & lengths(hits$dtxsids) == 1L, , drop = FALSE]
+  if (!nrow(hits)) {
+    return(NULL)
+  }
+  ids <- as.character(unlist(hits$dtxsids, use.names = FALSE))
+  keep <- grepl("^DTXSID[0-9]+$", ids)
+  if (!any(keep)) {
+    return(NULL)
+  }
+  hits <- hits[keep, , drop = FALSE]
+  matched <- tibble::tibble(
+    searchValue = hits$query,
+    dtxsid = ids[keep],
+    preferredName = hits$preferred_name,
+    searchName = paste0(hits$cichem_id, " (", hits$matched_by, ")"),
+    rank = NA_integer_
+  )
+  matched <- retain_cached_conflicts(matched)
+  name_hits <- matched[matched$searchValue %in% dedup$unique_names, ]
+  # A synonym shaped like a CAS number cannot validate a CAS column.
+  by_cas <- matched[grepl("(^|, )casrn(, |$)", hits$matched_by), ]
+  pos <- match(cas, by_cas$searchValue)
+  by_cas <- by_cas[pos[!is.na(pos)], ]
+  by_cas$searchValue <- dedup$unique_cas[!is.na(pos)]
+  by_cas$source_tier <- dplyr::if_else(is.na(by_cas$dtxsid), "exact_tied", "cas")
+  message(sprintf("[CICHEM] Local matches for %d names and %d CAS numbers", nrow(name_hits), nrow(by_cas)))
+  list(names = name_hits, cas = by_cas)
+}
+
+search_cas_columns <- function(values, local) {
+  remaining <- setdiff(values, local$searchValue)
+  if (!length(remaining)) {
+    return(local)
+  }
+  result <- validate_and_lookup_cas(remaining)
+  dplyr::bind_rows(
+    local,
+    tibble::tibble(
+      searchValue = result$original_cas,
+      dtxsid = result$dtxsid,
+      preferredName = result$preferredName,
+      searchName = dplyr::if_else(!is.na(result$dtxsid), "CAS-RN", NA_character_),
+      rank = result$rank,
+      source_tier = dplyr::case_when(
+        !is.na(result$dtxsid) ~ "cas",
+        result$is_valid ~ "cas_no_match",
+        TRUE ~ "cas_invalid"
+      )
+    )
+  )
+}
+
+# Avoid hashing several gigabytes on each review pass. scytale writes the
+# verified digest next to its download. Standalone files use file metadata.
+cichem_version <- function() {
+  path <- cichem_path()
+  if (is.null(path)) {
+    return(NULL)
+  }
+  receipt <- file.path(dirname(path), "checksums.txt")
+  sha <- if (!file.exists(receipt)) {
+    NA_character_
+  } else {
+    tryCatch(readLines(receipt, n = 2L, warn = FALSE)[2L], error = function(e) NA_character_)
+  }
+  if (is.na(sha) || !grepl("^[0-9a-f]{64}$", sha)) {
+    sha <- digest::digest(list(normalizePath(path), file.size(path), file.mtime(path)))
+  }
+  paste(utils::packageVersion("scytale"), basename(path), sha, sep = "|")
+}
+
+# Use existing tie handling when earlier evidence points to another identity.
+# Reading the stores here must never start a new request.
+retain_cached_conflicts <- function(matched) {
+  bulk <- lookup_store("search_equal_bulk", matched$searchValue)$rows
+  if (!NROW(bulk) || !"dtxsid" %in% names(bulk)) {
+    return(matched)
+  }
+  prior <- bulk[bulk$.query %in% matched$searchValue & !is.na(bulk$dtxsid), ]
+  if (!nrow(prior)) {
+    return(matched)
+  }
+  checks <- prior$.query[which(prior[["rank"]] > 9)]
+  if (length(checks)) {
+    single <- lookup_store("search_equal_by_query", checks)$rows
+    if (NROW(single)) {
+      keep <- single$.query %in% checks & !is.na(single$dtxsid) & !is.na(single$rank)
+      top <- dplyr::slice_min(single[keep, ], rank, by = ".query")
+      prior <- dplyr::bind_rows(prior, top)
+    }
+  }
+  pos <- match(prior$.query, matched$searchValue)
+  other <- which(prior$dtxsid != matched$dtxsid[pos])
+  if (!length(other)) {
+    return(matched)
+  }
+  conflicts <- tibble::tibble(
+    pos = pos[other],
+    dtxsid = prior$dtxsid[other],
+    name = (prior[["preferredName"]] %||% prior$dtxsid)[other]
+  ) |>
+    dplyr::distinct(pos, dtxsid, .keep_all = TRUE) |>
+    dplyr::summarise(ids = paste(dtxsid, collapse = "; "), names = paste(name, collapse = "; "), .by = pos)
+  i <- conflicts$pos
+  matched$tied_dtxsids <- NA_character_
+  matched$tied_dtxsids[i] <- paste(matched$dtxsid[i], conflicts$ids, sep = "; ")
+  matched$preferredName[i] <- paste(matched$preferredName[i], conflicts$names, sep = "; ")
+  matched$dtxsid[i] <- NA_character_
+  matched
+}

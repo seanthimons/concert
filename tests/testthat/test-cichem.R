@@ -1,0 +1,153 @@
+cichem_fixture <- function(dir) {
+  path <- file.path(dir, "cichem.duckdb")
+  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = path)
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbExecute(con, "CREATE SCHEMA cichem_views")
+  DBI::dbExecute(
+    con,
+    "
+    CREATE TABLE cichem_views.mv_chemical_compounds AS
+    SELECT * FROM (VALUES
+      (1, 'CICHEM000201822', 'Bisphenol A'),
+      (2, 'CICHEM000000002', 'Other compound')
+    ) AS t(chemical_id, cichem_id, primary_name),
+    (SELECT NULL::VARCHAR AS systematic_name, NULL::VARCHAR AS inchikey, NULL::VARCHAR AS cicomp_id)"
+  )
+  DBI::dbExecute(
+    con,
+    "
+    CREATE TABLE cichem_views.mv_chemical_identifiers AS
+    SELECT * FROM (VALUES
+      (1, 'dtxsid', 'DTXSID7020182', TRUE),
+      (1, 'cas_rn', '80-05-7', TRUE),
+      (1, 'synonym', 'BPA', TRUE),
+      (1, 'synonym', 'Shared', TRUE),
+      (2, 'synonym', 'Shared', TRUE),
+      (2, 'dtxsid', 'DTXSID2', TRUE),
+      (2, 'dtxsid', 'DTXSID3', TRUE)
+    ) AS t(chemical_id, type_name, value, active)"
+  )
+  path
+}
+
+test_that("CICHEM resolves unique names and validated CAS before CompTox, preserving duplicate rows", {
+  withr::local_options(concert.cichem_path = cichem_fixture(withr::local_tempdir()))
+  asked <- character()
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      asked <<- c(asked, query)
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID9", preferredName = query, rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  data <- tibble::tibble(
+    name = c("BPA", "Bisphenol A", "Shared", "Other compound", "Absent", "BPA"),
+    cas = c("0080-05-7", "80-05-7", NA, NA, NA, NA)
+  )
+  result <- run_curation_pipeline(data, list(name = "Name", cas = "CASRN"))
+  expect_setequal(asked, c("Shared", "Other compound", "Absent"))
+  expect_identical(result$results$dtxsid_name, rep(c("DTXSID7020182", "DTXSID9", "DTXSID7020182"), c(2, 3, 1)))
+  expect_identical(result$results$dtxsid_cas[1:2], rep("DTXSID7020182", 2))
+  expect_match(result$results$searchName_name[1], "CICHEM000201822")
+  expect_match(result$results$searchName_cas[1], "CICHEM000201822")
+  expect_equal(result$search_summary$n_cas_valid, 2)
+})
+
+test_that("stage_curate separates CICHEM snapshots from cached CompTox searches", {
+  dir <- withr::local_tempdir()
+  data <- tibble::tibble(chemical = "BPA")
+  state <- list(
+    cleaning_result = list(cleaned_data = data),
+    clean_data = data,
+    merged_chemical_tags = list(chemical = "Name")
+  )
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID7020182", preferredName = "Bisphenol A", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function() stage_curate(state, cache_dir = dir)$resolution_state
+  expect_true(is.na(run()$searchName))
+  withr::local_options(concert.cichem_path = cichem_fixture(dir))
+  expect_match(run()$searchName, "CICHEM000201822")
+  withr::local_options(concert.cichem_path = FALSE)
+  expect_true(is.na(run()$searchName))
+})
+
+test_that("CICHEM does not silently replace conflicting cached CompTox evidence", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = dir)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID9", preferredName = "Different", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function() run_curation_pipeline(tibble::tibble(name = "BPA"), list(name = "Other"))$results
+  expect_identical(run()$consensus_dtxsid, "DTXSID9")
+  withr::local_options(concert.cichem_path = cichem_fixture(dir))
+  result <- run()
+  expect_identical(result$source_tier, "exact_tied")
+  expect_true(is.na(result$consensus_dtxsid))
+  expect_setequal(strsplit(result$tied_dtxsids, "; ", fixed = TRUE)[[1]], c("DTXSID7020182", "DTXSID9"))
+})
+
+test_that("curate_iterate checks the snapshot used to resolve a batch", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.cichem_path = cichem_fixture(dir))
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) stop("Unexpected CompTox request"),
+    ct_chemical_detail_search_by_dtxsid_bulk = function(ids, ...) {
+      tibble::tibble(dtxsid = ids, preferredName = "Bisphenol A")
+    },
+    ct_chemical_synonym_search_by_dtxsid_bulk = function(ids) tibble::tibble(dtxsid = ids),
+    .package = "ComptoxR"
+  )
+  input <- file.path(dir, "input.csv")
+  writeLines(c("chemical,result", "Bisphenol A,5"), input)
+  decisions <- file.path(dir, "decisions.R")
+  writeLines(
+    c(
+      sprintf("input_path <- %s", deparse(input)),
+      'tag_map <- list(chemical = "Name")',
+      "header_row <- 1L"
+    ),
+    decisions
+  )
+  curate_iterate(decisions, verbose = FALSE)
+  check <- function() curate_iterate(decisions, check_lock = TRUE)
+  expect_true(check()$current)
+  withr::local_options(concert.cichem_path = FALSE)
+  expect_identical(check()$changed, "versions.cichem")
+})
+
+test_that("curate_headless falls back when a local database is unusable and retries on the next run", {
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "input.csv")
+  writeLines(c("chemical,result", "Bisphenol A,5"), input)
+  db <- file.path(dir, "unavailable.duckdb")
+  writeLines("invalid database", db)
+  withr::local_options(concert.cichem_path = db)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID7020182", preferredName = "Bisphenol A", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function() {
+    curate_headless(
+      input,
+      NULL,
+      list(chemical = "Name"),
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      cache_dir = file.path(dir, "batch")
+    )
+  }
+  expect_warning(first <- run(), "cichem 1 queries")
+  expect_identical(first$data$consensus_dtxsid, "DTXSID7020182")
+  withr::local_options(concert.cichem_path = cichem_fixture(dir))
+  expect_match(run()$data$searchName, "CICHEM000201822")
+})

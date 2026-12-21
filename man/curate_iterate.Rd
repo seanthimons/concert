@@ -49,8 +49,10 @@ files when \code{harmonize} is set). Re-run after editing \code{decisions.R} unt
 }
 \section{Run lock}{
 
-A run that finishes writes \code{run_lock.json} in \code{out_dir}: the concert,
-ComptoxR and local DSSTox versions, and a SHA-256 of \code{decisions.R}, the
+A finished run records the concert, ComptoxR and local DSSTox versions
+in \code{run_lock.json} in \code{out_dir}. If a local CICHEM snapshot is enabled,
+it records the scytale version and snapshot identity too.
+The lock includes a SHA-256 of \code{decisions.R}, the
 input file, the identity ledger and every existing file \code{decisions.R}
 names as a string. A failed run leaves no lock. The lock does not cover
 files whose paths \code{decisions.R} builds at run time, files read by a file

@@ -394,6 +394,17 @@ bind_lookup_rows <- function(...) {
   dplyr::bind_rows(lapply(list(...), untyped))
 }
 
+lookup_store <- function(lookup, values, path = chemical_cache_path(lookup)) {
+  store <- if (isTRUE(.lookup_cache$enabled)) .lookup_cache$lookups[[lookup]]
+  store <- store %||% list(rows = NULL, queried = character())
+  shared <- read_chemical_cache(path, setdiff(values, store$queried))
+  if (length(shared$queried)) {
+    store$queried <- c(store$queried, shared$queried)
+    if (NROW(shared$rows)) store$rows <- bind_lookup_rows(store$rows, shared$rows)
+  }
+  store
+}
+
 #' Search values through the per-query cache
 #'
 #' Fetches only the values not already stored and returns the stored rows for
@@ -471,13 +482,7 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
   if ((!local && is.null(path)) || !length(values)) {
     return(fetch_retry(values))
   }
-  store <- if (local) .lookup_cache$lookups[[lookup]]
-  store <- store %||% list(rows = NULL, queried = character())
-  shared <- read_chemical_cache(path, setdiff(values, store$queried))
-  if (length(shared$queried)) {
-    store$queried <- c(store$queried, shared$queried)
-    if (NROW(shared$rows)) store$rows <- bind_lookup_rows(store$rows, shared$rows)
-  }
+  store <- lookup_store(lookup, values, path)
   todo <- setdiff(values, store$queried)
   if (length(todo)) {
     raw <- fetch_retry(todo)
@@ -758,8 +763,11 @@ qualifier_lookup_name <- function(x) {
   base
 }
 
-search_name_candidates <- function(dedup) {
-  hits <- search_exact(dedup$unique_names)
+search_name_candidates <- function(dedup, local = NULL) {
+  hits <- search_exact(setdiff(dedup$unique_names, local$searchValue))
+  if (NROW(local)) {
+    hits <- dplyr::bind_rows(local, hits)
+  }
   tied <- !is.na(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
   hits$source_tier <- ifelse(tied, "exact_tied", "exact")
   missed <- setdiff(dedup$unique_names, hits$searchValue[!is.na(hits$dtxsid) | tied])
@@ -794,9 +802,10 @@ search_name_candidates <- function(dedup) {
 run_tiered_search <- function(dedup_result) {
   all_results <- list()
 
-  # Tier 1: Exact match on names
+  # Resolve unambiguous exact matches locally before querying CompTox.
+  local <- cichem_matches(dedup_result)
   if (length(dedup_result$unique_names) > 0) {
-    candidates <- search_name_candidates(dedup_result)
+    candidates <- search_name_candidates(dedup_result, local$names)
     missed_names <- candidates$missed
     if (nrow(candidates$hits) > 0) {
       all_results[[length(all_results) + 1]] <- candidates$hits
@@ -861,24 +870,7 @@ run_tiered_search <- function(dedup_result) {
 
   # Tier 4: CAS validation for CASRN-tagged columns (separate path)
   if (length(dedup_result$unique_cas) > 0) {
-    cas_results <- validate_and_lookup_cas(dedup_result$unique_cas)
-
-    if (nrow(cas_results) > 0) {
-      # Convert CAS results to common format
-      cas_common <- tibble::tibble(
-        searchValue = cas_results$original_cas,
-        dtxsid = cas_results$dtxsid,
-        preferredName = cas_results$preferredName,
-        searchName = dplyr::if_else(!is.na(cas_results$dtxsid), "CAS-RN", NA_character_),
-        rank = cas_results$rank,
-        source_tier = dplyr::case_when(
-          !is.na(cas_results$dtxsid) ~ "cas",
-          cas_results$is_valid ~ "cas_no_match",
-          TRUE ~ "cas_invalid"
-        )
-      )
-      all_results[[length(all_results) + 1]] <- cas_common
-    }
+    all_results[[length(all_results) + 1]] <- search_cas_columns(dedup_result$unique_cas, local$cas)
   }
 
   if (length(all_results) == 0) {
@@ -1260,6 +1252,13 @@ search_failure_message <- function(summary, hint) {
 
 #' Orchestrate the full curation pipeline: dedup -> search -> map -> consensus -> resolution
 #'
+#' When a local CICHEM database is available, scytale looks up names and
+#' validated CAS numbers first. Only a single matching chemical with one active
+#' DTXSID can supply a local hit. Ambiguous and missing matches go to CompTox.
+#' Conflicts with saved CompTox hits use the existing tied-candidate rules.
+#' Set `options(concert.cichem_path = FALSE)` to disable local search, or set
+#' it to an extracted CICHEM DuckDB file to select a specific snapshot.
+#'
 #' A conflict between an exact Name hit and a CAS hit requires manual review.
 #' A missed Name with a trailing isomer or technical qualifier gets a second
 #' exact lookup without the qualifier. The original name stays intact. A
@@ -1391,9 +1390,14 @@ run_curation_pipeline <- function(
   n_miss <- 0
   n_wqx <- 0L
 
-  # Tier 1: Exact match on names
+  # Resolve unambiguous exact matches locally before querying CompTox.
+  path <- cichem_path()
+  local <- cichem_matches(dedup_result, path)
+  if (!is.null(path)) {
+    elapsed("CICHEM")
+  }
   if (length(dedup_result$unique_names) > 0) {
-    candidates <- search_name_candidates(dedup_result)
+    candidates <- search_name_candidates(dedup_result, local$names)
     elapsed("exact names and ties")
     missed_names <- candidates$missed
     if (nrow(candidates$hits) > 0) {
@@ -1519,26 +1523,9 @@ run_curation_pipeline <- function(
 
   # Tier 4: CAS validation for CASRN-tagged columns (separate path)
   if (length(dedup_result$unique_cas) > 0) {
-    cas_results <- validate_and_lookup_cas(dedup_result$unique_cas)
-
-    if (nrow(cas_results) > 0) {
-      n_cas_from_columns <- sum(!is.na(cas_results$dtxsid))
-
-      # Convert to common format
-      cas_common <- tibble::tibble(
-        searchValue = cas_results$original_cas,
-        dtxsid = cas_results$dtxsid,
-        preferredName = cas_results$preferredName,
-        searchName = dplyr::if_else(!is.na(cas_results$dtxsid), "CAS-RN", NA_character_),
-        rank = cas_results$rank,
-        source_tier = dplyr::case_when(
-          !is.na(cas_results$dtxsid) ~ "cas",
-          cas_results$is_valid ~ "cas_no_match",
-          TRUE ~ "cas_invalid"
-        )
-      )
-      all_results[[length(all_results) + 1]] <- cas_common
-    }
+    cas_results <- search_cas_columns(dedup_result$unique_cas, local$cas)
+    n_cas_from_columns <- sum(!is.na(cas_results$dtxsid))
+    all_results[[length(all_results) + 1]] <- cas_results
 
     if (!is.null(progress_callback)) {
       progress_callback(

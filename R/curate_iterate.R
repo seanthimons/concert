@@ -478,7 +478,7 @@ run_lock <- function(decisions_path, d) {
   files <- vapply(paths, function(p) digest::digest(file = p, algo = "sha256"), character(1))
   names(files) <- as.character(fs::path_rel(paths, start = fs::path_real(base)))
   dsstox <- tryCatch(suppressMessages(ComptoxR::db_installed_version("dsstox")), error = function(e) NA_character_)
-  list(
+  lock <- list(
     versions = list(
       concert = as.character(utils::packageVersion("concert")),
       ComptoxR = as.character(utils::packageVersion("ComptoxR")),
@@ -486,6 +486,8 @@ run_lock <- function(decisions_path, d) {
     ),
     files = as.list(files[order(names(files))])
   )
+  lock$versions$cichem <- cichem_version()
+  lock
 }
 
 # Accepted matches whose preferred name looks nothing like the input name.
@@ -740,8 +742,10 @@ decision_table_is_csv <- function(x) {
 #'   versions the last run in `out_dir` recorded in `run_lock.json` with the
 #'   current ones and return what changed.
 #' @section Run lock:
-#' A run that finishes writes `run_lock.json` in `out_dir`: the concert,
-#' ComptoxR and local DSSTox versions, and a SHA-256 of `decisions.R`, the
+#' A finished run records the concert, ComptoxR and local DSSTox versions
+#' in `run_lock.json` in `out_dir`. If a local CICHEM snapshot is enabled,
+#' it records the scytale version and snapshot identity too.
+#' The lock includes a SHA-256 of `decisions.R`, the
 #' input file, the identity ledger and every existing file `decisions.R`
 #' names as a string. A failed run leaves no lock. The lock does not cover
 #' files whose paths `decisions.R` builds at run time, files read by a file

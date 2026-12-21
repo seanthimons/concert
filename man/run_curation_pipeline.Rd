@@ -66,12 +66,19 @@ synonym_diagnostics (columns that look comma-delimited), and
 search_failures (lookups whose API call failed; see \code{\link[=search_failure_summary]{search_failure_summary()}})
 }
 \description{
+When a local CICHEM database is available, scytale looks up names and
+validated CAS numbers first. Only a single matching chemical with one active
+DTXSID can supply a local hit. Ambiguous and missing matches go to CompTox.
+Conflicts with saved CompTox hits use the existing tied-candidate rules.
+Set \code{options(concert.cichem_path = FALSE)} to disable local search, or set
+it to an extracted CICHEM DuckDB file to select a specific snapshot.
+}
+\details{
 A conflict between an exact Name hit and a CAS hit requires manual review.
 A missed Name with a trailing isomer or technical qualifier gets a second
 exact lookup without the qualifier. The original name stays intact. A
 \code{qualifier_fallback} hit needs a matching CAS hit or an explicit reviewer pick.
-}
-\details{
+
 Exact queries, resolver responses and PubChem evidence are shared across
 projects for the current OS user. See \code{\link[=curate_headless]{curate_headless()}} for cache controls.
 Set \code{options(concert.chemical_cache = FALSE)} to opt out.
