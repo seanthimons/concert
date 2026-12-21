@@ -1299,6 +1299,12 @@ run_curation_pipeline <- function(
   source_lookup_fn = source_identifier_lookup,
   wqx_cas_lookup_fn = validate_and_lookup_cas
 ) {
+  last <- proc.time()[["elapsed"]]
+  elapsed <- function(stage) {
+    now <- proc.time()[["elapsed"]]
+    message(sprintf("[timing] %s %.2fs", stage, now - last))
+    last <<- now
+  }
   validate_source_identifier_config(clean_data, column_tags, ignored_identifier_cols)
   .search_failures$rows <- list()
   source_tags <- column_tags
@@ -1359,6 +1365,7 @@ run_curation_pipeline <- function(
     pre_resolved$preferredName <- isotope_preferred_names(pre_resolved$dtxsid, source_lookup_fn)
   }
 
+  elapsed("prepare")
   # Stage 2: Tiered search (inline orchestration for progress callbacks)
   all_results <- list()
   n_exact <- 0
@@ -1371,6 +1378,7 @@ run_curation_pipeline <- function(
   # Tier 1: Exact match on names
   if (length(dedup_result$unique_names) > 0) {
     candidates <- search_name_candidates(dedup_result)
+    elapsed("exact names and ties")
     missed_names <- candidates$missed
     if (nrow(candidates$hits) > 0) {
       all_results[[length(all_results) + 1]] <- candidates$hits
@@ -1411,6 +1419,7 @@ run_curation_pipeline <- function(
         all_results[[length(all_results) + 1]] <- cas_name_common
       }
 
+      elapsed("CAS from names")
       cas_matched <- cas_from_names$original_cas[!is.na(cas_from_names$dtxsid)]
       still_missed <- setdiff(missed_names, cas_matched)
 
@@ -1423,6 +1432,7 @@ run_curation_pipeline <- function(
         cache_dir <- resolve_curation_reference_cache_dir()
         wqx_dict <- load_wqx_dictionary(cache_dir)
         wqx_raw <- match_wqx(still_missed, wqx_dict, threshold = wqx_threshold, verbose = FALSE)
+        elapsed("WQX dictionary and matching")
         # A name that still holds several ';'-separated parts is a synonym bundle,
         # not one substance, so a fuzzy hit on the whole string is meaningless (#139).
         wqx_raw$match_tier[is_synonym_bundle(wqx_raw$input_name) & wqx_raw$match_tier == "fuzzy"] <- "none"
@@ -1448,6 +1458,7 @@ run_curation_pipeline <- function(
           all_results[[length(all_results) + 1]] <- wqx_rows
         }
 
+        elapsed("WQX candidate evidence")
         wqx_matched_names <- wqx_resolved$input_name
         final_missed <- setdiff(still_missed, wqx_matched_names)
 
@@ -1525,6 +1536,7 @@ run_curation_pipeline <- function(
     }
   }
 
+  elapsed("remaining names and CAS columns")
   # Combine all search results
   if (length(all_results) == 0) {
     combined_results <- tibble::tibble(
@@ -1597,14 +1609,17 @@ run_curation_pipeline <- function(
   resolved_df$.resolution_reason[held] <- conflicts[held]
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
+  elapsed("mapping and consensus")
   if (isTRUE(pubchem)) {
     name_cols <- names(column_tags)[column_tags == "Name"]
     resolved_df <- add_pubchem_candidates(resolved_df, name_cols, original_data)
   }
+  elapsed("PubChem")
   if (isTRUE(desalt)) {
     name_cols <- names(column_tags)[column_tags == "Name"]
     resolved_df <- add_salt_parent_candidates(resolved_df, name_cols, original_data)
   }
+  elapsed("salt parents")
   # Always on: only unresolved rows are queried and failures are recorded, not raised.
   resolved_df <- add_resolver_candidates(
     resolved_df,
@@ -1613,6 +1628,7 @@ run_curation_pipeline <- function(
     cas_cols = names(column_tags)[column_tags == "CASRN"]
   )
 
+  elapsed("resolver")
   # Return full pipeline result
   list(
     results = resolved_df,
