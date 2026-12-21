@@ -70,7 +70,7 @@
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># install.packages("pak")</span></span>
 <span><span class="fu">pak</span><span class="fu">::</span><span class="fu"><a href="https://pak.r-lib.org/reference/pak.html" class="external-link">pak</a></span><span class="op">(</span><span class="st">"seanthimons/concert"</span><span class="op">)</span></span></code></pre></div>
-<p>GitHub-only dependencies (ComptoxR and a pinned reactable revision) are installed automatically from <code>Remotes</code> in <code>DESCRIPTION</code>. CONCERT requires ComptoxR 4.0.8 or newer. The ComptoxR remote is not pinned to a release, so a fresh install takes the current ComptoxR default branch; pin a release in your own lockfile if you need one. This repo’s lockfile uses <code>v4.0.8</code>.</p>
+<p>The <code>Remotes</code> field in <code>DESCRIPTION</code> pins ComptoxR to <code>v4.0.9</code> and reactable to a specific revision. <code>pak</code> installs both from GitHub. CONCERT requires ComptoxR 4.0.8 or newer, and this repo’s <code>renv.lock</code> uses <code>v4.0.9</code>.</p>
 <div class="section level3">
 <h3 id="comptox-api-key">CompTox API key<a class="anchor" aria-label="anchor" href="#comptox-api-key"></a>
 </h3>
@@ -92,10 +92,25 @@
 <div class="section level2">
 <h2 id="headless-curation">Headless Curation<a class="anchor" aria-label="anchor" href="#headless-curation"></a>
 </h2>
+<div class="section level3">
+<h3 id="using-concert-with-targets">Using CONCERT with targets<a class="anchor" aria-label="anchor" href="#using-concert-with-targets"></a>
+</h3>
+<p>Use <strong><code>mapping.csv</code> for identity joins</strong> and <strong><code>*_toxval.parquet</code> for harmonized measurements</strong>. The Excel workbook is for human review and Shiny session restore. Keep it out of downstream data imports.</p>
+<ol style="list-style-type: decimal">
+<li>Create <code>decisions.R</code> once with <code><a href="reference/curate_decisions_template.html">concert::curate_decisions_template()</a></code>. Review the tags and run <code>concert::curate_iterate("output/loop/decisions.R")</code> until <code>pending.csv</code> is clear.</li>
+<li>On each build, call <code><a href="reference/curate_iterate.html">curate_iterate()</a></code> with <code>check_lock = TRUE</code>. Require both <code>current</code> and <code>done</code> and check that the desired file exists.</li>
+<li>Track the file with <code>format = "file"</code>. Use the mapping’s <code>dtxsid</code> for accepted identities and preserve flags and missing IDs.</li>
+</ol>
+<p><code>mapping.csv</code> gives the current result for each curated row. To investigate why an ID was accepted or left blank, start with <code>identity_review.csv</code>. The optional JSON Lines ledger records individual review decisions over time. One row can have several ledger entries, and automatic matches may have none.</p>
+<p>See the <a href="vignettes/headless-curation.Rmd#using-concert-with-targets">working example for <code>_targets.R</code></a> and the <a href="vignettes/headless-curation.Rmd#review-evidence-and-accepted-identities">guide to review evidence</a>.</p>
+</div>
+<div class="section level3">
+<h3 id="one-off-workbook-export">One-off workbook export<a class="anchor" aria-label="anchor" href="#one-off-workbook-export"></a>
+</h3>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">concert</span><span class="fu">::</span><span class="fu"><a href="reference/curate_headless.html">curate_headless</a></span><span class="op">(</span></span>
-<span>  input <span class="op">=</span> <span class="st">"path/to/input.xlsx"</span>,</span>
-<span>  output <span class="op">=</span> <span class="st">"path/to/output.xlsx"</span>,</span>
+<span>  input_path <span class="op">=</span> <span class="st">"path/to/input.xlsx"</span>,</span>
+<span>  output_path <span class="op">=</span> <span class="st">"path/to/output.xlsx"</span>,</span>
 <span>  tag_map <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
 <span>    chemical_name <span class="op">=</span> <span class="st">"Name"</span>,</span>
 <span>    casrn <span class="op">=</span> <span class="st">"CASRN"</span></span>
@@ -109,6 +124,7 @@
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"scripts/curate_loop.R"</span>, package <span class="op">=</span> <span class="st">"concert"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"skills/concert-curate/SKILL.md"</span>, package <span class="op">=</span> <span class="st">"concert"</span><span class="op">)</span></span></code></pre></div>
+</div>
 <div class="section level3">
 <h3 id="replay-scripts">Replay scripts<a class="anchor" aria-label="anchor" href="#replay-scripts"></a>
 </h3>

@@ -62,19 +62,131 @@
       <img src="../logo.png" class="logo" alt=""><h1>Headless curation</h1>
             
       
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.2/vignettes/headless-curation.Rmd" class="external-link"><code>vignettes/headless-curation.Rmd</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/vignettes/headless-curation.Rmd" class="external-link"><code>vignettes/headless-curation.Rmd</code></a></small>
       <div class="d-none name"><code>headless-curation.Rmd</code></div>
     </div>
 
     
     
-<p>Headless curation runs the whole pipeline from a script. It queries
-the CompTox dashboard, so the code in this vignette is shown but not
-executed.</p>
+<p>Headless curation runs from R scripts. The examples below are
+displayed without running live CompTox searches during the package
+build.</p>
 <div class="section level2">
-<h2 id="one-call">One call<a class="anchor" aria-label="anchor" href="#one-call"></a>
+<h2 id="using-concert-with-targets">Using CONCERT with targets<a class="anchor" aria-label="anchor" href="#using-concert-with-targets"></a>
 </h2>
+<p>For a recurring analysis, keep curation and review outside
+<code>tar_make()</code>. Run the <a href="#agent-loop">agent loop</a>
+from the project root. Generate <code>decisions.R</code> once, check its
+tags and paths, and keep it with the decision ledger and any referenced
+tables. Use project-relative paths when sharing a project. Run
+<code>concert::curate_iterate("output/loop/decisions.R")</code> after
+changes and work through <code>pending.csv</code> until the queue is
+complete.</p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th>Downstream task</th>
+<th>File to use</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>Join reviewed identities to source rows</td>
+<td>
+<code>output/loop/mapping.csv</code> from a completed
+<code><a href="../reference/curate_iterate.html">curate_iterate()</a></code> run</td>
+</tr>
+<tr class="even">
+<td>Analyze harmonized results</td>
+<td>
+<code>*_toxval.parquet</code> beside the workbook when
+<code>harmonize &lt;- TRUE</code> and
+<code>format &lt;- "parquet"</code> or <code>"both"</code>
+</td>
+</tr>
+<tr class="odd">
+<td>Investigate a match or a missing ID</td>
+<td><a href="#review-evidence-and-accepted-identities">Review reports
+and decision history</a></td>
+</tr>
+<tr class="even">
+<td>Inspect the audit trail or resume a Shiny session</td>
+<td>The curated Excel workbook</td>
+</tr>
+</tbody>
+</table>
+<div class="section level3">
+<h3 id="check-the-run-before-reading-the-mapping">Check the run before reading the mapping<a class="anchor" aria-label="anchor" href="#check-the-run-before-reading-the-mapping"></a>
+</h3>
+<p>Put this in the analysis project’s <code>_targets.R</code>. Run
+<code>targets::tar_make()</code> from the same directory you used for
+curation.</p>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://docs.ropensci.org/targets/" class="external-link">targets</a></span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
+<span>  <span class="fu">tar_target</span><span class="op">(</span></span>
+<span>    <span class="va">mapping_file</span>,</span>
+<span>    <span class="op">{</span></span>
+<span>      <span class="va">lock</span> <span class="op">&lt;-</span> <span class="fu">concert</span><span class="fu">::</span><span class="fu"><a href="../reference/curate_iterate.html">curate_iterate</a></span><span class="op">(</span><span class="st">"output/loop/decisions.R"</span>, check_lock <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
+<span>      <span class="va">path</span> <span class="op">&lt;-</span> <span class="st">"output/loop/mapping.csv"</span></span>
+<span>      <span class="kw">if</span> <span class="op">(</span><span class="op">!</span><span class="va">lock</span><span class="op">$</span><span class="va">current</span> <span class="op">||</span> <span class="op">!</span><span class="va">lock</span><span class="op">$</span><span class="va">done</span> <span class="op">||</span> <span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/files.html" class="external-link">file.exists</a></span><span class="op">(</span><span class="va">path</span><span class="op">)</span><span class="op">)</span> <span class="op">{</span></span>
+<span>        <span class="kw"><a href="https://rdrr.io/r/base/stop.html" class="external-link">stop</a></span><span class="op">(</span><span class="st">"Rerun curate_iterate() and check output/loop/status.md and pending.csv."</span><span class="op">)</span></span>
+<span>      <span class="op">}</span></span>
+<span>      <span class="va">path</span></span>
+<span>    <span class="op">}</span>,</span>
+<span>    format <span class="op">=</span> <span class="st">"file"</span>,</span>
+<span>    cue <span class="op">=</span> <span class="fu">tar_cue</span><span class="op">(</span>mode <span class="op">=</span> <span class="st">"always"</span><span class="op">)</span></span>
+<span>  <span class="op">)</span>,</span>
+<span>  <span class="fu">tar_target</span><span class="op">(</span></span>
+<span>    <span class="va">mapping</span>,</span>
+<span>    <span class="fu">readr</span><span class="fu">::</span><span class="fu"><a href="https://readr.tidyverse.org/reference/read_delim.html" class="external-link">read_csv</a></span><span class="op">(</span><span class="va">mapping_file</span>, col_types <span class="op">=</span> <span class="fu">readr</span><span class="fu">::</span><span class="fu"><a href="https://readr.tidyverse.org/reference/cols.html" class="external-link">cols</a></span><span class="op">(</span>.default <span class="op">=</span> <span class="fu">readr</span><span class="fu">::</span><span class="fu"><a href="https://readr.tidyverse.org/reference/parse_atomic.html" class="external-link">col_character</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span>, na <span class="op">=</span> <span class="st">""</span><span class="op">)</span></span>
+<span>  <span class="op">)</span></span>
+<span><span class="op">)</span></span></code></pre></div>
+<p>The <a href="https://docs.ropensci.org/targets/reference/tar_cue.html" class="external-link">always
+cue</a> checks freshness on every build without running the searches.
+The <a href="https://docs.ropensci.org/targets/reference/tar_target.html" class="external-link">file
+target</a> lets downstream work stay cached when the mapping is
+unchanged. If the check fails, inspect <code>lock$changed</code> from a
+separate <code>check_lock = TRUE</code> call. Regenerate missing files
+through the loop. An old workbook can survive a pending run and cannot
+establish freshness.</p>
+<p>The lock covers the input, decisions, ledger, files named literally
+in <code>decisions.R</code>, and the CONCERT, ComptoxR and local DSSTox
+versions. It doesn’t track cached web responses or discover arbitrary
+files read by sourced scripts. Name extra inputs explicitly in
+<code>decisions.R</code> and rerun curation when those dependencies
+change.</p>
+</div>
+<div class="section level3">
+<h3 id="use-the-accepted-identity">Use the accepted identity<a class="anchor" aria-label="anchor" href="#use-the-accepted-identity"></a>
+</h3>
+<p>Read identifiers as text. Keep <code>original_row_id</code> and, for
+split rows, <code>multi_analyte_part_index</code>. Check key uniqueness
+before joining. A name or CAS can occur on several rows. The mapping’s
+<code>dtxsid</code> is the accepted ID. Keep missing IDs missing and
+inspect <code>wqx_name</code>, <code>row_flag</code>,
+<code>identity_status</code> and <code>identity_blockers</code> for the
+reason. A reviewed WQX characteristic can stand alone. A completed queue
+can still include <code>FOLLOW-UP</code> rows.</p>
+<p>For measurement analysis, use the same check in a file target for the
+Parquet output and read it with <code><a href="https://arrow.apache.org/docs/r/reference/read_parquet.html" class="external-link">arrow::read_parquet()</a></code>. For
+example, <code>inventory_curated.xlsx</code> produces
+<code>inventory_curated_toxval.parquet</code>. Use a dedicated output
+directory per dataset and regenerate the export when you change formats.
+The lock checks inputs and versions, so an old Parquet file can remain
+after a CSV-only run. Set
+<code>toxval_identity_mode &lt;- "accepted"</code> in
+<code>decisions.R</code> when you require accepted identities. The
+default is <code>"lookup"</code>.</p>
+</div>
+</div>
+<div class="section level2">
+<h2 id="one-call-for-a-workbook-or-in-memory-results">One call for a workbook or in-memory results<a class="anchor" aria-label="anchor" href="#one-call-for-a-workbook-or-in-memory-results"></a>
+</h2>
+<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://seanthimons.github.io/concert/">concert</a></span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">out</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/curate_headless.html">curate_headless</a></span><span class="op">(</span></span>
@@ -97,7 +209,7 @@ resolution state, cleaning audit, consensus summary, and a
 <code>Pipeline Config</code> sheet that lets the app or
 <code><a href="../reference/parse_concert_export.html">parse_concert_export()</a></code> reload the run.</p>
 <p>The return value mirrors the workbook:</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">out</span><span class="op">$</span><span class="va">data</span>          <span class="co"># one row per input row, with dtxsid, preferred name, and status</span></span>
 <span><span class="va">out</span><span class="op">$</span><span class="va">audit_trail</span>   <span class="co"># every cleaning change</span></span></code></pre></div>
 <p>Set <code>write_files = FALSE</code> to get the same list without
@@ -171,7 +283,7 @@ matched.</td>
 matches on the cleaned <code>name</code> (and <code>casrn</code> when
 given), never on row position, so decisions survive re-runs after
 upstream corrections change the row order.</p>
-<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">out</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/curate_headless.html">curate_headless</a></span><span class="op">(</span></span>
 <span>  input_path <span class="op">=</span> <span class="st">"data/inventory.xlsx"</span>,</span>
 <span>  output_path <span class="op">=</span> <span class="st">"output/inventory_curated.xlsx"</span>,</span>
@@ -204,7 +316,7 @@ changes only review inputs (<code>review_picks</code>,
 <code>accept_suggestions</code>, <code>review_decision_evidence</code>,
 <code>candidate_validation</code>, <code>identity_decisions</code>) then
 skips the search and redoes review, harmonization, and export.</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/curate_headless.html">curate_headless</a></span><span class="op">(</span></span>
 <span>  input_path <span class="op">=</span> <span class="st">"data/inventory.csv"</span>,</span>
 <span>  output_path <span class="op">=</span> <span class="st">"output/inventory_curated.xlsx"</span>,</span>
@@ -231,7 +343,7 @@ concurrent runs.</p>
 <p><code><a href="../reference/curate_headless.html">curate_headless()</a></code> is a composition of six stage
 functions. Call them yourself when you want to stop partway, inspect
 state, or swap a step.</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">state</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/stage_ingest.html">stage_ingest</a></span><span class="op">(</span>input_path <span class="op">=</span> <span class="st">"data/inventory.xlsx"</span>, tag_map <span class="op">=</span> <span class="va">tag_map</span><span class="op">)</span></span>
 <span><span class="va">state</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/stage_clean.html">stage_clean</a></span><span class="op">(</span><span class="va">state</span><span class="op">)</span></span>
 <span><span class="va">state</span><span class="op">$</span><span class="va">cleaning_result</span><span class="op">$</span><span class="va">audit_trail</span></span>
@@ -253,7 +365,7 @@ that reproduces a run with one <code><a href="../reference/curate_headless.html"
 embeds every decision plus compact snapshots of the reference lists,
 unit map, and media map, so the replay is pinned even after package
 defaults change.</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">script</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/generate_concert_script.html">generate_concert_script</a></span><span class="op">(</span></span>
 <span>  input_path <span class="op">=</span> <span class="st">"data/inventory.xlsx"</span>,</span>
 <span>  output_path <span class="op">=</span> <span class="st">"output/inventory_curated.xlsx"</span>,</span>
@@ -272,16 +384,18 @@ with the data. It is the reproducibility record.</p>
 <h2 id="agent-loop">Agent loop<a class="anchor" aria-label="anchor" href="#agent-loop"></a>
 </h2>
 <p>For unattended curation, the package ships a decide-run-inspect loop.
-An agent (or you) edits one file, <code>decisions.R</code>, and re-runs
-until no row is pending.</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+An agent (or you) updates <code>decisions.R</code> and any identity
+ledger, then reruns curation until no row is pending.</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/curate_decisions_template.html">curate_decisions_template</a></span><span class="op">(</span><span class="st">"data/inventory.xlsx"</span>, out_dir <span class="op">=</span> <span class="st">"output/loop"</span><span class="op">)</span></span></code></pre></div>
 <p>This writes <code>output/loop/decisions.R</code> with the detected
 header row, suggested tags, a pinned reference-list snapshot, and a
 commented schema for every other decision object. Then:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/curate_iterate.html">curate_iterate</a></span><span class="op">(</span><span class="st">"output/loop/decisions.R"</span><span class="op">)</span></span></code></pre></div>
-<p>Each run writes:</p>
+<p>A completed queue produces <code>mapping.csv</code> for <a href="#using-concert-with-targets">targets</a>. Check
+<code>run_lock.json</code> as shown above before reading the mapping.
+Each iteration also writes the following files.</p>
 <ul>
 <li>
 <code>status.md</code>: done or not, errors, unmatched decision
@@ -311,32 +425,76 @@ re-query changed names.</li>
 reference-list overrides), then re-run. Root-cause fixes that clear many
 rows beat per-row picks.</p>
 <p>A command-line runner and an agent skill document the same loop:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"scripts/curate_loop.R"</span>, package <span class="op">=</span> <span class="st">"concert"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"skills/concert-curate/SKILL.md"</span>, package <span class="op">=</span> <span class="st">"concert"</span><span class="op">)</span></span></code></pre></div>
-<div class="sourceCode" id="cb10"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" tabindex="-1"></a><span class="ex">Rscript</span> <span class="op">&lt;</span>runner<span class="op">&gt;</span> --template input.csv output/loop</span>
-<span id="cb10-2"><a href="#cb10-2" tabindex="-1"></a><span class="ex">Rscript</span> <span class="op">&lt;</span>runner<span class="op">&gt;</span> output/loop/decisions.R   <span class="co"># exit 0 = done, exit 2 = rows pending</span></span></code></pre></div>
+<div class="sourceCode" id="cb11"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" tabindex="-1"></a><span class="ex">Rscript</span> <span class="op">&lt;</span>runner<span class="op">&gt;</span> --template input.csv output/loop</span>
+<span id="cb11-2"><a href="#cb11-2" tabindex="-1"></a><span class="ex">Rscript</span> <span class="op">&lt;</span>runner<span class="op">&gt;</span> output/loop/decisions.R   <span class="co"># exit 0 = done, exit 2 = rows pending</span></span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="review-evidence-and-accepted-identities">Review evidence and accepted identities<a class="anchor" aria-label="anchor" href="#review-evidence-and-accepted-identities"></a>
 </h2>
-<p><code>done</code> and <code>queue_complete</code> describe queue
-disposition. A retained FOLLOW-UP can complete that queue while
+<p>Use <code>mapping.csv</code> for the current result, one record per
+curated row. For example, if <code>dtxsid</code> is blank but a lookup
+found a candidate, find the same row in <code>identity_review.csv</code>
+using <code>original_row_id</code> and the part index for split rows.
+Compare <code>consensus_dtxsid</code> with <code>accepted_dtxsid</code>
+and inspect <code>identity_blockers</code>. Keep the ID missing in
+downstream data until review establishes an accepted identity. A
+reviewed WQX name can stand alone.</p>
+<p>Each iteration writes four reports for investigating the
+evidence.</p>
+<table class="table">
+<colgroup>
+<col width="50%">
+<col width="50%">
+</colgroup>
+<thead><tr class="header">
+<th>Question</th>
+<th>Report</th>
+</tr></thead>
+<tbody>
+<tr class="odd">
+<td>Which lookup results and blockers explain this row’s accepted
+identity?</td>
+<td><code>identity_review.csv</code></td>
+</tr>
+<tr class="even">
+<td>Which candidates or validation outcomes changed since review?</td>
+<td><code>candidate_review.csv</code></td>
+</tr>
+<tr class="odd">
+<td>Does a prior decision need another look given the current
+evidence?</td>
+<td><code>review_reconciliation.csv</code></td>
+</tr>
+<tr class="even">
+<td>Which input columns contain possible source IDs that were left
+unused?</td>
+<td><code>identifier_diagnostics.csv</code></td>
+</tr>
+</tbody>
+</table>
+<p>For a history of explicit identity decisions, set
+<code>identity_decisions &lt;- "identity_decisions.jsonl"</code> in
+<code>decisions.R</code>. Use <code><a href="../reference/record_identity_decision.html">record_identity_decision()</a></code> to
+append decisions or withdrawals and
+<code><a href="../reference/reconfirm_identity_decisions.html">reconfirm_identity_decisions()</a></code> to confirm decisions after
+evidence changes. Rerun <code><a href="../reference/curate_iterate.html">curate_iterate()</a></code> to apply them. The
+JSON Lines ledger can contain several revisions for one source row and
+no entry for an automatic match. Always join against the resulting
+<code>mapping.csv</code>, even when a ledger exists.</p>
+<p><code>done</code> and <code>queue_complete</code> mean the queue is
+clear. A retained <code>FOLLOW-UP</code> can leave
 <code>reconciliation_complete</code>,
 <code>identity_review_complete</code> or <code>review_complete</code>
-remain false. Each iteration writes
-<code>review_reconciliation.csv</code>,
-<code>candidate_review.csv</code>,
-<code>identifier_diagnostics.csv</code> and
-<code>identity_review.csv</code>. Changed evidence can reopen candidate
-validation; repeating a VERIFIED flag cannot resolve a blank/tied
-identity. Reviewed WQX canonical names retain their separate name-only
-contract and never manufacture a DTXSID.</p>
+false. Changed evidence can reopen candidate validation. Repeating a
+<code>VERIFIED</code> flag cannot resolve a blank or tied identity.</p>
 <p>Historical flags have no decision snapshot. They report
 <code>baseline_missing</code>, regardless of the reason’s wording. To
 record evidence actually inspected at an explicit decision, use the
 shared portable object:</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">run</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/curate_iterate.html">curate_iterate</a></span><span class="op">(</span><span class="st">"output/loop/decisions.R"</span><span class="op">)</span></span>
 <span><span class="va">review_decision_evidence</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/capture_review_state.html">capture_review_state</a></span><span class="op">(</span></span>
 <span>  <span class="va">run</span><span class="op">$</span><span class="va">state</span>, name <span class="op">=</span> <span class="st">"Reviewed analyte"</span>, disposition <span class="op">=</span> <span class="st">"deferred"</span>,</span>
@@ -362,7 +520,7 @@ Registry membership is validated independently of source-identity
 correspondence; successful source, resolver and PubChem agreement does
 not promote a source ID. Untagged ID columns warn, while deliberate
 metadata can be retained without queries:</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/curate_headless.html">curate_headless</a></span><span class="op">(</span></span>
 <span>  input_path <span class="op">=</span> <span class="st">"input.csv"</span>, output_path <span class="op">=</span> <span class="st">"curated.xlsx"</span>,</span>
 <span>  tag_map <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>chemical_name <span class="op">=</span> <span class="st">"Name"</span>, source_dtxsid <span class="op">=</span> <span class="st">"DTXSID"</span><span class="op">)</span></span>
@@ -416,7 +574,7 @@ blanks IDs if current alignment cannot be verified.</p>
 <p>A small development demo uses the actual Review Results module with
 synthetic rows and mocked registry responses. From the repository
 root:</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/source.html" class="external-link">source</a></span><span class="op">(</span><span class="st">"inst/examples/identity-review-demo.R"</span><span class="op">)</span></span>
 <span><span class="fu">run_identity_review_demo</span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 <p>Try a registered mixture, two grouped source rows, unavailable source

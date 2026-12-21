@@ -49,7 +49,7 @@ Leave as disagree: best score &amp;lt; 0.70
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Classify disagree rows as auto-resolved, suggested, or leave as disagree</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.2/R/consensus.R" class="external-link"><code>R/consensus.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/consensus.R" class="external-link"><code>R/consensus.R</code></a></small>
       <div class="d-none name"><code>classify_auto_resolve.Rd</code></div>
     </div>
 
@@ -114,7 +114,9 @@ preferredName_</em>, rank_* columns</p></dd>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>Rows are also held as disagree, with the reason in <code>.resolution_reason</code>,
-when WQX name evidence conflicts with the DTXSID candidates, or when a
+when WQX name evidence conflicts with the DTXSID candidates, when a stripped
+name lacks CAS confirmation, when a CAS hit conflicts with an exact Name hit
+or another match for an isomer or technical grade, or when a
 would-be suggestion's name has token Jaccard similarity below 0.5 with the input
 (or either name is missing)
 (see <code><a href="name_token_similarity.html">name_token_similarity()</a></code>). Held rows are never bulk-accepted.</p>

@@ -3,8 +3,8 @@
 Adds .pinned column (FALSE), .manual_entry column (FALSE), public
 row_flag column (NA_character\_), and row_flag_reason column
 (NA_character\_) if not already present. Also adds .resolution_method
-and .resolution_reason columns (NA_character\_) for tracking how each
-row was resolved (per D-11).
+and .resolution_reason to track decisions. The reason records any hold
+for a stripped name without confirming CAS evidence.
 
 ## Usage
 

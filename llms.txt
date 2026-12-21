@@ -18,12 +18,10 @@ outputs.
 pak::pak("seanthimons/concert")
 ```
 
-GitHub-only dependencies (ComptoxR and a pinned reactable revision) are
-installed automatically from `Remotes` in `DESCRIPTION`. CONCERT
-requires ComptoxR 4.0.8 or newer. The ComptoxR remote is not pinned to a
-release, so a fresh install takes the current ComptoxR default branch;
-pin a release in your own lockfile if you need one. This repo’s lockfile
-uses `v4.0.8`.
+The `Remotes` field in `DESCRIPTION` pins ComptoxR to `v4.0.9` and
+reactable to a specific revision. `pak` installs both from GitHub.
+CONCERT requires ComptoxR 4.0.8 or newer, and this repo’s `renv.lock`
+uses `v4.0.9`.
 
 ### CompTox API key
 
@@ -60,11 +58,42 @@ screenshots.
 
 ## Headless Curation
 
+### Using CONCERT with targets
+
+Use **`mapping.csv` for identity joins** and **`*_toxval.parquet` for
+harmonized measurements**. The Excel workbook is for human review and
+Shiny session restore. Keep it out of downstream data imports.
+
+1.  Create `decisions.R` once with
+    [`concert::curate_decisions_template()`](https://seanthimons.github.io/concert/reference/curate_decisions_template.md).
+    Review the tags and run
+    `concert::curate_iterate("output/loop/decisions.R")` until
+    `pending.csv` is clear.
+2.  On each build, call
+    [`curate_iterate()`](https://seanthimons.github.io/concert/reference/curate_iterate.md)
+    with `check_lock = TRUE`. Require both `current` and `done` and
+    check that the desired file exists.
+3.  Track the file with `format = "file"`. Use the mapping’s `dtxsid`
+    for accepted identities and preserve flags and missing IDs.
+
+`mapping.csv` gives the current result for each curated row. To
+investigate why an ID was accepted or left blank, start with
+`identity_review.csv`. The optional JSON Lines ledger records individual
+review decisions over time. One row can have several ledger entries, and
+automatic matches may have none.
+
+See the [working example for
+`_targets.R`](https://seanthimons.github.io/concert/vignettes/headless-curation.Rmd#using-concert-with-targets)
+and the [guide to review
+evidence](https://seanthimons.github.io/concert/vignettes/headless-curation.Rmd#review-evidence-and-accepted-identities).
+
+### One-off workbook export
+
 ``` r
 
 concert::curate_headless(
-  input = "path/to/input.xlsx",
-  output = "path/to/output.xlsx",
+  input_path = "path/to/input.xlsx",
+  output_path = "path/to/output.xlsx",
   tag_map = list(
     chemical_name = "Name",
     casrn = "CASRN"

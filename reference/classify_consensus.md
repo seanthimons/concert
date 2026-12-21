@@ -26,3 +26,8 @@ classify_consensus(df, dtxsid_cols)
 
 Original df with added columns: consensus_status, consensus_dtxsid,
 consensus_source, qc_tier
+
+## Details
+
+A qualifier fallback without confirming CAS evidence stays in `disagree`
+for manual review even when it is the only candidate.

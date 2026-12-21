@@ -45,7 +45,7 @@ re-reviewed (#128). It does not modify df."><meta property="og:image" content="h
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>List bulk-accepted pins that current identity holds would refuse</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.2/R/consensus.R" class="external-link"><code>R/consensus.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/consensus.R" class="external-link"><code>R/consensus.R</code></a></small>
       <div class="d-none name"><code>audit_bulk_accepted.Rd</code></div>
     </div>
 
@@ -89,6 +89,8 @@ Zero rows when nothing needs re-review. <code>row_id</code> is the position in <
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>A row is listed when any of these holds:</p><ul><li><p>WQX name evidence conflicts with the DTXSID candidates;</p></li>
+<li><p>a CAS hit conflicts with an exact Name hit or another match for an
+isomer or technical grade;</p></li>
 <li><p>the accepted candidate's preferred name has token Jaccard similarity below
 0.5 with the input name, or either name is missing
 (see <code><a href="name_token_similarity.html">name_token_similarity()</a></code>);</p></li>

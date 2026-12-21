@@ -1,10 +1,91 @@
 # Headless curation
 
-Headless curation runs the whole pipeline from a script. It queries the
-CompTox dashboard, so the code in this vignette is shown but not
-executed.
+Headless curation runs from R scripts. The examples below are displayed
+without running live CompTox searches during the package build.
 
-## One call
+## Using CONCERT with targets
+
+For a recurring analysis, keep curation and review outside `tar_make()`.
+Run the [agent loop](#agent-loop) from the project root. Generate
+`decisions.R` once, check its tags and paths, and keep it with the
+decision ledger and any referenced tables. Use project-relative paths
+when sharing a project. Run
+`concert::curate_iterate("output/loop/decisions.R")` after changes and
+work through `pending.csv` until the queue is complete.
+
+| Downstream task | File to use |
+|----|----|
+| Join reviewed identities to source rows | `output/loop/mapping.csv` from a completed [`curate_iterate()`](https://seanthimons.github.io/concert/reference/curate_iterate.md) run |
+| Analyze harmonized results | `*_toxval.parquet` beside the workbook when `harmonize <- TRUE` and `format <- "parquet"` or `"both"` |
+| Investigate a match or a missing ID | [Review reports and decision history](#review-evidence-and-accepted-identities) |
+| Inspect the audit trail or resume a Shiny session | The curated Excel workbook |
+
+### Check the run before reading the mapping
+
+Put this in the analysis project’s `_targets.R`. Run
+`targets::tar_make()` from the same directory you used for curation.
+
+``` r
+
+library(targets)
+
+list(
+  tar_target(
+    mapping_file,
+    {
+      lock <- concert::curate_iterate("output/loop/decisions.R", check_lock = TRUE)
+      path <- "output/loop/mapping.csv"
+      if (!lock$current || !lock$done || !file.exists(path)) {
+        stop("Rerun curate_iterate() and check output/loop/status.md and pending.csv.")
+      }
+      path
+    },
+    format = "file",
+    cue = tar_cue(mode = "always")
+  ),
+  tar_target(
+    mapping,
+    readr::read_csv(mapping_file, col_types = readr::cols(.default = readr::col_character()), na = "")
+  )
+)
+```
+
+The [always
+cue](https://docs.ropensci.org/targets/reference/tar_cue.html) checks
+freshness on every build without running the searches. The [file
+target](https://docs.ropensci.org/targets/reference/tar_target.html)
+lets downstream work stay cached when the mapping is unchanged. If the
+check fails, inspect `lock$changed` from a separate `check_lock = TRUE`
+call. Regenerate missing files through the loop. An old workbook can
+survive a pending run and cannot establish freshness.
+
+The lock covers the input, decisions, ledger, files named literally in
+`decisions.R`, and the CONCERT, ComptoxR and local DSSTox versions. It
+doesn’t track cached web responses or discover arbitrary files read by
+sourced scripts. Name extra inputs explicitly in `decisions.R` and rerun
+curation when those dependencies change.
+
+### Use the accepted identity
+
+Read identifiers as text. Keep `original_row_id` and, for split rows,
+`multi_analyte_part_index`. Check key uniqueness before joining. A name
+or CAS can occur on several rows. The mapping’s `dtxsid` is the accepted
+ID. Keep missing IDs missing and inspect `wqx_name`, `row_flag`,
+`identity_status` and `identity_blockers` for the reason. A reviewed WQX
+characteristic can stand alone. A completed queue can still include
+`FOLLOW-UP` rows.
+
+For measurement analysis, use the same check in a file target for the
+Parquet output and read it with
+[`arrow::read_parquet()`](https://arrow.apache.org/docs/r/reference/read_parquet.html).
+For example, `inventory_curated.xlsx` produces
+`inventory_curated_toxval.parquet`. Use a dedicated output directory per
+dataset and regenerate the export when you change formats. The lock
+checks inputs and versions, so an old Parquet file can remain after a
+CSV-only run. Set `toxval_identity_mode <- "accepted"` in `decisions.R`
+when you require accepted identities. The default is `"lookup"`.
+
+## One call for a workbook or in-memory results
 
 ``` r
 
@@ -175,8 +256,8 @@ data. It is the reproducibility record.
 ## Agent loop
 
 For unattended curation, the package ships a decide-run-inspect loop. An
-agent (or you) edits one file, `decisions.R`, and re-runs until no row
-is pending.
+agent (or you) updates `decisions.R` and any identity ledger, then
+reruns curation until no row is pending.
 
 ``` r
 
@@ -192,7 +273,10 @@ for every other decision object. Then:
 curate_iterate("output/loop/decisions.R")
 ```
 
-Each run writes:
+A completed queue produces `mapping.csv` for
+[targets](#using-concert-with-targets). Check `run_lock.json` as shown
+above before reading the mapping. Each iteration also writes the
+following files.
 
 - `status.md`: done or not, errors, unmatched decision keys, and a list
   of low-similarity matches that deserve a second look.
@@ -228,14 +312,39 @@ Rscript <runner> output/loop/decisions.R   # exit 0 = done, exit 2 = rows pendin
 
 ## Review evidence and accepted identities
 
-`done` and `queue_complete` describe queue disposition. A retained
-FOLLOW-UP can complete that queue while `reconciliation_complete`,
-`identity_review_complete` or `review_complete` remain false. Each
-iteration writes `review_reconciliation.csv`, `candidate_review.csv`,
-`identifier_diagnostics.csv` and `identity_review.csv`. Changed evidence
-can reopen candidate validation; repeating a VERIFIED flag cannot
-resolve a blank/tied identity. Reviewed WQX canonical names retain their
-separate name-only contract and never manufacture a DTXSID.
+Use `mapping.csv` for the current result, one record per curated row.
+For example, if `dtxsid` is blank but a lookup found a candidate, find
+the same row in `identity_review.csv` using `original_row_id` and the
+part index for split rows. Compare `consensus_dtxsid` with
+`accepted_dtxsid` and inspect `identity_blockers`. Keep the ID missing
+in downstream data until review establishes an accepted identity. A
+reviewed WQX name can stand alone.
+
+Each iteration writes four reports for investigating the evidence.
+
+| Question | Report |
+|----|----|
+| Which lookup results and blockers explain this row’s accepted identity? | `identity_review.csv` |
+| Which candidates or validation outcomes changed since review? | `candidate_review.csv` |
+| Does a prior decision need another look given the current evidence? | `review_reconciliation.csv` |
+| Which input columns contain possible source IDs that were left unused? | `identifier_diagnostics.csv` |
+
+For a history of explicit identity decisions, set
+`identity_decisions <- "identity_decisions.jsonl"` in `decisions.R`. Use
+[`record_identity_decision()`](https://seanthimons.github.io/concert/reference/record_identity_decision.md)
+to append decisions or withdrawals and
+[`reconfirm_identity_decisions()`](https://seanthimons.github.io/concert/reference/reconfirm_identity_decisions.md)
+to confirm decisions after evidence changes. Rerun
+[`curate_iterate()`](https://seanthimons.github.io/concert/reference/curate_iterate.md)
+to apply them. The JSON Lines ledger can contain several revisions for
+one source row and no entry for an automatic match. Always join against
+the resulting `mapping.csv`, even when a ledger exists.
+
+`done` and `queue_complete` mean the queue is clear. A retained
+`FOLLOW-UP` can leave `reconciliation_complete`,
+`identity_review_complete` or `review_complete` false. Changed evidence
+can reopen candidate validation. Repeating a `VERIFIED` flag cannot
+resolve a blank or tied identity.
 
 Historical flags have no decision snapshot. They report
 `baseline_missing`, regardless of the reason’s wording. To record

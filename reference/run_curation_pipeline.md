@@ -1,7 +1,10 @@
 # Orchestrate the full curation pipeline: dedup -\> search -\> map -\> consensus -\> resolution
 
-Orchestrate the full curation pipeline: dedup -\> search -\> map -\>
-consensus -\> resolution
+A conflict between an exact Name hit and a CAS hit requires manual
+review. A missed Name with a trailing isomer or technical qualifier gets
+a second exact lookup without the qualifier. The original name stays
+intact. A `qualifier_fallback` hit needs a matching CAS hit or an
+explicit reviewer pick.
 
 ## Usage
 
