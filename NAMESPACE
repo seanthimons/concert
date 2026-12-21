@@ -199,6 +199,7 @@ importFrom(dplyr,
   where
 )
 importFrom(magrittr,"%>%")
+importFrom(scytale,cipher_lookup)
 importFrom(shiny,
   HTML,
   NS,

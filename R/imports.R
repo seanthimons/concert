@@ -1,4 +1,5 @@
 #' @importFrom bslib card card_body card_header layout_columns value_box
+#' @importFrom scytale cipher_lookup
 #' @importFrom shiny HTML NS actionButton actionLink checkboxGroupInput checkboxInput conditionalPanel div downloadButton downloadHandler fileInput h4 h5 hr icon incProgress isolate modalButton modalDialog moduleServer numericInput observe observeEvent outputOptions p radioButtons reactive reactiveVal removeModal removeNotification renderTable renderText renderUI req selectInput selectizeInput showModal showNotification sliderInput span strong tagList tags textAreaInput textInput textOutput uiOutput updateActionButton updateCheckboxGroupInput updateNumericInput updateRadioButtons updateSelectInput updateSelectizeInput updateSliderInput updateTextAreaInput updateTextInput withProgress
 #' @importFrom stats na.omit sd
 #' @importFrom tidyselect all_of
