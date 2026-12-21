@@ -64,8 +64,13 @@ Shiny session restore. Keep it out of downstream data imports.
 3. Track the file with `format = "file"`. Use the mapping's `dtxsid` for
    accepted identities and preserve flags and missing IDs.
 
+`mapping.csv` gives the current result for each curated row. To investigate
+why an ID was accepted or left blank, start with `identity_review.csv`.
+The optional JSON Lines ledger records individual review decisions over time.
+One row can have several ledger entries, and automatic matches may have none.
+
 See the [working example for `_targets.R`](vignettes/headless-curation.Rmd#using-concert-with-targets)
-for the freshness check, join keys and Parquet settings.
+and the [guide to review evidence](vignettes/headless-curation.Rmd#review-evidence-and-accepted-identities).
 
 ### One-off workbook export
 
