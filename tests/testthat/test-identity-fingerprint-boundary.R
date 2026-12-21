@@ -150,7 +150,9 @@ test_that("identity membership can use the exact-ID detail endpoint when equalit
   validate <- validate_manual_dtxsids
   id <- "DTXSID123"
   local_mocked_bindings(validate_manual_dtxsids = function(ids, lookup_fn) {
-    if (missing(lookup_fn)) lookup_fn <- function(query) stop("HTTP 503")
+    if (missing(lookup_fn)) {
+      lookup_fn <- function(query) stop("HTTP 503")
+    }
     validate(ids, lookup_fn = lookup_fn)
   })
   exact <- function(query) tibble::tibble(dtxsid = query)

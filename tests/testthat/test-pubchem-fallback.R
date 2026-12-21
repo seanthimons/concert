@@ -28,10 +28,12 @@ test_that("PubChem fallback keeps all candidates separate from consensus", {
 })
 
 test_that("recorded PubChem responses preserve candidates and leave uncached names pending", {
-  withr::local_options(concert.pubchem_evidence = list(
-    Recorded = list(status = "hit", cids = "10", candidates = "10:DTXSID123"),
-    Missing = list(status = "no_hit", cids = character(), candidates = character())
-  ))
+  withr::local_options(
+    concert.pubchem_evidence = list(
+      Recorded = list(status = "hit", cids = "10", candidates = "10:DTXSID123"),
+      Missing = list(status = "no_hit", cids = character(), candidates = character())
+    )
+  )
   df <- tibble::tibble(
     raw_name = c("Recorded", "Missing", "Unqueried"),
     consensus_status = "error",
