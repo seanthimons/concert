@@ -15,9 +15,32 @@ and export reviewable ToxVal-compatible outputs.
 pak::pak("seanthimons/concert")
 ```
 
-The `Remotes` field in `DESCRIPTION` pins ComptoxR to `v4.0.9` and reactable
-to a specific revision. `pak` installs both from GitHub. CONCERT requires
-ComptoxR 4.0.8 or newer, and this repo's `renv.lock` uses `v4.0.9`.
+`pak` installs the required scytale, ComptoxR and reactable packages from
+GitHub. `DESCRIPTION` and `renv.lock` pin scytale and reactable to specific
+commits and ComptoxR to `v4.0.9` (minimum `4.0.8`).
+
+### Local CICHEM search
+
+Download the CICHEM database once per OS user to search names, synonyms and
+validated CAS numbers locally before contacting CompTox. Allow about 5.7 GB
+for the archive and extraction. The extracted database takes about 4.4 GB.
+
+```r
+scytale::cipher_download(
+  "platform/cichem_views",
+  dest_dir = file.path(tools::R_user_dir("concert", "cache"), "cichem")
+)
+```
+
+Repeat the download command to check for a newer release. CONCERT uses the
+highest downloaded article version in this directory. To select an existing
+file, set `options(concert.cichem_path = "/path/to/cichem.duckdb")`.
+Set `options(concert.cichem_path = FALSE)` to skip local search.
+
+A local hit requires one chemical with one active DTXSID. Conflicts with
+cached CompTox results enter the usual tie review. If the database is absent
+or a query is ambiguous or unmatched, CONCERT uses its CompTox search.
+Enrichment and other fallback services can still require network access.
 
 ### CompTox API key
 
