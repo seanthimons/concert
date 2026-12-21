@@ -27,6 +27,7 @@ changes and work through `pending.csv` until the queue is complete.
 |---|---|
 | Join reviewed identities to source rows | `output/loop/mapping.csv` from a completed `curate_iterate()` run |
 | Analyze harmonized results | `*_toxval.parquet` beside the workbook when `harmonize <- TRUE` and `format <- "parquet"` or `"both"` |
+| Investigate a match or a missing ID | [Review reports and decision history](#review-evidence-and-accepted-identities) |
 | Inspect the audit trail or resume a Shiny session | The curated Excel workbook |
 
 ### Check the run before reading the mapping
@@ -297,13 +298,34 @@ Rscript <runner> output/loop/decisions.R   # exit 0 = done, exit 2 = rows pendin
 
 ## Review evidence and accepted identities
 
-`done` and `queue_complete` describe queue disposition. A retained FOLLOW-UP can
-complete that queue while `reconciliation_complete`, `identity_review_complete`
-or `review_complete` remain false. Each iteration writes `review_reconciliation.csv`,
-`candidate_review.csv`, `identifier_diagnostics.csv` and `identity_review.csv`.
-Changed evidence can reopen candidate validation; repeating a VERIFIED flag cannot
-resolve a blank/tied identity. Reviewed WQX canonical names retain their separate
-name-only contract and never manufacture a DTXSID.
+Use `mapping.csv` for the current result, one record per curated row. For
+example, if `dtxsid` is blank but a lookup found a candidate, find the same
+row in `identity_review.csv` using `original_row_id` and the part index for
+split rows. Compare `consensus_dtxsid` with `accepted_dtxsid` and inspect
+`identity_blockers`. Keep the ID missing in downstream data until review
+establishes an accepted identity. A reviewed WQX name can stand alone.
+
+Each iteration writes four reports for investigating the evidence.
+
+| Question | Report |
+|---|---|
+| Which lookup results and blockers explain this row's accepted identity? | `identity_review.csv` |
+| Which candidates or validation outcomes changed since review? | `candidate_review.csv` |
+| Does a prior decision need another look given the current evidence? | `review_reconciliation.csv` |
+| Which input columns contain possible source IDs that were left unused? | `identifier_diagnostics.csv` |
+
+For a history of explicit identity decisions, set
+`identity_decisions <- "identity_decisions.jsonl"` in `decisions.R`. Use
+`record_identity_decision()` to append decisions or withdrawals and
+`reconfirm_identity_decisions()` to confirm decisions after evidence changes.
+Rerun `curate_iterate()` to apply them. The JSON Lines ledger can contain
+several revisions for one source row and no entry for an automatic match.
+Always join against the resulting `mapping.csv`, even when a ledger exists.
+
+`done` and `queue_complete` mean the queue is clear. A retained `FOLLOW-UP`
+can leave `reconciliation_complete`, `identity_review_complete` or
+`review_complete` false. Changed evidence can reopen candidate validation.
+Repeating a `VERIFIED` flag cannot resolve a blank or tied identity.
 
 Historical flags have no decision snapshot. They report `baseline_missing`,
 regardless of the reason's wording. To record evidence actually inspected at an
