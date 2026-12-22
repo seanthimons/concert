@@ -2965,7 +2965,7 @@ run_cleaning_pipeline_masked <- function(
             df_work,
             name_cols,
             reference_lists,
-            dedup_cols = name_cols
+            dedup_cols = c(name_cols, "cleaning_flag")
           )
           df_work <- pass1_result$cleaned_data
           audit_parts[[length(audit_parts) + 1]] <- pass1_result$audit_trail
@@ -3061,7 +3061,7 @@ run_cleaning_pipeline_masked <- function(
           run_isotope,
           run_multi,
           run_chiral,
-          dedup_cols = name_cols
+          dedup_cols = c(name_cols, "cleaning_flag")
         )
         df_work <- pass2_result$cleaned_data
         audit_parts[[length(audit_parts) + 1]] <- pass2_result$audit_trail
