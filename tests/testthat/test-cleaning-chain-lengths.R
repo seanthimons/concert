@@ -64,3 +64,28 @@ test_that("curate_headless keeps chain lengths separate from explicit labels in 
   expect_identical(edits$new_value, "Carbon-14-labelled C12-C16 alkyl alcohol")
   expect_identical(edits$row_id, 1L)
 })
+
+test_that("the pipeline preserves no-match columns, metastable isotopes, aliases and warning-only names", {
+  lookup <- list(
+    lookup = tibble::tibble(
+      symbol = c("Y", "Cs"),
+      mass = c("91m", "137"),
+      element_name = c("Yttrium", "Caesium"),
+      canonical = c("Yttrium-91m", "Caesium-137")
+    ),
+    elem_alt_names = c(cesium = "Caesium")
+  )
+  clean <- function(x) {
+    run_cleaning_pipeline(
+      tibble::tibble(name = x),
+      list(name = "Name"),
+      list(isotope_lookup = lookup),
+      mask = list(names = FALSE, multi = FALSE, chiral = FALSE, truncated = FALSE)
+    )
+  }
+  expect_false("cleaning_flag" %in% names(clean(c("water", NA_character_))$cleaned_data))
+  result <- clean(c("y-91m", "cesium 137", "unat", NA_character_))
+  expect_identical(result$cleaned_data$name, c("Yttrium-91m", "Caesium-137", "unat", NA_character_))
+  expect_match(result$cleaned_data$cleaning_flag[3], "unresolvable isotope")
+  expect_identical(result$audit_trail$row_id, 1:2)
+})

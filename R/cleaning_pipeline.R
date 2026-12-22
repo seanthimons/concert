@@ -176,44 +176,10 @@ remap_audit_to_parent <- function(audit_slice, parent_map) {
     return(audit_slice)
   }
 
-  # Pre-allocate vectors (avoids O(n^2) growing-list pattern per CLAUDE.md guardrail)
-  all_row_ids <- integer()
-  all_fields <- character()
-  all_steps <- character()
-  all_originals <- character()
-  all_news <- character()
-  all_reasons <- character()
-
-  for (i in seq_len(nrow(audit_slice))) {
-    slice_pos <- as.character(audit_slice$row_id[i])
-    parent_indices <- parent_map[[slice_pos]]
-
-    if (is.null(parent_indices) || length(parent_indices) == 0) {
-      next
-    }
-
-    n_expand <- length(parent_indices)
-
-    all_row_ids <- c(all_row_ids, parent_indices)
-    all_fields <- c(all_fields, rep(audit_slice$field[i], n_expand))
-    all_steps <- c(all_steps, rep(audit_slice$step[i], n_expand))
-    all_originals <- c(all_originals, rep(audit_slice$original_value[i], n_expand))
-    all_news <- c(all_news, rep(audit_slice$new_value[i], n_expand))
-    all_reasons <- c(all_reasons, rep(audit_slice$reason[i], n_expand))
-  }
-
-  result <- tibble::tibble(
-    row_id = all_row_ids,
-    field = all_fields,
-    step = all_steps,
-    original_value = all_originals,
-    new_value = all_news,
-    reason = all_reasons
-  )
-
-  # Type safety assertion (PERF-02 companion: row_id must be integer)
-  stopifnot(is.integer(result$row_id))
-
+  parents <- parent_map[as.character(audit_slice$row_id)]
+  rows <- rep(seq_along(parents), lengths(parents))
+  result <- audit_slice[rows, , drop = FALSE]
+  result$row_id <- as.integer(unlist(parents, use.names = FALSE))
   result
 }
 
@@ -265,14 +231,7 @@ dedup_step <- function(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5)
   # Use split() + match() to build in O(n) rather than O(n*m) with which() per key.
   parent_row_ids <- if ("original_row_id" %in% names(df)) as.integer(df$original_row_id) else seq_len(nrow(df))
   key_to_unique_pos <- match(key_vec, unique_keys) # integer position in unique_keys for each parent row
-  groups <- split(seq_along(key_vec), key_to_unique_pos) # O(n): group parent indices by unique position
-  parent_map <- stats::setNames(
-    lapply(as.character(seq_along(unique_keys)), function(pos) {
-      idx <- groups[[pos]]
-      if (is.null(idx)) integer(0L) else parent_row_ids[idx]
-    }),
-    as.character(seq_along(unique_keys))
-  )
+  parent_map <- split(parent_row_ids, key_to_unique_pos)
 
   # Run step on unique slice only. Step functions may write audit row IDs from
   # original_row_id, so use slice-local lineage during the deduped call and
@@ -298,7 +257,6 @@ dedup_step <- function(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5)
   # Remap cleaned_data: broadcast only the columns that the step actually changed
   # or added back into the original df, preserving all non-key columns (state,
   # value, unit, etc.) per original parent row.
-  key_to_unique_idx <- match(key_vec, unique_keys)
 
   orig_col_names <- names(df_unique)
   result_col_names <- names(result$cleaned_data)
@@ -314,7 +272,7 @@ dedup_step <- function(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5)
   df_remapped <- df
 
   for (col in cols_to_broadcast) {
-    df_remapped[[col]] <- result$cleaned_data[[col]][key_to_unique_idx]
+    df_remapped[[col]] <- result$cleaned_data[[col]][key_to_unique_pos]
   }
 
   # Remap audit trail: expand slice row IDs to all matching parent rows
@@ -2851,7 +2809,8 @@ run_cleaning_pipeline_masked <- function(
     list(cleaned_data = df_out, audit_trail = audit)
   }
 
-  if (mask$whitespace && (!isTRUE(respect_prechecks) || precheck_trim_whitespace(df_work)$should_run)) {
+  # The UI estimates changes separately. Here the trim itself is cheaper than a dry run.
+  if (mask$whitespace) {
     trim_result <- run_step(
       trim_step_fn,
       df_work,
@@ -3004,13 +2963,13 @@ run_cleaning_pipeline_masked <- function(
 
       if (isTRUE(respect_prechecks)) {
         isotope_lookup_val <- reference_lists$isotope_lookup
-        if (run_isotope) {
-          isotope_check <- if (is.null(isotope_lookup_val)) {
-            list(should_run = TRUE, est_changes = NA_integer_)
-          } else {
-            precheck_isotope_shortcodes(df_work, name_cols, isotope_lookup_val)
+        if (run_isotope && !is.null(isotope_lookup_val)) {
+          # Modern lookups use expansion itself as the precheck. Only legacy
+          # shortcode tables have a separate, cheaper predicate.
+          lookup <- if (is.data.frame(isotope_lookup_val)) isotope_lookup_val else isotope_lookup_val$lookup
+          if (!all(c("symbol", "mass") %in% names(lookup))) {
+            run_isotope <- precheck_isotope_shortcodes(df_work, name_cols, isotope_lookup_val)$should_run
           }
-          run_isotope <- isotope_check$should_run
         }
         if (run_multi) {
           run_multi <- precheck_multi_analyte(df_work, name_cols)$should_run
@@ -3034,6 +2993,16 @@ run_cleaning_pipeline_masked <- function(
 
           if (run_isotope_inner) {
             isotope_result <- expand_isotope_shortcodes(df_name, name_cols_inner, isotope_lookup_inner)
+            # A skipped precheck used to leave the schema alone when there were
+            # no matches. Keep warning-only changes such as unat.
+            if (
+              isTRUE(respect_prechecks) &&
+                !is.null(isotope_lookup_inner) &&
+                !"cleaning_flag" %in% names(df_name) &&
+                all(is.na(isotope_result$cleaned_data$cleaning_flag))
+            ) {
+              isotope_result$cleaned_data$cleaning_flag <- NULL
+            }
             df_name <- isotope_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- isotope_result$audit_trail
           }
@@ -3429,6 +3398,17 @@ expand_isotope_shortcodes <- function(df, name_cols, isotope_lookup = NULL) {
     return(list(cleaned_data = df, audit_trail = empty_audit))
   }
 
+  # Screen once per column before applying individual rules. Keep the
+  # separators permissive and use the actual mass strings (including 91m).
+  labels <- unique(c(lookup$symbol, lookup$element_name, names(ELEMENT_ALT_NAMES)))
+  candidate_pattern <- paste0(
+    "(?<![0-9A-Za-z])(?i:(?:",
+    paste(stringr::str_escape(labels), collapse = "|"),
+    "))[\\s-]*(?:",
+    paste(stringr::str_escape(unique(lookup$mass)), collapse = "|"),
+    ")\\b"
+  )
+
   df_result <- df
   audit_rows <- list()
   local_changed_idx <- integer(0)
@@ -3470,14 +3450,15 @@ expand_isotope_shortcodes <- function(df, name_cols, isotope_lookup = NULL) {
       next
     }
 
-    # Work only on eligible values
+    eligible[eligible] <- grepl(candidate_pattern, vals[eligible], perl = TRUE)
+    if (!any(eligible)) {
+      next
+    }
     work_vals <- vals[eligible]
 
     # Alkyl distributions can list several lengths separated by percentages.
     is_chain_length <- grepl("(?i:alkyl)|\\bC(?!1[234]\\b)\\d{1,2}\\b", work_vals, perl = TRUE)
 
-    # ---- Codex optimization: Prefilter lookup to symbols actually present ----
-    # Instead of O(rows x lookup_size), filter lookup first then O(rows x matches)
     collapsed_text <- paste(tolower(work_vals), collapse = " ")
 
     # Pass 1 filter: keep only isotopes whose symbol appears in the text
