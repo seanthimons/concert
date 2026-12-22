@@ -41,11 +41,32 @@ fallback_join <- function(values) {
   if (length(values)) paste(values, collapse = "; ") else NA_character_
 }
 
-fallback_query_details <- function(info, indices, statuses, candidates, cids = NULL) {
-  records <- lapply(indices, function(i) list(query = info$names[i], role = info$role[i],
-    source_column = info$source_column[i], original_row_id = info$original_row_id[i],
-    status = unname(statuses[info$names[i]]), candidates = candidates[[info$names[i]]] %||% character(),
-    cids = if (is.null(cids)) character() else cids[[info$names[i]]] %||% character()))
+fallback_query_details <- function(info, indices, statuses, candidates, cids = NULL, fallback = NULL) {
+  records <- lapply(indices, function(i) {
+    list(
+      query = info$names[i],
+      role = info$role[i],
+      source_column = info$source_column[i],
+      original_row_id = info$original_row_id[i],
+      status = unname(statuses[info$names[i]]),
+      candidates = candidates[[info$names[i]]] %||% character(),
+      cids = if (is.null(cids)) character() else cids[[info$names[i]]] %||% character()
+    )
+  })
+  if (length(fallback) && any(info$names[indices] %in% names(fallback))) {
+    records <- do.call(
+      c,
+      lapply(records, function(record) {
+        hits <- fallback[[record$query]]
+        extra <- lapply(names(hits), function(source) {
+          record$status <- source
+          record$candidates <- hits[[source]]
+          record
+        })
+        c(if (!is.na(record$status)) list(record), extra)
+      })
+    )
+  }
   as.character(jsonlite::toJSON(records, auto_unbox = TRUE, na = "null", null = "null"))
 }
 
@@ -481,6 +502,42 @@ structure_parent_error_rows <- function(df) {
   sum(Reduce(`|`, lapply(cols, function(col) df[[col]] %in% "error")))
 }
 
+# Only read these columns from a previous pipeline result, never from source
+# data. The detail records attribute each candidate to its exact query.
+saved_resolver_fallback <- function(df) {
+  rows <- grep("dsstox_public|ctx_public", df$resolver_lookup_status)
+  if (!length(rows)) {
+    return(NULL)
+  }
+  records <- lapply(rows, function(i) {
+    ids <- strsplit(df$resolver_dtxsid_candidate[i], "; ", fixed = TRUE)[[1]]
+    labels <- strsplit(df$resolver_name[i], "; ", fixed = TRUE)[[1]]
+    details <- jsonlite::fromJSON(df$resolver_query_details[i], simplifyVector = FALSE)
+    lapply(details, function(detail) {
+      if (!detail$status %in% c("dsstox_public", "ctx_public")) {
+        return(NULL)
+      }
+      sid <- unlist(detail$candidates, use.names = FALSE)
+      if (!length(sid)) {
+        return(NULL)
+      }
+      list(
+        query = rep(detail$query, length(sid)),
+        sid = sid,
+        name = if (length(ids) == length(labels)) labels[match(sid, ids)] else rep(NA_character_, length(sid)),
+        status = rep(detail$status, length(sid))
+      )
+    })
+  })
+  records <- Filter(Negate(is.null), do.call(c, records))
+  if (!length(records)) {
+    return(NULL)
+  }
+  columns <- names(records[[1]])
+  values <- lapply(columns, function(col) unlist(lapply(records, "[[", col), use.names = FALSE))
+  as.data.frame(stats::setNames(values, columns))
+}
+
 # The chemi resolver reaches DSSTox records the public CTX API lacks (e.g.
 # Prochloraz-d4, DTXSID801539501), so hits are review candidates only and
 # carry whether the DTXSIDs are in the public DSSTox build (public, not_public,
@@ -500,7 +557,8 @@ add_resolver_candidates <- function(
   public_fn = dsstox_public_ids,
   cas_cols = character(),
   ctx_fn = ComptoxR::ct_chemical_search_equal,
-  local_fn = dsstox_name_hits
+  local_fn = dsstox_name_hits,
+  retry = FALSE
 ) {
   query_text <- candidate_text <- name_text <- status_text <- detail_text <- rep(NA_character_, nrow(df))
   finish <- function() {
@@ -541,7 +599,11 @@ add_resolver_candidates <- function(
   looked <- chunked_lookup(setdiff(queries, cached$queried), function(chunk) {
     response <- lookup_fn(chunk, tidy = FALSE)
     keys <- vapply(response, function(h) as.character(h$query %||% NA_character_), character(1))
-    valid <- vapply(response, function(h) isTRUE(h$result %in% c("FOUND", "DUPLICATE", "NOT_RESOLVED", "CONVERTED")), logical(1))
+    valid <- vapply(
+      response,
+      function(h) isTRUE(h$result %in% c("FOUND", "DUPLICATE", "NOT_RESOLVED", "CONVERTED")),
+      logical(1)
+    )
     answered <- setdiff(intersect(chunk, keys), keys[!valid])
     checkpoint_chemicals(path, answered, tibble::tibble(.query = keys, response = response))
     response
@@ -655,11 +717,31 @@ add_resolver_candidates <- function(
     best_hits(local_rows, local_answered, "dsstox_public"),
     best_hits(ctx_rows, ctx_answered, "ctx_public")
   )
+  # Keep fallback evidence separate from Chemi answers. A stored fallback
+  # never suppresses a retry, and no row identifiers enter the shared store.
+  fallback_path <- chemical_cache_path("resolver_fallback", c(path, chemical_cache_path("search_equal_by_query")))
+  saved <- read_chemical_cache(fallback_path, queries)$rows
+  if (retry) {
+    best <- dplyr::bind_rows(best, saved_resolver_fallback(df))
+  }
+  updated <- intersect(queries, best$query)
+  best <- dplyr::bind_rows(best, saved)
+  best <- best[best$query %in% queries & !duplicated(best[c("query", "sid", "status")]), ]
+  if (length(updated)) {
+    best$.query <- best$query
+    checkpoint_chemicals(fallback_path, updated, best)
+  }
   statuses[ctx_answered] <- "ctx_no_hit"
-  fallback_candidates <- split(best$sid, best$query)
-  candidate_results[names(fallback_candidates)] <- fallback_candidates
-  name_results[names(fallback_candidates)] <- split(best$name, best$query)
-  statuses[best$query] <- best$status
+  chemi_candidates <- candidate_results
+  fallback <- split(best, best$query)
+  for (q in names(fallback)) {
+    hits <- fallback[[q]]
+    candidate_results[[q]] <- unique(c(candidate_results[[q]], hits$sid))
+    name_results[[q]] <- unique(c(name_results[[q]], hits$name))
+  }
+  # Keep a distinct detail record for each source, even for identical IDs.
+  extra <- lapply(fallback, function(hits) split(hits$sid, hits$status))
+  statuses[intersect(failed_queries, names(fallback))] <- NA_character_
   row_groups <- split(which(keep), info$rows[keep])
   for (indices in row_groups) {
     row <- info$rows[indices[1]]
@@ -671,18 +753,18 @@ add_resolver_candidates <- function(
     status <- unique(unname(statuses[query]))
     if (length(candidates)) {
       # Local DSSTox and CTX candidates are public by construction and keep their own status.
-      from_fallback <- unlist(fallback_candidates[query], use.names = FALSE)
-      checked <- setdiff(candidates, from_fallback)
+      checked <- unique(unlist(chemi_candidates[query], use.names = FALSE))
       status <- if (!length(checked)) character() else if (inherits(public, "error")) "unverified" else {
         n <- sum(checked %in% public)
         if (n == length(checked)) "public" else if (n == 0L) "not_public" else "some_public"
       }
       if (any(query %in% structure_queries)) status <- c(status, "structure_match")
-      status <- c(status, intersect(c("dsstox_public", "ctx_public"), statuses[query]))
+      sources <- unlist(lapply(extra[query], names), use.names = FALSE)
+      status <- c(status, intersect(c("dsstox_public", "ctx_public"), sources))
       if (any(grepl("error", statuses[query], fixed = TRUE))) status <- c(status, "error")
     }
     status_text[row] <- fallback_join(status)
-    detail_text[row] <- fallback_query_details(info, indices, statuses, candidate_results)
+    detail_text[row] <- fallback_query_details(info, indices, statuses, chemi_candidates, fallback = extra)
   }
 
   finish()

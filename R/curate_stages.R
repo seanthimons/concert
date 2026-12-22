@@ -345,7 +345,8 @@ stage_curate <- function(
       pipeline_result$results,
       names(tags)[tags == "Name"],
       state$clean_data,
-      cas_cols = names(tags)[tags == "CASRN"]
+      cas_cols = names(tags)[tags == "CASRN"],
+      retry = TRUE
     )
     failures <- pipeline_result$search_failures
     if (NROW(failures)) {

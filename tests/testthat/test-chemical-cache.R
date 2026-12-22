@@ -399,7 +399,9 @@ test_that("resolver isolates an HTTP 500 input and reuses answers from both side
     ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
     chemi_resolver_lookup_bulk = function(ids, ...) {
       asked <<- c(asked, ids)
-      if (!online && "bad/query" %in% ids) stop("Chemi API request failed with status 500")
+      if (!online && "bad/query" %in% ids) {
+        stop("Chemi API request failed with status 500")
+      }
       lapply(rev(ids), function(id) list(query = id, result = "NOT_RESOLVED"))
     },
     .package = "ComptoxR"
@@ -429,4 +431,51 @@ test_that("resolver bounds split requests when every Chemi batch returns HTTP 50
   expect_warning(out <- stage_curate(data), "resolver_service 2001 queries")
   expect_lte(calls, 6L)
   expect_true(all(out$resolution_state$resolver_lookup_status == "error"))
+})
+
+test_that("resolver retains local and CTX evidence when Chemi recovers, including across batches", {
+  dir <- withr::local_tempdir()
+  # Start with a run cache only, as in older batches.
+  withr::local_options(concert.chemical_cache = FALSE)
+  online <- FALSE
+  local_mocked_bindings(
+    load_wqx_dictionary = empty_dictionary,
+    dsstox_public_ids = identity,
+    dsstox_name_hits = function(queries) {
+      tibble::tibble(searchValue = "Sample A", preferredName = "Local", dtxsid = "DTXSID1", rank = 1L)
+    }
+  )
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal = function(query) {
+      tibble::tibble(searchValue = query, preferredName = "Exact", dtxsid = "DTXSID2", rank = 1L)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      if (!online) {
+        stop("connection failed")
+      }
+      list(
+        list(query = "Sample A", result = "FOUND", resolvedBy = "Name", chemical = list(sid = "DTXSID3", name = "New")),
+        list(query = "Sample B", result = "NOT_RESOLVED")
+      )
+    },
+    .package = "ComptoxR"
+  )
+  data <- chemical_state(c("Sample A", "Sample B"))
+  expect_warning(first <- stage_curate(data, cache_dir = dir), "resolver_service")
+  expect_identical(first$resolution_state$resolver_dtxsid_candidate, c("DTXSID1", "DTXSID2"))
+  online <- TRUE
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  recovered <- stage_curate(data, cache_dir = dir)
+  out <- recovered$resolution_state
+  expect_equal(nrow(recovered$search_failures), 0)
+  expect_identical(out$resolver_dtxsid_candidate, c("DTXSID3; DTXSID1", "DTXSID2"))
+  expect_identical(out$resolver_name, c("New; Local", "Exact"))
+  expect_identical(out$resolver_lookup_status, c("public; dsstox_public", "ctx_public"))
+  expect_true(all(is.na(out$consensus_dtxsid)))
+  evidence <- jsonlite::fromJSON(out$resolver_query_details[1])
+  expect_identical(evidence$status, c("public", "dsstox_public"))
+  expect_identical(unlist(evidence$candidates, use.names = FALSE), c("DTXSID3", "DTXSID1"))
+  other <- stage_curate(chemical_state(c("Sample B", "Sample A")))$resolution_state
+  expect_identical(other$resolver_dtxsid_candidate, rev(out$resolver_dtxsid_candidate))
 })
