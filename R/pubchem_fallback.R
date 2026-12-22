@@ -253,38 +253,61 @@ add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
 
 DESALT_WORKFLOWS <- c("qsar-ready", "ms-ready")
 
-# One request for every item loses all of them to a single failed call. Chunks
-# limit a failure to its own items, and each chunk is tried twice.
-# ponytail: fixed chunk size and one retry; make them arguments if the API needs tuning.
-# Returns the per-chunk responses, the items of the chunks that failed twice and the first error.
+# A single input can make Chemi reject a whole request. Follow a failing
+# half only when its sibling succeeded, so an outage cannot fan out.
 chunked_lookup <- function(items, lookup_fn) {
+  attempt <- function(chunk) tryCatch(lookup_fn(chunk), error = identity)
+  rejected <- function(e) {
+    inherits(e, "error") && grepl("(HTTP|status) (400|413|422|500)\\b", conditionMessage(e))
+  }
+  collect <- function(chunk, response) {
+    if (!inherits(response, "error")) {
+      return(list(results = list(response), failed = character(), failure = NULL))
+    }
+    if (length(chunk) > 1L && rejected(response)) {
+      mid <- length(chunk) %/% 2L
+      halves <- list(chunk[seq_len(mid)], chunk[-seq_len(mid)])
+      replies <- lapply(halves, attempt)
+      if (!all(vapply(replies, inherits, logical(1), "error"))) {
+        parts <- Map(collect, halves, replies)
+        return(list(
+          results = c(parts[[1]]$results, parts[[2]]$results),
+          failed = c(parts[[1]]$failed, parts[[2]]$failed),
+          failure = parts[[1]]$failure %||% parts[[2]]$failure
+        ))
+      }
+    }
+    list(results = list(), failed = chunk, failure = conditionMessage(response))
+  }
+
   chunks <- split(items, ceiling(seq_along(items) / 1000))
-  results <- vector("list", length(chunks))
-  failed <- logical(length(chunks))
+  results <- failures <- vector("list", length(chunks))
   failure <- NULL
   consecutive <- 0L
   for (i in seq_along(chunks)) {
     chunk <- chunks[[i]]
-    response <- tryCatch(lookup_fn(chunk), error = identity)
-    if (inherits(response, "error")) {
+    response <- attempt(chunk)
+    if (inherits(response, "error") && (length(chunk) == 1L || !rejected(response))) {
       Sys.sleep(1)
-      response <- tryCatch(lookup_fn(chunk), error = identity)
+      response <- attempt(chunk)
     }
-    if (inherits(response, "error")) {
-      failed[i] <- TRUE
-      failure <- failure %||% conditionMessage(response)
-      consecutive <- consecutive + 1L
-      if (consecutive == 2L && i < length(chunks)) {
-        message("[resolver] Two consecutive batches failed twice. Deferring remaining batches to the next run.")
-        failed[seq.int(i + 1L, length(chunks))] <- TRUE
-        break
-      }
-    } else {
-      consecutive <- 0L
-      results[i] <- list(response)
+    part <- collect(chunk, response)
+    results[[i]] <- part$results
+    failures[[i]] <- part$failed
+    failure <- failure %||% part$failure
+    consecutive <- if (length(part$results)) 0L else consecutive + 1L
+    if (consecutive == 2L && i < length(chunks)) {
+      message("[resolver] Two consecutive batches failed. Deferring remaining batches to the next run.")
+      rest <- seq.int(i + 1L, length(chunks))
+      failures[rest] <- chunks[rest]
+      break
     }
   }
-  list(results = results[!failed], failed = as.character(unlist(chunks[failed], use.names = FALSE)), failure = failure)
+  list(
+    results = do.call(c, results) %||% list(),
+    failed = as.character(unlist(failures, use.names = FALSE)),
+    failure = failure
+  )
 }
 
 # Keep omitted IDs out of the shared cache. Only an explicit response

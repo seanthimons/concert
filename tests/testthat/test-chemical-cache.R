@@ -389,3 +389,44 @@ test_that("resolver caches completed conversions as evidence without assigning a
   stage_curate(data, refresh_cache = TRUE)
   expect_identical(asked, c("Compound A", "Compound A"))
 })
+
+test_that("resolver isolates an HTTP 500 input and reuses answers from both sides of it", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  asked <- character()
+  online <- FALSE
+  local_mocked_bindings(load_wqx_dictionary = empty_dictionary, dsstox_name_hits = function(...) NULL)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      asked <<- c(asked, ids)
+      if (!online && "bad/query" %in% ids) stop("Chemi API request failed with status 500")
+      lapply(rev(ids), function(id) list(query = id, result = "NOT_RESOLVED"))
+    },
+    .package = "ComptoxR"
+  )
+  data <- chemical_state(c("good/a", "good/b", "bad/query", "good/c", "bad/query"))
+  expect_warning(first <- stage_curate(data), "resolver_service 1 queries")
+  expect_identical(first$resolution_state$resolver_lookup_status, c("no_hit", "no_hit", "error", "no_hit", "error"))
+  asked <- character()
+  online <- TRUE
+  next_run <- stage_curate(data)
+  expect_identical(asked, "bad/query")
+  expect_true(all(next_run$resolution_state$resolver_lookup_status == "no_hit"))
+})
+
+test_that("resolver bounds split requests when every Chemi batch returns HTTP 500", {
+  calls <- 0L
+  local_mocked_bindings(load_wqx_dictionary = empty_dictionary, dsstox_name_hits = function(...) NULL)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(...) {
+      calls <<- calls + 1L
+      stop("HTTP 500")
+    },
+    .package = "ComptoxR"
+  )
+  data <- chemical_state(sprintf("outage/%04d", seq_len(2001)))
+  expect_warning(out <- stage_curate(data), "resolver_service 2001 queries")
+  expect_lte(calls, 6L)
+  expect_true(all(out$resolution_state$resolver_lookup_status == "error"))
+})
