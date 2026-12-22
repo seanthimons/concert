@@ -21,20 +21,18 @@ wqx_pending_field <- function(df, rows, field) {
 # Registry membership of a vocabulary-derived candidate does not establish
 # correspondence with the source. An explicit scoped decision can establish it.
 wqx_correspondence_blockers <- function(df) {
-  selected <- identity_col(df, "consensus_dtxsid")
-  resolved <- identity_decision_current_rows(df)
-  out <- rep(FALSE, nrow(df))
-  for (i in which(!is.na(selected) & nzchar(trimws(selected)) & !resolved)) {
-    wqx_cols <- find_wqx_evidence_only_cols(df, find_dtxsid_cols(df), i)
-    if (!length(wqx_cols)) next
-    lookup_cols <- setdiff(find_dtxsid_cols(df), wqx_cols)
-    independent <- any(vapply(lookup_cols, function(col) {
-      value <- df[[col]][i]
-      tier <- identity_col(df, source_field_column(col, "source_tier"))[i]
-      !is.na(value) && identical(as.character(value), as.character(selected[i])) &&
-        !is.na(tier) && !tier %in% c("manual", "manual_entry", "source_metadata")
-    }, logical(1)))
-    out[i] <- !independent
+  selected <- as.character(identity_col(df, "consensus_dtxsid"))
+  required <- !is.na(selected) & nzchar(trimws(selected)) & !identity_decision_current_rows(df)
+  evidence <- independent <- rep(FALSE, nrow(df))
+  # WQX-only evidence has no ID. An independent match must have one, so
+  # the same column cannot count as both kinds of evidence on a given row.
+  for (col in find_dtxsid_cols(df)) {
+    value <- as.character(df[[col]])
+    tier <- identity_col(df, source_field_column(col, "source_tier"))
+    pref <- as.character(identity_col(df, source_field_column(col, "preferredName")))
+    evidence <- evidence | is_wqx_evidence_only(value, tier, pref)
+    independent <- independent |
+      (!is.na(value) & value == selected & !is.na(tier) & !tier %in% c("manual", "manual_entry", "source_metadata"))
   }
-  out
+  required & evidence & !independent
 }

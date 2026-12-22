@@ -271,13 +271,22 @@ pending_rows <- function(state) {
     rep(NA_character_, length(idx))
   }
 
+  # Only rows without resolution options use WQX CAS evidence as a fallback.
+  # Avoid parsing unrelated resolver and PubChem records for the whole queue.
+  has_wqx <- rep(FALSE, n)
+  for (col in wqx_review_columns(rs, "wqx_cas_dtxsid_candidates")) {
+    has_wqx <- has_wqx | !is.na(review_evidence_text(rs[[col]]))
+  }
   candidates <- vapply(
     idx,
     function(i) {
       opts <- get_resolution_options(rs, i, dtxsid_cols, state$enrichment_cache)
-      wqx_candidates <- normalize_review_candidates(rs, i)
-      wqx_candidates <- wqx_candidates[grepl("^wqx_cas", wqx_candidates$source), , drop = FALSE]
       if (length(opts) == 0) {
+        if (!has_wqx[i]) {
+          return(NA_character_)
+        }
+        wqx_candidates <- normalize_review_candidates(rs, i)
+        wqx_candidates <- wqx_candidates[grepl("^wqx_cas", wqx_candidates$source), , drop = FALSE]
         return(if (nrow(wqx_candidates)) candidate_review_text(wqx_candidates) else NA_character_)
       }
       paste(

@@ -48,6 +48,10 @@ normalize_identity_evidence_name <- function(x) {
   normalized
 }
 
+is_wqx_evidence_only <- function(id, tier, preferred) {
+  is.na(id) & is_wqx_tier(tier) & !is.na(preferred) & nzchar(trimws(preferred))
+}
+
 find_wqx_evidence_only_cols <- function(df, dtxsid_cols, row_idx) {
   cols <- character(0)
   for (col in dtxsid_cols) {
@@ -61,7 +65,7 @@ find_wqx_evidence_only_cols <- function(df, dtxsid_cols, row_idx) {
     tier_val <- as.character(df[[tier_col]][row_idx])
     pref_val <- as.character(df[[pref_col]][row_idx])
 
-    if (is.na(dtxsid_val) && is_wqx_tier(tier_val) && !is.na(pref_val) && nzchar(trimws(pref_val))) {
+    if (is_wqx_evidence_only(dtxsid_val, tier_val, pref_val)) {
       cols <- c(cols, col)
     }
   }
