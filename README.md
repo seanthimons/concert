@@ -140,6 +140,11 @@ WQX reuses fuzzy scores and ties for the same normalized name while the
 canonical dictionary keys and their order stay the same. Each search still
 checks the current threshold, chemical identity and CAS evidence.
 
+CONCERT splits rejected Chemi requests to isolate failed queries and retries
+unanswered batches on later runs. It caches `CONVERTED` responses without
+assigning an identity and keeps earlier DSSTox and CTX candidates alongside
+new Chemi results for review.
+
 With `desalt = TRUE`, CONCERT reuses confirmed structure-parent results by
 DTXSID and workflow and retries failed or omitted lookups on the next run.
 
