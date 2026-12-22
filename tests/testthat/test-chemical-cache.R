@@ -366,3 +366,26 @@ test_that("resolver skips zero placeholders without dropping rows or other numer
   expect_identical(out$chemical, data$clean_data$chemical)
   expect_identical(out$resolver_query, c(NA, NA, "1234", "Compound 0", NA))
 })
+
+test_that("resolver caches completed conversions as evidence without assigning an identity", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  asked <- character()
+  local_mocked_bindings(load_wqx_dictionary = empty_dictionary)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      asked <<- c(asked, ids)
+      lapply(ids, function(id) list(query = id, result = "CONVERTED", chemical = list(smiles = "CC")))
+    },
+    .package = "ComptoxR"
+  )
+  data <- chemical_state(c("Compound A", "Compound A"))
+  stage_curate(data)
+  out <- stage_curate(data)$resolution_state
+  expect_identical(asked, "Compound A")
+  expect_identical(out$resolver_lookup_status, rep("no_hit", 2))
+  expect_true(all(is.na(out$resolver_dtxsid_candidate)))
+  expect_true(all(is.na(out$consensus_dtxsid)))
+  stage_curate(data, refresh_cache = TRUE)
+  expect_identical(asked, c("Compound A", "Compound A"))
+})

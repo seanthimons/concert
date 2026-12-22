@@ -518,7 +518,7 @@ add_resolver_candidates <- function(
   looked <- chunked_lookup(setdiff(queries, cached$queried), function(chunk) {
     response <- lookup_fn(chunk, tidy = FALSE)
     keys <- vapply(response, function(h) as.character(h$query %||% NA_character_), character(1))
-    valid <- vapply(response, function(h) isTRUE(h$result %in% c("FOUND", "DUPLICATE", "NOT_RESOLVED")), logical(1))
+    valid <- vapply(response, function(h) isTRUE(h$result %in% c("FOUND", "DUPLICATE", "NOT_RESOLVED", "CONVERTED")), logical(1))
     answered <- setdiff(intersect(chunk, keys), keys[!valid])
     checkpoint_chemicals(path, answered, tibble::tibble(.query = keys, response = response))
     response
