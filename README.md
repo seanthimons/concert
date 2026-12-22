@@ -133,9 +133,14 @@ Projects and package upgrades can reuse these answers. Source rows and review
 decisions stay with the run. Query text can be sensitive, especially when
 several people use one Shiny service account.
 
+WQX reuses fuzzy scores and ties for the same normalized name while the
+canonical dictionary keys and their order stay the same. Each search still
+checks the current threshold, chemical identity and CAS evidence.
+
 Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
 private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`
-to fetch fresh answers for the current input. For a faster initial review, you
+to recompute WQX scores and fetch fresh answers for the current input.
+For a faster initial review, you
 can [add PubChem evidence in a second pass](vignettes/headless-curation.Rmd#re-running-after-review-edits).
 
 ### Replay scripts
