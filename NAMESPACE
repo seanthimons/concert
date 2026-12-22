@@ -283,3 +283,4 @@ importFrom(utils,
   head,
   read.csv
 )
+useDynLib(concert, .registration = TRUE, .fixes = "C_")

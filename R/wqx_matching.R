@@ -517,20 +517,27 @@ score_wqx_keys <- function(queries, canonical) {
   distance <- numeric(length(queries))
   tied <- logical(length(queries))
   # Skip index construction for small requests or empty strings.
-  index <- if (
+  large <-
     length(canonical) >= 256L &&
-      length(queries) >= 64L &&
-      all(nzchar(canonical)) &&
-      all(nzchar(queries)) &&
-      !anyNA(canonical) &&
-      !anyNA(queries)
-  ) {
-    wqx_character_index(canonical)
-  }
+    length(queries) >= 64L &&
+    all(nzchar(canonical)) &&
+    all(nzchar(queries)) &&
+    !anyNA(canonical) &&
+    !anyNA(queries)
+  # The native shortlist uses one byte per position. Keep the general
+  # Unicode path for names outside that range.
+  compact <- function(x) all(nchar(x, type = "bytes") <= 255L) && all(stringi::stri_enc_isascii(x))
+  native <- large && compact(canonical)
+  index <- NULL
   for (rows in split(seq_along(queries), ceiling(seq_along(queries) / 128L))) {
-    candidates <- if (is.null(index)) {
+    candidates <- if (!large) {
       rep(list(seq_along(canonical)), length(rows))
+    } else if (native && compact(queries[rows])) {
+      .Call(C_wqx_candidates, queries[rows], canonical, getOption("sd_num_thread", 1L))
     } else {
+      if (is.null(index)) {
+        index <- wqx_character_index(canonical)
+      }
       wqx_possible_matches(queries[rows], canonical, index)
     }
     sizes <- lengths(candidates)

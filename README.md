@@ -10,6 +10,9 @@ and export reviewable ToxVal-compatible outputs.
 
 ## Installation
 
+Source installs need a C compiler for WQX matching. On Windows, install
+Rtools for your R version.
+
 ```r
 # install.packages("pak")
 pak::pak("seanthimons/concert")
@@ -140,8 +143,8 @@ checks the current threshold, chemical identity and CAS evidence.
 Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
 private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`
 to recompute WQX scores and fetch fresh answers for the current input.
-For a faster initial review, you
-can [add PubChem evidence in a second pass](vignettes/headless-curation.Rmd#re-running-after-review-edits).
+For a faster initial review, you can
+[add PubChem evidence in a second pass](vignettes/headless-curation.Rmd#re-running-after-review-edits).
 
 ### Replay scripts
 

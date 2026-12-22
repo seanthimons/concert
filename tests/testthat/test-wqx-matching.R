@@ -519,15 +519,7 @@ test_that("cached dictionary keys follow changed canonical evidence", {
   expect_identical(match_wqx("Arsenic", changed)$wqx_cas, "7732-18-5")
 })
 
-test_that("large fuzzy searches retain exhaustive winners, distances and ties", {
-  withr::local_options(concert.chemical_cache = FALSE)
-  withr::local_seed(25)
-  words <- function(n) {
-    alphabet <- c(letters[1:6], " ", "-", "2", "\u03b1", "\u03b2", "\u00e9")
-    replicate(n, paste(sample(alphabet, sample(2:55, 1), replace = TRUE), collapse = ""))
-  }
-  queries <- c(words(513), "arsenick", strrep("a", 180), "zzz", "arsenick", "\u03b1\u03b2")
-  canonical <- c(words(1024), "arsenic", "arsenic", strrep("a", 181), "\u03b2\u03b1")
+expect_exhaustive_wqx <- function(queries, canonical) {
   distances <- stringdist::stringdistmatrix(queries, canonical, method = "jw")
   best <- apply(distances, 1L, min)
   expected <- vapply(
@@ -541,6 +533,39 @@ test_that("large fuzzy searches retain exhaustive winners, distances and ties", 
   expect_identical(result$position, apply(distances, 1L, which.min))
   expect_identical(result$distance, best)
   expect_identical(result$tied, expected)
+}
+
+test_that("large fuzzy searches retain exhaustive winners, distances and ties", {
+  withr::local_options(concert.chemical_cache = FALSE)
+  withr::local_seed(25)
+  words <- function(n) {
+    alphabet <- c(letters[1:6], " ", "-", "2", "\u03b1", "\u03b2", "\u00e9")
+    replicate(n, paste(sample(alphabet, sample(2:55, 1), replace = TRUE), collapse = ""))
+  }
+  queries <- c(words(513), "arsenick", strrep("a", 180), "zzz", "arsenick", "\u03b1\u03b2")
+  canonical <- c(words(1024), "arsenic", "arsenic", strrep("a", 181), "\u03b2\u03b1")
+  expect_exhaustive_wqx(queries, canonical)
+})
+
+test_that("short ASCII names retain exhaustive distances and ties through the 255-byte limit", {
+  withr::local_options(concert.chemical_cache = FALSE)
+  withr::local_seed(103)
+  words <- function(n) {
+    replicate(n, paste(sample(c("a", "b", "c", "d"), sample(1:80, 1), replace = TRUE), collapse = ""))
+  }
+  queries <- c("!", "a", "ba", "aba", strrep("a", 255), strrep("ab", 127), words(256))
+  canonical <- c("a", "b", "b", "aab", strrep("a", 254), strrep("ba", 127), words(512))
+  expect_exhaustive_wqx(queries, canonical)
+  expect_exhaustive_wqx(c(queries, strrep("a", 256)), canonical)
+})
+
+test_that("native candidate selection keeps ties and rejects unsafe inputs", {
+  shortlist <- function(queries, canonical) .Call(C_wqx_candidates, queries, canonical, 1L)
+  expect_identical(shortlist("a", c("a", "b", "a")), list(c(1L, 3L)))
+  expect_identical(shortlist("!", c("a", "b", "a")), list(1:3))
+  expect_error(shortlist("a", strrep("a", 256)), "255 bytes")
+  expect_error(shortlist("\u03b1", "a"), "ASCII")
+  expect_error(shortlist(rep("a", 129), "a"), "128 names")
 })
 
 test_that("shared WQX distances cover only unchanged keys and never freeze acceptance or CAS evidence", {
