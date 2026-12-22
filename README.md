@@ -112,6 +112,10 @@ concert::curate_headless(
 )
 ```
 
+Cleaning keeps carbon chain lengths such as `C-12-16` and `C12 fatty alcohol`
+as written. Standalone isotope codes such as `C14` and explicit labels such
+as `C14-labelled` expand to `Carbon-14` and `Carbon-14-labelled`.
+
 Names that CompTox leaves unresolved are looked up in the chemi resolver. Its hits
 are review candidates and are checked against a local copy of the public DSSTox
 database. CONCERT marks hits as `unverified` if the local copy is missing.

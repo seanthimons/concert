@@ -3349,6 +3349,31 @@ restore_chiral_designations <- function(df, name_cols) {
   )
 }
 
+# Skip only the chain notation during carbon substitution. A different token
+# in the same name can still be an isotope (e.g. C14-labelled C12 alcohol).
+CARBON_CHAIN_PATTERN <- local({
+  length_code <- "\\bc\\s*-?\\s*\\d{1,2}\\b"
+  prefix <- "\\b(?:alcohols?|branched|benzyl)[ ,(-]+"
+  # Consume both ends of a range, even when a class name precedes it.
+  range <- paste0("(?:", prefix, ")?", length_code, "\\s*(?:-|to)\\s*(?:c\\s*-?\\s*)?\\d{1,2}(?!\\d)")
+  suffix <- paste0(
+    "[ -]+(?!labell?ed\\b)(?:(?:(?:fatty|n)[ -]+)?(?:alcohols?|alkanes?|ethoxylates?|ethoxylated)\\b",
+    "|(?:[a-z]+ +)?olefins?\\b|(?:iso|rich)\\b(?=[^;]*ethox))"
+  )
+  paste0(
+    "(?i:",
+    range,
+    "|",
+    length_code,
+    suffix,
+    "|",
+    prefix,
+    length_code,
+    "(?![ -]+labell?ed\\b))",
+    "|\\b[Cc]\\d{1,2}-(?!(?i:labell?ed)\\b)[A-Z]{2,}\\b"
+  )
+})
+
 #' Expand isotope shortcodes to canonical Name-Mass format (vectorized)
 #'
 #' Two-pass approach applied column-at-a-time:
@@ -3448,15 +3473,8 @@ expand_isotope_shortcodes <- function(df, name_cols, isotope_lookup = NULL) {
     # Work only on eligible values
     work_vals <- vals[eligible]
 
-    # Alkyl chain lengths (C12-16, C12-C18, "alkyl (C14, 50%; C16 ...)", C12-LAS)
-    # share the C12/C13/C14 shortcode form; never read them as carbon isotopes.
-    # ponytail: name-level heuristic; a labelled compound written "C14 alkyl"
-    # or "C14-DDT" stays unexpanded.
-    is_chain_length <- grepl(
-      "(?i:alkyl)|\\bC\\d{1,2}\\s*-\\s*C?\\d{1,2}\\b|\\bC\\d{1,2}-[A-Z]{2,}\\b|\\bC(?!1[234]\\b)\\d{1,2}\\b",
-      work_vals,
-      perl = TRUE
-    )
+    # Alkyl distributions can list several lengths separated by percentages.
+    is_chain_length <- grepl("(?i:alkyl)|\\bC(?!1[234]\\b)\\d{1,2}\\b", work_vals, perl = TRUE)
 
     # ---- Codex optimization: Prefilter lookup to symbols actually present ----
     # Instead of O(rows x lookup_size), filter lookup first then O(rows x matches)
@@ -3486,7 +3504,16 @@ expand_isotope_shortcodes <- function(df, name_cols, isotope_lookup = NULL) {
           stringr::str_escape(mass_num),
           ")\\b(?![A-Z])"
         )
-        target <- if (toupper(sym) == "C") !is_chain_length else TRUE
+        target <- TRUE
+        if (toupper(sym) == "C") {
+          # In an alkyl distribution only explicit labels override the name-level guard.
+          if (any(is_chain_length)) {
+            labelled <- paste0(pattern, "(?=[ -]+(?i:labell?ed)\\b)")
+            work_vals[is_chain_length] <- gsub(labelled, canonical, work_vals[is_chain_length], perl = TRUE)
+          }
+          pattern <- paste0("(?:", CARBON_CHAIN_PATTERN, ")(*SKIP)(*F)|", pattern)
+          target <- !is_chain_length
+        }
         work_vals[target] <- gsub(pattern, canonical, work_vals[target], perl = TRUE)
       }
     }
