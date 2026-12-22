@@ -63,10 +63,10 @@ test_that("details and synonyms are reused only for the requested candidate IDs"
   expect_identical(synonyms, details)
 })
 
-test_that("curate_iterate reuses chemical responses across batches and keeps decisions local", {
+test_that("curate_iterate shares chemical and structure-parent responses but keeps decisions local", {
   root <- withr::local_tempdir()
   withr::local_options(concert.chemical_cache = file.path(root, "shared"))
-  queried <- character()
+  queried <- structures <- character()
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
       queried <<- c(queried, query)
@@ -76,6 +76,10 @@ test_that("curate_iterate reuses chemical responses across batches and keeps dec
       tibble::tibble(dtxsid = ids, preferredName = "Acetone")
     },
     ct_chemical_synonym_search_by_dtxsid_bulk = function(ids) tibble::tibble(dtxsid = ids),
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      structures <<- c(structures, ids)
+      lapply(ids, function(id) list(query = id, result = "FOUND", chemical = list(sid = id, smiles = "CC(C)=O")))
+    },
     .package = "ComptoxR"
   )
   run <- function(id) {
@@ -89,6 +93,7 @@ test_that("curate_iterate reuses chemical responses across batches and keeps dec
         sprintf("input_path <- %s", deparse(input)),
         'tag_map <- list(chemical = "Name")',
         "header_row <- 1L",
+        "desalt <- TRUE",
         if (id == "first") 'row_flags <- data.frame(name="Acetone", flag="FOLLOW-UP", reason="First batch only")'
       ),
       decisions
@@ -99,6 +104,9 @@ test_that("curate_iterate reuses chemical responses across batches and keeps dec
   first <- run("first")
   second <- run("second")
   expect_identical(queried, "Acetone")
+  expect_identical(structures, "DTXSID8021482")
+  expect_identical(second$parent_status_qsar_ready, "self")
+  expect_identical(second$parent_dtxsid_ms_ready, "DTXSID8021482")
   expect_identical(first$source_pair_id, "first")
   expect_identical(first$row_flag, "FOLLOW-UP")
   expect_false("FOLLOW-UP" %in% second$row_flag)
@@ -224,4 +232,86 @@ test_that("repeated resolver outages stop further chunks and leave skipped queri
   expect_equal(attempts, 7L)
   expect_true(all(second$resolution_state$resolver_lookup_status == "no_hit"))
   expect_equal(nrow(second$search_failures), 0)
+})
+
+parent_run <- function(dir, workflows = c("qsar-ready", "ms-ready"), ...) {
+  input <- file.path(dir, "parents.csv")
+  if (!file.exists(input)) {
+    readr::write_csv(tibble::tibble(chemical = "Test compound", result = 1, unit = "mg/L"), input)
+  }
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID123", preferredName = query, rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  curate_headless(
+    input,
+    NULL,
+    list(chemical = "Name"),
+    header_row = 1L,
+    write_files = FALSE,
+    verbose = FALSE,
+    desalt = TRUE,
+    desalt_workflows = workflows,
+    ...
+  )$data
+}
+
+test_that("curate_headless refreshes parents and keeps Chemi endpoints and opted-out runs separate", {
+  root <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = root)
+  current <- "first"
+  local_mocked_bindings(
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      lapply(ids, function(id) {
+        list(query = id, result = "FOUND", chemical = list(sid = id, smiles = "CCO", name = current))
+      })
+    },
+    .package = "ComptoxR"
+  )
+  run <- function(...) parent_run(root, ...)$parent_name_qsar_ready
+  expect_identical(run(), "first")
+  current <- "fresh"
+  expect_identical(run(), "first")
+  expect_identical(run(refresh_cache = TRUE), "fresh")
+  current <- "private"
+  expect_identical(run(), "fresh")
+  withr::local_options(ComptoxR.chemi_burl = "https://example.invalid")
+  expect_identical(run(), "private")
+  current <- "disabled"
+  withr::local_options(concert.chemical_cache = FALSE)
+  expect_identical(run(), "disabled")
+})
+
+test_that("curate_headless retries unanswered structures and only the failed parent workflow", {
+  root <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = root)
+  available <- FALSE
+  recovered <- FALSE
+  local_mocked_bindings(
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      if (!available) {
+        return(list())
+      }
+      list(list(query = ids, result = "FOUND", chemical = list(sid = ids, smiles = "CCO.Cl")))
+    },
+    chemi_stdizer = function(workflow, smiles) {
+      if (workflow == "ms-ready" && !recovered) {
+        stop("unavailable")
+      }
+      list(list(sid = if (recovered) "DTXSID456" else "DTXSID789", smiles = "CCO"))
+    },
+    .package = "ComptoxR"
+  )
+  expect_identical(parent_run(root)$parent_status_qsar_ready, "no_structure")
+  available <- TRUE
+  expect_warning(partial <- parent_run(root), "failed for 1 rows")
+  expect_identical(partial$parent_dtxsid_qsar_ready, "DTXSID789")
+  expect_identical(partial$parent_status_ms_ready, "error")
+  recovered <- TRUE
+  both <- parent_run(root)
+  expect_identical(both$parent_dtxsid_qsar_ready, "DTXSID789")
+  expect_identical(both$parent_dtxsid_ms_ready, "DTXSID456")
+  expect_identical(both$consensus_dtxsid, "DTXSID123")
 })

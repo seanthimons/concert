@@ -287,18 +287,31 @@ chunked_lookup <- function(items, lookup_fn) {
   list(results = results[!failed], failed = as.character(unlist(chunks[failed], use.names = FALSE)), failure = failure)
 }
 
-# Returns one row per requested DTXSID; unresolved records keep NA fields.
+# Keep omitted IDs out of the shared cache. Only an explicit response
+# can confirm a missing structure.
 desalt_lookup_structures <- function(dtxsids) {
   res <- suppressWarnings(suppressMessages(ComptoxR::chemi_resolver_lookup_bulk(dtxsids, tidy = FALSE)))
-  out <- tibble::tibble(dtxsid = dtxsids, smiles = NA_character_, name = NA_character_, casrn = NA_character_)
+  smiles <- name <- casrn <- rep(NA_character_, length(dtxsids))
+  answered <- logical(length(dtxsids))
   for (x in res) {
-    i <- match(x$chemical$sid %||% NA_character_, dtxsids)
-    if (is.na(i)) next
-    out$smiles[i] <- x$chemical$smiles %||% NA_character_
-    out$name[i] <- x$chemical$name %||% NA_character_
-    out$casrn[i] <- x$chemical$casrn %||% NA_character_
+    unresolved <- identical(x$result, "NOT_RESOLVED")
+    if (!unresolved && !is.null(x$result) && !x$result %in% c("FOUND", "DUPLICATE")) {
+      next
+    }
+    id <- if (unresolved) x$query else x$chemical$sid
+    i <- match(id %||% NA_character_, dtxsids)
+    if (is.na(i)) {
+      next
+    }
+    answered[i] <- TRUE
+    if (unresolved) {
+      next
+    }
+    smiles[i] <- x$chemical$smiles %||% NA_character_
+    name[i] <- x$chemical$name %||% NA_character_
+    casrn[i] <- x$chemical$casrn %||% NA_character_
   }
-  out
+  tibble::tibble(dtxsid = dtxsids, smiles = smiles, name = name, casrn = casrn)[answered, ]
 }
 
 desalt_standardize <- function(smiles, workflow) {
@@ -357,24 +370,43 @@ structure_parent <- function(dtxsid, rec, workflow, stdize_fn) {
 #' and writes `parent_dtxsid_<workflow>`, `parent_name_<workflow>`,
 #' `parent_casrn_<workflow>`, and `parent_status_<workflow>` columns per
 #' workflow. `consensus_dtxsid` is never changed. Results are cached per
-#' DTXSID and workflow; errors are retried on the next call.
+#' DTXSID and workflow. The run's saved parents take precedence over shared
+#' results for the same Chemi endpoint. Errors are retried on the next call.
 #'
 #' @param df Resolution state with `consensus_dtxsid`.
 #' @param cache Parent cache from a previous call, or NULL.
 #' @param workflows One or both of "qsar-ready" and "ms-ready".
 #' @param lookup_fn,stdize_fn Injectable DTXSID structure lookup and standardizer calls.
+#' @param refresh_cache Bypass shared parent results for this search.
 #' @return List with `data` and `cache`.
 #' @keywords internal
-add_structure_parents <- function(df, cache = NULL, workflows = DESALT_WORKFLOWS,
-                                  lookup_fn = desalt_lookup_structures,
-                                  stdize_fn = desalt_standardize) {
+add_structure_parents <- function(
+  df,
+  cache = NULL,
+  workflows = DESALT_WORKFLOWS,
+  lookup_fn = desalt_lookup_structures,
+  stdize_fn = desalt_standardize,
+  refresh_cache = FALSE
+) {
   workflows <- match.arg(workflows, DESALT_WORKFLOWS, several.ok = TRUE)
   cache <- cache %||% empty_parent_cache()
-  if (!"consensus_dtxsid" %in% names(df)) return(list(data = df, cache = cache))
+  if (!"consensus_dtxsid" %in% names(df)) {
+    return(list(data = df, cache = cache))
+  }
 
   ids <- unique(df$consensus_dtxsid[grepl("^DTXSID[0-9]+$", df$consensus_dtxsid)])
-  done <- paste(cache$dtxsid, cache$workflow)[cache$parent_status != "error"]
-  missing <- ids[!vapply(ids, function(id) all(paste(id, workflows) %in% done), logical(1))]
+  requested <- tidyr::expand_grid(dtxsid = ids, workflow = unique(workflows))
+  keys <- paste(requested$dtxsid, requested$workflow)
+  local_keys <- paste(cache$dtxsid, cache$workflow)
+  pending <- !keys %in% local_keys[cache$parent_status != "error"]
+  path <- chemical_cache_path("structure_parents")
+  shared <- if (!isTRUE(refresh_cache)) read_chemical_cache(path, keys[pending])$rows
+  if (NROW(shared)) {
+    pending <- pending & !keys %in% shared$.query
+    cache <- rbind(cache[!local_keys %in% shared$.query, ], shared[names(cache)])
+  }
+  todo <- requested[pending, ]
+  missing <- unique(todo$dtxsid)
   if (length(missing)) {
     looked <- chunked_lookup(missing, lookup_fn)
     if (length(looked$failed)) {
@@ -386,14 +418,18 @@ add_structure_parents <- function(df, cache = NULL, workflows = DESALT_WORKFLOWS
       ))
     }
     structures <- do.call(rbind, looked$results)
-    failed <- missing %in% looked$failed
-    found <- match(missing, structures$dtxsid)
-    fresh <- do.call(rbind, lapply(seq_along(missing), function(k) {
-      id <- missing[k]
+    failed <- todo$dtxsid %in% looked$failed
+    found <- match(todo$dtxsid, structures$dtxsid)
+    fresh <- dplyr::bind_rows(lapply(seq_along(found), function(k) {
+      # Preserve the run's no_structure label for an omitted ID.
       rec <- if (!failed[k]) as.list(structures[found[k], ])
-      do.call(rbind, lapply(workflows, function(wf) structure_parent(id, rec, wf, stdize_fn)))
+      structure_parent(todo$dtxsid[k], rec, todo$workflow[k], stdize_fn)
     }))
-    stale <- paste(cache$dtxsid, cache$workflow) %in% paste(fresh$dtxsid, fresh$workflow)
+    confirmed <- !is.na(found) & fresh$parent_status != "error"
+    successful <- fresh[confirmed, ]
+    successful$.query <- keys[pending][confirmed]
+    checkpoint_chemicals(path, successful$.query, successful)
+    stale <- paste(cache$dtxsid, cache$workflow) %in% keys[pending]
     cache <- rbind(cache[!stale, ], fresh)
   }
 

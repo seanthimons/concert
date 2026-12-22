@@ -6,7 +6,7 @@ chemical_cache_path <- function(source, context = NULL) {
     return(NULL)
   }
   if (is.null(context)) {
-    key <- switch(source, pubchem = "pubchem_burl", resolver = "chemi_burl", "ctx_burl")
+    key <- switch(source, pubchem = "pubchem_burl", resolver = , structure_parents = "chemi_burl", "ctx_burl")
     context <- getOption(paste0("ComptoxR.", key), Sys.getenv(key))
   }
   file.path(root, "chemicals-v1", paste0(source, "-", digest::digest(context), ".rds"))

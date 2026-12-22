@@ -9,7 +9,8 @@ add_structure_parents(
   cache = NULL,
   workflows = DESALT_WORKFLOWS,
   lookup_fn = desalt_lookup_structures,
-  stdize_fn = desalt_standardize
+  stdize_fn = desalt_standardize,
+  refresh_cache = FALSE
 )
 }
 \arguments{
@@ -20,6 +21,8 @@ add_structure_parents(
 \item{workflows}{One or both of "qsar-ready" and "ms-ready".}
 
 \item{lookup_fn, stdize_fn}{Injectable DTXSID structure lookup and standardizer calls.}
+
+\item{refresh_cache}{Bypass shared parent results for this search.}
 }
 \value{
 List with \code{data} and \code{cache}.
@@ -29,6 +32,7 @@ Standardizes each \code{consensus_dtxsid} structure with the chemi standardizer
 and writes \verb{parent_dtxsid_<workflow>}, \verb{parent_name_<workflow>},
 \verb{parent_casrn_<workflow>}, and \verb{parent_status_<workflow>} columns per
 workflow. \code{consensus_dtxsid} is never changed. Results are cached per
-DTXSID and workflow; errors are retried on the next call.
+DTXSID and workflow. The run's saved parents take precedence over shared
+results for the same Chemi endpoint. Errors are retried on the next call.
 }
 \keyword{internal}

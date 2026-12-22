@@ -433,6 +433,8 @@ stage_curate <- function(
   state$postprocess_candidates <- isTRUE(postprocess_candidates)
   state$desalt <- isTRUE(desalt)
   state$desalt_workflows <- desalt_workflows
+  # Parent lookups run after review edits, outside this stage's refresh scope.
+  state$refresh_parent_cache <- isTRUE(refresh_cache)
   state$parent_cache_path <- if (!is.null(cache_dir)) file.path(cache_dir, "desalt_parents.rds")
   state
 }
@@ -616,7 +618,7 @@ stage_review <- function(
   if (isTRUE(state$desalt)) {
     path <- state$parent_cache_path
     cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
-    parents <- add_structure_parents(rs, cache, state$desalt_workflows)
+    parents <- add_structure_parents(rs, cache, state$desalt_workflows, refresh_cache = state$refresh_parent_cache)
     rs <- parents$data
     if (!is.null(path)) saveRDS(parents$cache, path)
     # Loud, not strict, like a degraded search: the run still finishes.
