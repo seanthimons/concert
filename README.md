@@ -140,6 +140,9 @@ WQX reuses fuzzy scores and ties for the same normalized name while the
 canonical dictionary keys and their order stay the same. Each search still
 checks the current threshold, chemical identity and CAS evidence.
 
+With `desalt = TRUE`, CONCERT reuses confirmed structure-parent results by
+DTXSID and workflow and retries failed or omitted lookups on the next run.
+
 Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
 private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`
 to recompute WQX scores and fetch fresh answers for the current input.

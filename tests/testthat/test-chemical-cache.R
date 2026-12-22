@@ -304,7 +304,9 @@ test_that("curate_headless retries unanswered structures and only the failed par
     },
     .package = "ComptoxR"
   )
-  expect_identical(parent_run(root)$parent_status_qsar_ready, "no_structure")
+  expect_warning(omitted <- parent_run(root), "failed for 1 rows")
+  expect_identical(omitted$parent_status_qsar_ready, "error")
+  expect_identical(omitted$parent_status_ms_ready, "error")
   available <- TRUE
   expect_warning(partial <- parent_run(root), "failed for 1 rows")
   expect_identical(partial$parent_dtxsid_qsar_ready, "DTXSID789")
@@ -314,4 +316,35 @@ test_that("curate_headless retries unanswered structures and only the failed par
   expect_identical(both$parent_dtxsid_qsar_ready, "DTXSID789")
   expect_identical(both$parent_dtxsid_ms_ready, "DTXSID456")
   expect_identical(both$consensus_dtxsid, "DTXSID123")
+})
+
+test_that("curate_headless distinguishes legacy no_structure entries from confirmed misses", {
+  root <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = file.path(root, "shared"))
+  batch <- file.path(root, "batch")
+  dir <- file.path(batch, paste0("concert-", utils::packageVersion("concert")))
+  dir.create(dir, recursive = TRUE)
+  # Before omitted IDs were retryable, these two cases had the same status.
+  saveRDS(
+    tibble::tibble(
+      dtxsid = "DTXSID123",
+      workflow = "qsar-ready",
+      parent_dtxsid = NA_character_,
+      parent_name = NA_character_,
+      parent_casrn = NA_character_,
+      parent_status = "no_structure"
+    ),
+    file.path(dir, "desalt_parents.rds")
+  )
+  response <- list()
+  local_mocked_bindings(chemi_resolver_lookup_bulk = function(...) response, .package = "ComptoxR")
+  run <- function(cache_dir) parent_run(root, workflows = "qsar-ready", cache_dir = cache_dir)$parent_status_qsar_ready
+  expect_warning(status <- run(batch), "failed for 1 rows")
+  expect_identical(status, "error")
+  response <- list(list(query = "DTXSID123", result = "NOT_RESOLVED"))
+  expect_identical(run(batch), "no_structure")
+  response <- list()
+  expect_identical(run(NULL), "no_structure")
+  withr::local_options(concert.chemical_cache = FALSE)
+  expect_identical(run(batch), "no_structure")
 })

@@ -371,7 +371,8 @@ structure_parent <- function(dtxsid, rec, workflow, stdize_fn) {
 #' `parent_casrn_<workflow>`, and `parent_status_<workflow>` columns per
 #' workflow. `consensus_dtxsid` is never changed. Results are cached per
 #' DTXSID and workflow. The run's saved parents take precedence over shared
-#' results for the same Chemi endpoint. Errors are retried on the next call.
+#' results for the same Chemi endpoint. Omitted IDs and failed lookups are
+#' retried on the next call. Explicit no-structure responses stay cached.
 #'
 #' @param df Resolution state with `consensus_dtxsid`.
 #' @param cache Parent cache from a previous call, or NULL.
@@ -392,6 +393,12 @@ add_structure_parents <- function(
   cache <- cache %||% empty_parent_cache()
   if (!"consensus_dtxsid" %in% names(df)) {
     return(list(data = df, cache = cache))
+  }
+
+  # Older run snapshots used no_structure for omitted IDs as well as
+  # confirmed misses. Shared entries have always required a response.
+  if (!isTRUE(attr(cache, "confirmed_no_structure"))) {
+    cache <- cache[cache$parent_status != "no_structure", ]
   }
 
   ids <- unique(df$consensus_dtxsid[grepl("^DTXSID[0-9]+$", df$consensus_dtxsid)])
@@ -418,14 +425,13 @@ add_structure_parents <- function(
       ))
     }
     structures <- do.call(rbind, looked$results)
-    failed <- todo$dtxsid %in% looked$failed
     found <- match(todo$dtxsid, structures$dtxsid)
     fresh <- dplyr::bind_rows(lapply(seq_along(found), function(k) {
-      # Preserve the run's no_structure label for an omitted ID.
-      rec <- if (!failed[k]) as.list(structures[found[k], ])
+      # A failed batch and an omitted ID both have no response row.
+      rec <- if (!is.na(found[k])) as.list(structures[found[k], ])
       structure_parent(todo$dtxsid[k], rec, todo$workflow[k], stdize_fn)
     }))
-    confirmed <- !is.na(found) & fresh$parent_status != "error"
+    confirmed <- fresh$parent_status != "error"
     successful <- fresh[confirmed, ]
     successful$.query <- keys[pending][confirmed]
     checkpoint_chemicals(path, successful$.query, successful)
@@ -441,6 +447,7 @@ add_structure_parents <- function(
       df[[paste0(col, "_", suffix)]] <- hit[[col]][i]
     }
   }
+  attr(cache, "confirmed_no_structure") <- TRUE
   list(data = df, cache = cache)
 }
 

@@ -33,6 +33,7 @@ and writes \verb{parent_dtxsid_<workflow>}, \verb{parent_name_<workflow>},
 \verb{parent_casrn_<workflow>}, and \verb{parent_status_<workflow>} columns per
 workflow. \code{consensus_dtxsid} is never changed. Results are cached per
 DTXSID and workflow. The run's saved parents take precedence over shared
-results for the same Chemi endpoint. Errors are retried on the next call.
+results for the same Chemi endpoint. Omitted IDs and failed lookups are
+retried on the next call. Explicit no-structure responses stay cached.
 }
 \keyword{internal}

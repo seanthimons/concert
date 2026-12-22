@@ -218,10 +218,13 @@ the current threshold, original spelling, identity checks and CAS evidence.
 
 With `desalt = TRUE`, review looks up structure parents for the final
 DTXSIDs. CONCERT checks the run's saved parents first, then shares completed
-results by Chemi endpoint, DTXSID and workflow. A failed workflow can retry
-without repeating a successful one. An ID omitted from a bulk response
-does not create a shared negative result. Parent results never change
-the selected DTXSID.
+results by Chemi endpoint, DTXSID and workflow. If Chemi omits an ID from
+a bulk response, CONCERT reports `error` and retries the missing lookup on
+the next run. A failed workflow can retry without repeating a successful
+one. Explicit `no_structure` answers stay cached. Older batch caches did
+not distinguish omissions from confirmed misses, so CONCERT rechecks
+those `no_structure` entries once. Parent results never change the selected
+DTXSID.
 
 The cache format is independent of CONCERT and ComptoxR versions. Responses
 remain available until refreshed or removed. Existing dataset caches stay in
