@@ -509,10 +509,13 @@ saved_resolver_fallback <- function(df) {
   if (!length(rows)) {
     return(NULL)
   }
+  # One query can carry a very large tie set repeated across source rows.
+  single <- !grepl("; ", df$resolver_query[rows], fixed = TRUE)
+  rows <- c(rows[single][!duplicated(df$resolver_query[rows[single]])], rows[!single])
   records <- lapply(rows, function(i) {
     ids <- strsplit(df$resolver_dtxsid_candidate[i], "; ", fixed = TRUE)[[1]]
     labels <- strsplit(df$resolver_name[i], "; ", fixed = TRUE)[[1]]
-    details <- jsonlite::fromJSON(df$resolver_query_details[i], simplifyVector = FALSE)
+    details <- jsonlite::parse_json(df$resolver_query_details[i], simplifyVector = FALSE)
     lapply(details, function(detail) {
       if (!detail$status %in% c("dsstox_public", "ctx_public")) {
         return(NULL)
@@ -521,10 +524,19 @@ saved_resolver_fallback <- function(df) {
       if (!length(sid)) {
         return(NULL)
       }
+      # Names can themselves contain "; ". Keep an ambiguous label list
+      # intact for its query without guessing which label belongs to each ID.
+      names_by_id <- group_names <- rep(NA_character_, length(sid))
+      if (length(ids) == length(labels)) {
+        names_by_id <- labels[match(sid, ids)]
+      } else if (identical(ids, sid)) {
+        group_names[1] <- df$resolver_name[i]
+      }
       list(
         query = rep(detail$query, length(sid)),
         sid = sid,
-        name = if (length(ids) == length(labels)) labels[match(sid, ids)] else rep(NA_character_, length(sid)),
+        name = names_by_id,
+        group_names = group_names,
         status = rep(detail$status, length(sid))
       )
     })
@@ -737,7 +749,7 @@ add_resolver_candidates <- function(
   for (q in names(fallback)) {
     hits <- fallback[[q]]
     candidate_results[[q]] <- unique(c(candidate_results[[q]], hits$sid))
-    name_results[[q]] <- unique(c(name_results[[q]], hits$name))
+    name_results[[q]] <- unique(c(name_results[[q]], hits$name, hits$group_names))
   }
   # Keep a distinct detail record for each source, even for identical IDs.
   extra <- lapply(fallback, function(hits) split(hits$sid, hits$status))

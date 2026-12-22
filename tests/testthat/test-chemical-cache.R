@@ -479,3 +479,37 @@ test_that("resolver retains local and CTX evidence when Chemi recovers, includin
   other <- stage_curate(chemical_state(c("Sample B", "Sample A")))$resolution_state
   expect_identical(other$resolver_dtxsid_candidate, rev(out$resolver_dtxsid_candidate))
 })
+
+test_that("resolver preserves a legacy group of tied names containing semicolons", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = FALSE)
+  online <- FALSE
+  local_mocked_bindings(
+    load_wqx_dictionary = empty_dictionary,
+    dsstox_name_hits = function(queries) {
+      tibble::tibble(
+        searchValue = "Group",
+        preferredName = c("Local; form", "Other"),
+        dtxsid = c("DTXSID1", "DTXSID2"),
+        rank = 1L
+      )
+    }
+  )
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      if (!online) {
+        stop("connection failed")
+      }
+      list(list(query = "Group", result = "NOT_RESOLVED"))
+    },
+    .package = "ComptoxR"
+  )
+  data <- chemical_state(rep("Group", 2))
+  expect_warning(first <- stage_curate(data, cache_dir = dir), "resolver_service")
+  online <- TRUE
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  recovered <- stage_curate(data, cache_dir = dir)$resolution_state
+  expect_identical(recovered$resolver_name, rep("Local; form; Other", 2))
+  expect_identical(stage_curate(data)$resolution_state$resolver_name, first$resolution_state$resolver_name)
+})
