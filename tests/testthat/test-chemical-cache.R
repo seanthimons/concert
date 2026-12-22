@@ -348,3 +348,21 @@ test_that("curate_headless distinguishes legacy no_structure entries from confir
   withr::local_options(concert.chemical_cache = FALSE)
   expect_identical(run(batch), "no_structure")
 })
+
+test_that("resolver skips zero placeholders without dropping rows or other numeric queries", {
+  asked <- character()
+  local_mocked_bindings(load_wqx_dictionary = empty_dictionary)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      asked <<- c(asked, ids)
+      lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
+    },
+    .package = "ComptoxR"
+  )
+  data <- chemical_state(c("0", "000", "1234", "Compound 0", "0"))
+  out <- run_curation_pipeline(data$clean_data, data$merged_chemical_tags)$results
+  expect_identical(asked, c("1234", "Compound 0"))
+  expect_identical(out$chemical, data$clean_data$chemical)
+  expect_identical(out$resolver_query, c(NA, NA, "1234", "Compound 0", NA))
+})

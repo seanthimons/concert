@@ -507,7 +507,8 @@ add_resolver_candidates <- function(
     }
     info$original_row_id <- c(info$original_row_id, lineage)
   }
-  keep <- !is.na(info$names) & nzchar(info$names)
+  # Chemi interprets a zero placeholder as PubChem CID 0 and rejects the entire request.
+  keep <- !is.na(info$names) & nzchar(info$names) & !grepl("^0+$", info$names)
   queries <- unique(info$names[keep])
   if (!length(queries)) {
     return(finish())
