@@ -784,33 +784,51 @@ add_resolver_candidates <- function(
 
 .dsstox_checked <- new.env(parent = emptyenv())
 
-# The local DSSTox build mirrors the public dashboard. It is ~800 MB, so it is
-# only downloaded or refreshed when options(concert.dsstox_install = TRUE);
-# otherwise a missing copy leaves hits "unverified" and a stale copy is used
-# as-is. Checked once per session.
+# Checking the upstream release can require a network request. Only do so
+# when this session may actually install or refresh the local database.
 ensure_dsstox <- function() {
-  if (isTRUE(.dsstox_checked$done)) return(invisible())
-  fresh <- suppressMessages(suppressWarnings(ComptoxR::dss_diag_freshness()))
   allow <- isTRUE(getOption("concert.dsstox_install", FALSE))
-  upstream_known <- !is.na(fresh$latest_upstream_version)
-  if (fresh$status == "missing") {
-    if (!allow) {
-      stop("local DSSTox copy not installed; set options(concert.dsstox_install = TRUE) ",
-           "or run ComptoxR::dss_install() (~800 MB) to verify resolver hits", call. = FALSE)
+  if (allow && !isTRUE(.dsstox_checked$done)) {
+    fresh <- suppressMessages(suppressWarnings(ComptoxR::dss_diag_freshness()))
+    upstream_known <- !is.na(fresh$latest_upstream_version)
+    if (fresh$status == "missing") {
+      ComptoxR::dss_install()
+    } else if (fresh$status == "stale" || (fresh$status == "unknown" && upstream_known)) {
+      message("[dsstox] Refreshing local DSSTox database")
+      ComptoxR::dss_disconnect()
+      ComptoxR::dss_install(overwrite = TRUE)
     }
-    ComptoxR::dss_install()
-  } else if (allow && (fresh$status == "stale" || (fresh$status == "unknown" && upstream_known))) {
-    message("[dsstox] Refreshing local DSSTox database")
-    ComptoxR::dss_disconnect()
-    ComptoxR::dss_install(overwrite = TRUE)
+    .dsstox_checked$done <- TRUE
   }
-  .dsstox_checked$done <- TRUE
-  invisible()
+  # ComptoxR owns and reuses this read-only connection.
+  tryCatch(
+    suppressMessages(ComptoxR::dss_connect()),
+    error = function(e) {
+      if (allow) {
+        stop(e)
+      }
+      stop(
+        conditionMessage(e),
+        " To enable automatic installation, set options(concert.dsstox_install = TRUE).",
+        call. = FALSE
+      )
+    }
+  )
 }
 
 dsstox_public_ids <- function(ids) {
-  ensure_dsstox()
-  unique(suppressMessages(ComptoxR::dss_synonyms(ids))$DTXSID)
+  if (!length(ids)) {
+    return(character())
+  }
+  con <- ensure_dsstox()
+  # Match the same DTXSID column as dss_synonyms() without loading or
+  # sorting every synonym and property associated with these IDs.
+  DBI::dbGetQuery(
+    con,
+    "SELECT DISTINCT d.DTXSID FROM dsstox d
+     SEMI JOIN unnest($1::VARCHAR[]) AS requested(id) ON d.DTXSID = requested.id",
+    params = list(list(unname(as.character(ids))))
+  )$DTXSID
 }
 
 # Matches of names and CAS RNs in the local DSSTox build, in the shape of search_equal_each().

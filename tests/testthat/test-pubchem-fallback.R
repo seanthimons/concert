@@ -354,7 +354,16 @@ test_that("DSSTox is only downloaded or refreshed when opted in", {
   status <- "missing"
   local_mocked_bindings(
     dss_diag_freshness = function(...) list(status = status, latest_upstream_version = "2025-12-29"),
-    dss_install = function(...) installs <<- installs + 1L,
+    dss_connect = function(...) {
+      if (status == "missing") {
+        stop("No local database")
+      }
+      invisible()
+    },
+    dss_install = function(...) {
+      installs <<- installs + 1L
+      status <<- "current"
+    },
     dss_disconnect = function(...) invisible(),
     .package = "ComptoxR"
   )
