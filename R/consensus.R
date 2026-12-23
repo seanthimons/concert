@@ -72,39 +72,58 @@ find_wqx_evidence_only_cols <- function(df, dtxsid_cols, row_idx) {
   cols
 }
 
-has_wqx_evidence_conflict <- function(df, dtxsid_cols, row_idx) {
-  wqx_cols <- find_wqx_evidence_only_cols(df, dtxsid_cols, row_idx)
-  if (length(wqx_cols) == 0) {
-    return(FALSE)
+# Each WQX-only name must match some ID-backed name on the same row.
+# A row without any usable ID-backed names cannot establish a conflict.
+wqx_evidence_conflicts <- function(df, dtxsid_cols, rows) {
+  conflict <- rep(FALSE, nrow(df))
+  if (!length(rows)) {
+    return(conflict)
   }
 
-  dtxsid_pref_keys <- character(0)
-  for (col in dtxsid_cols) {
-    dtxsid_val <- df[[col]][row_idx]
-    if (is.na(dtxsid_val)) {
+  evidence <- lapply(dtxsid_cols, function(col) {
+    tier <- df[[source_field_column(col, "source_tier")]]
+    pref <- df[[source_field_column(col, "preferredName")]]
+    if (is.null(tier) || is.null(pref)) {
+      return(integer())
+    }
+    rows[is_wqx_evidence_only(df[[col]][rows], as.character(tier[rows]), as.character(pref[rows]))]
+  })
+  mixed <- unique(unlist(evidence, use.names = FALSE))
+  if (!length(mixed)) {
+    return(conflict)
+  }
+
+  # Include the row number in each key so matches cannot cross rows.
+  named_id <- rep(FALSE, nrow(df))
+  keys <- vector("list", length(dtxsid_cols))
+  for (j in seq_along(dtxsid_cols)) {
+    col <- dtxsid_cols[j]
+    pref <- df[[source_field_column(col, "preferredName")]]
+    if (is.null(pref)) {
       next
     }
-    pref_col <- source_field_column(col, "preferredName")
-    if (pref_col %in% names(df)) {
-      dtxsid_pref_keys <- c(dtxsid_pref_keys, normalize_identity_evidence_name(df[[pref_col]][row_idx]))
+    idx <- mixed[!is.na(df[[col]][mixed])]
+    name <- normalize_identity_evidence_name(pref[idx])
+    valid <- !is.na(name)
+    if (!any(valid)) {
+      next
     }
+    named_id[idx[valid]] <- TRUE
+    keys[[j]] <- paste(idx[valid], name[valid], sep = ":")
   }
-  dtxsid_pref_keys <- unique(dtxsid_pref_keys[!is.na(dtxsid_pref_keys)])
-  if (length(dtxsid_pref_keys) == 0) {
-    return(FALSE)
+  keys <- unlist(keys, use.names = FALSE)
+  for (j in seq_along(dtxsid_cols)) {
+    idx <- evidence[[j]]
+    idx <- idx[named_id[idx]]
+    if (!length(idx)) {
+      next
+    }
+    pref <- df[[source_field_column(dtxsid_cols[j], "preferredName")]]
+    name <- normalize_identity_evidence_name(pref[idx])
+    mismatch <- !is.na(name) & !paste(idx, name, sep = ":") %in% keys
+    conflict[idx[mismatch]] <- TRUE
   }
-
-  wqx_pref_keys <- vapply(
-    wqx_cols,
-    function(col) {
-      pref_col <- source_field_column(col, "preferredName")
-      normalize_identity_evidence_name(df[[pref_col]][row_idx])
-    },
-    character(1)
-  )
-  wqx_pref_keys <- wqx_pref_keys[!is.na(wqx_pref_keys)]
-
-  any(!wqx_pref_keys %in% dtxsid_pref_keys)
+  conflict
 }
 
 # ============================================================================
@@ -167,13 +186,6 @@ classify_consensus <- function(df, dtxsid_cols) {
     row_k <- counts[match(registry, patterns)]
   }
 
-  # Compute per-row classification
-  consensus_status <- character(nrow(df))
-  consensus_dtxsid <- character(nrow(df))
-  consensus_source <- character(nrow(df))
-  consensus_name <- rep(NA_character_, nrow(df))
-  qc_tier <- integer(nrow(df))
-
   # A name tied between equally ranked DTXSIDs (see search_exact) has no DTXSID
   # of its own. It agrees when every other source picks one of the tied DTXSIDs,
   # disagrees when another source picks something else, and with no other source
@@ -203,107 +215,63 @@ classify_consensus <- function(df, dtxsid_cols) {
     }
   }
 
-  # Pre-compute source_tier column names (avoids repeated sub() inside loop)
-  tier_cols <- vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier", USE.NAMES = FALSE)
-  tier_cols_exist <- tier_cols %in% names(df)
+  # Compare each source to the first ID on its row. Ties have already been
+  # settled, so they contribute exactly like the other resolved sources.
+  n <- nrow(df)
+  present <- integer(n)
+  conflict <- rep(FALSE, n)
+  consensus_dtxsid <- consensus_source <- consensus_name <- rep(NA_character_, n)
+  wqx_source <- rep(NA_character_, n)
+  for (col in dtxsid_cols) {
+    hit <- !is.na(df[[col]])
+    id <- as.character(df[[col]])
+    first <- hit & present == 0L
+    conflict <- conflict | (hit & present > 0L & id != consensus_dtxsid)
+    consensus_dtxsid[first] <- id[first]
+    consensus_source[first] <- source_column_name(col)
+    present <- present + hit
 
-  for (i in seq_len(nrow(df))) {
-    k <- row_k[i]
-    # Extract DTXSIDs for this row across all tagged columns
-    values <- vapply(
-      dtxsid_cols,
-      function(col) {
-        val <- df[[col]][i]
-        if (is.na(val)) NA_character_ else as.character(val)
-      },
-      character(1)
-    )
-
-    non_na <- values[!is.na(values)]
-    n_present <- length(non_na)
-    unique_vals <- unique(non_na)
-    n_unique <- length(unique_vals)
-
-    if (n_present > 0 && has_wqx_evidence_conflict(df, dtxsid_cols, i)) {
-      # WQX can contribute name-only identity evidence. If it conflicts with a
-      # DTXSID-backed source, treat the row like any other source disagreement
-      # instead of letting the DTXSID-backed source appear as a clean single/agree.
-      consensus_status[i] <- "disagree"
-      consensus_dtxsid[i] <- NA_character_
-      consensus_source[i] <- NA_character_
-      qc_tier[i] <- compute_qc_tier("disagree", 0L, k)
+    # The first WQX source supplies the canonical name for rows without an ID.
+    tier <- df[[source_field_column(col, "source_tier")]]
+    if (is.null(tier)) {
       next
     }
-
-    # WQX guard: rows with NA DTXSIDs but WQX source_tier get "wqx" status, not "error"
-    if (n_present == 0) {
-      row_tiers <- vapply(
-        seq_along(tier_cols),
-        function(j) {
-          if (tier_cols_exist[j]) as.character(df[[tier_cols[j]]][i]) else NA_character_
-        },
-        character(1)
-      )
-      is_wqx_row <- any(!is.na(row_tiers) & grepl("^wqx_", row_tiers))
-
-      if (is_wqx_row) {
-        consensus_status[i] <- "wqx"
-        consensus_dtxsid[i] <- NA_character_
-        # Find which column had the WQX resolution for source attribution
-        wqx_col_idx <- which(!is.na(row_tiers) & grepl("^wqx_", row_tiers))[1]
-        consensus_source[i] <- source_column_name(dtxsid_cols[wqx_col_idx])
-        # Promote the resolved WQX canonical name from the parallel preferredName column
-        # so it survives into the ToxVal export as a non-DTXSID crosswalk key.
-        pref_col <- source_field_column(dtxsid_cols[wqx_col_idx], "preferredName")
-        if (pref_col %in% names(df)) {
-          consensus_name[i] <- as.character(df[[pref_col]][i])
-        }
-        qc_tier[i] <- compute_qc_tier("wqx", 0L, k)
-        next
-      }
+    take <- which(is.na(wqx_source) & is_wqx_tier(tier))
+    if (!length(take)) {
+      next
     }
-
-    if (n_present == 0) {
-      # All NA -> error
-      consensus_status[i] <- "error"
-      consensus_dtxsid[i] <- NA_character_
-      consensus_source[i] <- NA_character_
-      qc_tier[i] <- compute_qc_tier("error", 0L, k)
-    } else if (n_present == 1) {
-      # Single source
-      consensus_status[i] <- "single"
-      consensus_dtxsid[i] <- non_na[1]
-      # Find which column had the value
-      src_col <- dtxsid_cols[!is.na(values)][1]
-      consensus_source[i] <- source_column_name(src_col)
-      qc_tier[i] <- compute_qc_tier("single", 1L, k)
-    } else if (n_unique == 1 && n_present == k) {
-      # All columns agree
-      consensus_status[i] <- "agree"
-      consensus_dtxsid[i] <- unique_vals[1]
-      consensus_source[i] <- "consensus"
-      qc_tier[i] <- compute_qc_tier("agree", k, k)
-    } else if (n_unique == 1 && n_present < k) {
-      # Some agree, some missing
-      consensus_status[i] <- "agree_caveat"
-      consensus_dtxsid[i] <- unique_vals[1]
-      consensus_source[i] <- "consensus"
-      qc_tier[i] <- compute_qc_tier("agree_caveat", n_present, k)
-    } else {
-      # Multiple different DTXSIDs -> disagree
-      consensus_status[i] <- "disagree"
-      consensus_dtxsid[i] <- NA_character_
-      consensus_source[i] <- NA_character_
-      qc_tier[i] <- compute_qc_tier("disagree", 0L, k)
-    }
+    wqx_source[take] <- source_column_name(col)
+    pref <- df[[source_field_column(col, "preferredName")]]
+    if (!is.null(pref)) consensus_name[take] <- as.character(pref[take])
   }
 
+  has_wqx <- !is.na(wqx_source)
+  consensus_name[present > 0L] <- NA_character_
+  mixed <- which(has_wqx & present > 0L & !conflict)
+  conflict <- conflict | wqx_evidence_conflicts(df, dtxsid_cols, mixed)
+
+  consensus_status <- rep("disagree", n)
+  consensus_status[present == 0L] <- "error"
+  wqx_only <- present == 0L & has_wqx
+  consensus_status[wqx_only] <- "wqx"
+  consensus_source[wqx_only] <- wqx_source[wqx_only]
+  consensus_status[!conflict & present == 1L] <- "single"
+  agree <- !conflict & present > 1L
+  consensus_status[agree & present == row_k] <- "agree"
+  consensus_status[agree & present < row_k] <- "agree_caveat"
+  consensus_source[agree] <- "consensus"
+
   # A stripped name alone cannot establish which qualified substance was meant.
-  held <- tie_conflict | qualifier_fallback_holds(df, dtxsid_cols)
-  consensus_status[held] <- "disagree"
-  consensus_dtxsid[held] <- NA_character_
-  consensus_source[held] <- NA_character_
-  qc_tier[held] <- compute_qc_tier("disagree", 0L, row_k[held])
+  consensus_status[tie_conflict | qualifier_fallback_holds(df, dtxsid_cols)] <- "disagree"
+  disagree <- consensus_status == "disagree"
+  consensus_dtxsid[disagree] <- NA_character_
+  consensus_source[disagree] <- NA_character_
+
+  qc_tier <- integer(n)
+  for (status in unique(consensus_status)) {
+    idx <- consensus_status == status
+    qc_tier[idx] <- compute_qc_tier(status, present[idx], row_k[idx])
+  }
 
   df$consensus_status <- consensus_status
   df$consensus_dtxsid <- consensus_dtxsid
@@ -988,8 +956,7 @@ classify_auto_resolve <- function(
   # assigned after the loop: per-row data frame writes dominate its cost.
   held_reason <- cas_conflict_reasons(resolution_state, dtxsid_cols, column_tags, disagree_idx)
   fallback <- qualifier_fallback_holds(resolution_state, dtxsid_cols)
-  tier_cols <- intersect(vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier"), names(resolution_state))
-  has_wqx_tier <- Reduce(`|`, lapply(tier_cols, function(col) is_wqx_tier(resolution_state[[col]])), rep(FALSE, nrow(resolution_state)))
+  wqx_conflict <- wqx_evidence_conflicts(resolution_state, dtxsid_cols, disagree_idx)
 
   for (i in disagree_idx) {
     if (fallback[i]) {
@@ -1003,7 +970,7 @@ classify_auto_resolve <- function(
 
     # WQX name evidence carries no DTXSID, so it is never scored. Scoring the
     # rest would let a lone CAS hit win with a trivial gap.
-    if (has_wqx_tier[i] && has_wqx_evidence_conflict(resolution_state, dtxsid_cols, i)) {
+    if (wqx_conflict[i]) {
       held_reason[i] <- "held: WQX name evidence conflicts with DTXSID candidates"
       next
     }
@@ -1195,8 +1162,7 @@ audit_bulk_accepted <- function(df, dtxsid_cols, column_tags) {
   fallback <- qualifier_fallback_holds(df, dtxsid_cols)
   cas_conflict <- cas_conflict_reasons(df, dtxsid_cols, column_tags, rows)
   blocked <- bulk_blocked_rows(df)
-  tier_cols <- intersect(vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier"), names(df))
-  has_wqx_tier <- Reduce(`|`, lapply(tier_cols, function(col) is_wqx_tier(df[[col]])), rep(FALSE, nrow(df)))
+  wqx_conflict <- wqx_evidence_conflicts(df, dtxsid_cols, rows)
 
   # The column the reviewer accepted: the recorded suggestion while it still
   # carries the pinned DTXSID, else whichever candidate does.
@@ -1221,7 +1187,7 @@ audit_bulk_accepted <- function(df, dtxsid_cols, column_tags) {
 
   reason <- rep(NA_character_, nrow(df))
   for (i in rows) {
-    reason[i] <- if (has_wqx_tier[i] && has_wqx_evidence_conflict(df, dtxsid_cols, i)) {
+    reason[i] <- if (wqx_conflict[i]) {
       "held: WQX name evidence conflicts with DTXSID candidates"
     } else if (fallback[i]) {
       QUALIFIER_FALLBACK_HOLD
