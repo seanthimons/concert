@@ -251,29 +251,46 @@ add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
   if (!length(rows)) return(df)
   df$parent_name_candidate[rows] <- parent
 
-  for (name in unique(parent)) {
-    target <- rows[parent == name]
-    hits <- tryCatch(search_fn(name), error = function(e) e)
-    if (inherits(hits, "error")) {
-      df$parent_lookup_status[target] <- "error"
-      next
+  # Keep the raw exact-search rows, including rank and explicit misses, so
+  # the same cache can serve a subsequent primary name search.
+  fetch <- function(queries) {
+    hits <- tryCatch(search_fn(queries), error = function(e) {
+      message("[desalt] Parent search failed: ", conditionMessage(e))
+      NULL
+    })
+    if (!is.data.frame(hits) || !nrow(hits)) {
+      return(tibble::tibble())
     }
-    if (is.null(hits) || !nrow(hits)) {
-      df$parent_lookup_status[target] <- "no_hit"
-      next
+    value <- grep("^search.?value$", names(hits), ignore.case = TRUE)
+    id <- grep("^dtxsid$", names(hits), ignore.case = TRUE)
+    if (length(value) != 1L || length(id) != 1L) {
+      return(tibble::tibble())
     }
-    value_col <- grep("^search.?value$", names(hits), ignore.case = TRUE, value = TRUE)[1]
-    id_col <- grep("^dtxsid$", names(hits), ignore.case = TRUE, value = TRUE)[1]
-    if (is.na(id_col) || is.na(value_col)) {
-      df$parent_lookup_status[target] <- "error"
-      next
-    }
-    matching <- tolower(trimws(as.character(hits[[value_col]]))) == tolower(name)
-    ids <- unique(as.character(hits[[id_col]][!is.na(matching) & matching]))
-    ids <- ids[!is.na(ids) & grepl("^DTXSID[0-9]+$", ids)]
-    df$parent_lookup_status[target] <- if (length(ids)) "candidate" else "no_hit"
-    if (length(ids)) df$parent_dtxsid_candidates[target] <- paste(ids, collapse = "; ")
+    names(hits)[c(value, id)] <- c("searchValue", "dtxsid")
+    echoed <- trimws(as.character(hits$searchValue))
+    # Prefer the literal query. Fold only an unambiguous variant.
+    folded <- tolower(queries)
+    unique_case <- !duplicated(folded) & !duplicated(folded, fromLast = TRUE)
+    i <- match(echoed, queries)
+    other <- match(tolower(echoed), folded)
+    use <- which(is.na(i) & unique_case[other])
+    i[use] <- other[use]
+    hits$searchValue <- queries[i]
+    hits$dtxsid <- as.character(hits$dtxsid)
+    valid <- is.na(hits$dtxsid) | grepl("^DTXSID[0-9]+$", hits$dtxsid)
+    hits[!is.na(i) & valid, , drop = FALSE]
   }
+  hits <- cached_lookup("search_equal_bulk", unique(parent), fetch, "desalt", require_echo = TRUE)
+  ids <- as.character(hits[["dtxsid"]])
+  ok <- grepl("^DTXSID[0-9]+$", ids)
+  candidates <- vapply(split(ids[ok], hits[["searchValue"]][ok]), fallback_join, character(1))
+  result <- unname(candidates[parent])
+  df$parent_dtxsid_candidates[rows] <- result
+  df$parent_lookup_status[rows] <- ifelse(
+    !is.na(result),
+    "candidate",
+    ifelse(parent %in% hits[["searchValue"]], "no_hit", "error")
+  )
   df
 }
 

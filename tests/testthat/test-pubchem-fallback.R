@@ -138,11 +138,10 @@ test_that("salt parent suggestions follow exact lookup and preserve identity", {
   calls <- character()
   lookup <- function(name) {
     calls <<- c(calls, name)
-    if (name == "Halofuginone") {
-      return(tibble::tibble(searchValue = c(name, name, "Other"),
-                            dtxsid = c("DTXSID1", "DTXSID2", "DTXSID3")))
-    }
-    tibble::tibble(searchValue = character(), dtxsid = character())
+    tibble::tibble(
+      searchValue = c(name, "Halofuginone", "Other"),
+      dtxsid = c(ifelse(name == "Halofuginone", "DTXSID1", NA_character_), "DTXSID2", "DTXSID3")
+    )
   }
 
   out <- add_salt_parent_candidates(df, "raw_name", search_fn = lookup)

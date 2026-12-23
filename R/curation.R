@@ -420,14 +420,18 @@ lookup_store <- function(lookup, values, path = chemical_cache_path(lookup)) {
 #' chunk left unanswered are asked once more; a value is stored as a miss only
 #' when no chunk of its last request was dropped.
 #' @noRd
-cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
+cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require_echo = FALSE) {
   failure <- NULL
   fetch_logged <- function(v) {
     failure <<- NULL
-    withCallingHandlers(
+    raw <- withCallingHandlers(
       fetch(v),
       warning = function(w) if (is_dropped_chunk_warning(w)) failure <<- failure %||% conditionMessage(w)
     )
+    if (require_echo && length(setdiff(v, answered(raw, v)))) {
+      failure <<- failure %||% "missing or invalid parent search answer"
+    }
+    raw
   }
   # Values the response answered; NULL when its shape gives no way to tell.
   answered <- function(raw, v) {
@@ -480,7 +484,8 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
         "[lookup] %s: lookup failed for %d of %d queries after one retry: %s",
         failure_label, n_failed, length(v), failure
       ))
-      record_search_failure(failure_label, n_failed, failure)
+      # Salt failures are already counted by parent_lookup_status.
+      if (!require_echo) record_search_failure(failure_label, n_failed, failure)
     }
     raw
   }
@@ -490,6 +495,10 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
     return(fetch_retry(values))
   }
   store <- lookup_store(lookup, values, path)
+  if (require_echo) {
+    # Earlier exact searches could store unacknowledged queries as misses.
+    store$queried <- intersect(store$queried, store$rows$.query)
+  }
   todo <- setdiff(values, store$queried)
   if (length(todo)) {
     raw <- fetch_retry(todo)
