@@ -155,8 +155,12 @@ unanswered batches on later runs. It caches `CONVERTED` responses without
 assigning an identity and keeps earlier DSSTox and CTX candidates alongside
 new Chemi results for review.
 
-With `desalt = TRUE`, CONCERT reuses confirmed structure-parent results by
-DTXSID and workflow and retries failed or omitted lookups on the next run.
+With `desalt = TRUE`, CONCERT batches parent names and reuses exact searches.
+Enrichment caches original, QSAR-ready and MS-ready SMILES. For simple salts,
+CONCERT matches standardized forms against original structures in CICHEM,
+then DSSTox. Chemi handles ambiguous, complex or missing matches. CONCERT
+reuses confirmed parents by DTXSID and workflow, retries unanswered lookups
+and keeps the salt’s identity unchanged.
 
 Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
 private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`

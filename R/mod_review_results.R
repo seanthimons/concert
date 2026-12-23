@@ -3485,7 +3485,11 @@ mod_review_results_server <- function(id, data_store) {
         # Parents follow the reviewed DTXSIDs; cached lookups only fetch new IDs.
         export_state <- data_store$resolution_state
         if (isTRUE(data_store$desalt)) {
-          parents <- add_structure_parents(export_state, data_store$parent_cache)
+          parents <- add_structure_parents(
+            export_state,
+            data_store$parent_cache,
+            enrichment_cache = data_store$enrichment_cache
+          )
           data_store$parent_cache <- parents$cache
           export_state <- parents$data
           n_failed <- structure_parent_error_rows(export_state)

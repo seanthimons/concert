@@ -23,7 +23,8 @@ identifiers, preferred name, formula, mass, and \code{isMarkush}.}
 \value{
 Named list with:
 \itemize{
-\item cache: normalized chemical details including \code{isMarkush}
+\item cache: normalized chemical details including \code{isMarkush}, \code{smiles},
+\code{qsarReadySmiles} and \code{msReadySmiles} when supplied by CompTox
 \item failed_dtxsids: character vector of DTXSIDs that could not be fetched
 }
 }

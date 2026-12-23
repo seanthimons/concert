@@ -45,7 +45,7 @@ exports candidates without assigning DTXSIDs.}
 \item{desalt}{Logical. If TRUE, suggests salt parent candidates without
 assigning parent DTXSIDs, and adds structure-based \code{parent_dtxsid_},
 \code{parent_name_}, \code{parent_casrn_}, and \verb{parent_status_<workflow>} columns for resolved
-rows via the chemi standardizer. Independent of \code{pubchem}.}
+rows via local structure matching and Chemi fallback. Independent of \code{pubchem}.}
 
 \item{desalt_workflows}{Standardizer workflows used when \code{desalt = TRUE}:
 "qsar-ready", "ms-ready", or both (default).}

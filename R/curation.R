@@ -1764,7 +1764,8 @@ normalize_candidate_detail_cache <- function(cache) {
 #'   `chemicaldetailstandard`, the narrowest tested projection that includes
 #'   identifiers, preferred name, formula, mass, and `isMarkush`.
 #' @return Named list with:
-#'   - cache: normalized chemical details including `isMarkush`
+#'   - cache: normalized chemical details including `isMarkush`, `smiles`,
+#'     `qsarReadySmiles` and `msReadySmiles` when supplied by CompTox
 #'   - failed_dtxsids: character vector of DTXSIDs that could not be fetched
 #' @export
 enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chemicaldetailstandard") {

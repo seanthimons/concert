@@ -10,7 +10,8 @@ add_structure_parents(
   workflows = DESALT_WORKFLOWS,
   lookup_fn = desalt_lookup_structures,
   stdize_fn = desalt_standardize,
-  refresh_cache = FALSE
+  refresh_cache = FALSE,
+  enrichment_cache = NULL
 )
 }
 \arguments{
@@ -23,13 +24,16 @@ add_structure_parents(
 \item{lookup_fn, stdize_fn}{Injectable DTXSID structure lookup and standardizer calls.}
 
 \item{refresh_cache}{Bypass shared parent results for this search.}
+
+\item{enrichment_cache}{Optional candidate details with original and standardized SMILES.}
 }
 \value{
 List with \code{data} and \code{cache}.
 }
 \description{
-Standardizes each \code{consensus_dtxsid} structure with the chemi standardizer
-and writes \verb{parent_dtxsid_<workflow>}, \verb{parent_name_<workflow>},
+Matches simple salts to original structures in CICHEM and DSSTox, using
+Chemi for ambiguous, complex or unmatched structures. Writes
+\verb{parent_dtxsid_<workflow>}, \verb{parent_name_<workflow>},
 \verb{parent_casrn_<workflow>}, and \verb{parent_status_<workflow>} columns per
 workflow. \code{consensus_dtxsid} is never changed. Results are cached per
 DTXSID and workflow. The run's saved parents take precedence over shared

@@ -294,7 +294,7 @@ add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
   df
 }
 
-# ---- Structure-based parents (chemi standardizer) --------------------------
+# ---- Structure-based parents --------------------------
 
 DESALT_WORKFLOWS <- c("qsar-ready", "ms-ready")
 
@@ -434,8 +434,9 @@ structure_parent <- function(dtxsid, rec, workflow, stdize_fn) {
 
 #' Add structure-based parent DTXSIDs for resolved rows
 #'
-#' Standardizes each `consensus_dtxsid` structure with the chemi standardizer
-#' and writes `parent_dtxsid_<workflow>`, `parent_name_<workflow>`,
+#' Matches simple salts to original structures in CICHEM and DSSTox, using
+#' Chemi for ambiguous, complex or unmatched structures. Writes
+#' `parent_dtxsid_<workflow>`, `parent_name_<workflow>`,
 #' `parent_casrn_<workflow>`, and `parent_status_<workflow>` columns per
 #' workflow. `consensus_dtxsid` is never changed. Results are cached per
 #' DTXSID and workflow. The run's saved parents take precedence over shared
@@ -447,6 +448,7 @@ structure_parent <- function(dtxsid, rec, workflow, stdize_fn) {
 #' @param workflows One or both of "qsar-ready" and "ms-ready".
 #' @param lookup_fn,stdize_fn Injectable DTXSID structure lookup and standardizer calls.
 #' @param refresh_cache Bypass shared parent results for this search.
+#' @param enrichment_cache Optional candidate details with original and standardized SMILES.
 #' @return List with `data` and `cache`.
 #' @keywords internal
 add_structure_parents <- function(
@@ -455,7 +457,8 @@ add_structure_parents <- function(
   workflows = DESALT_WORKFLOWS,
   lookup_fn = desalt_lookup_structures,
   stdize_fn = desalt_standardize,
-  refresh_cache = FALSE
+  refresh_cache = FALSE,
+  enrichment_cache = NULL
 ) {
   workflows <- match.arg(workflows, DESALT_WORKFLOWS, several.ok = TRUE)
   cache <- cache %||% empty_parent_cache()
@@ -479,6 +482,22 @@ add_structure_parents <- function(
   if (NROW(shared)) {
     pending <- pending & !keys %in% shared$.query
     cache <- rbind(cache[!local_keys %in% shared$.query, ], shared[names(cache)])
+  }
+  # Local matches belong to this run, never to the shared Chemi endpoint.
+  if (any(pending)) {
+    if (!isTRUE(refresh_cache)) {
+      needed <- setdiff(unique(requested$dtxsid[pending]), enrichment_cache$dtxsid)
+      shared_details <- read_chemical_cache(chemical_cache_path("enrichment"), needed)$rows
+      if (NROW(shared_details)) {
+        enrichment_cache <- dplyr::bind_rows(enrichment_cache, shared_details)
+      }
+    }
+    matched <- local_structure_parents(requested[pending, ], enrichment_cache)
+    if (NROW(matched)) {
+      resolved <- paste(matched$dtxsid, matched$workflow)
+      pending <- pending & !keys %in% resolved
+      cache <- rbind(cache[!paste(cache$dtxsid, cache$workflow) %in% resolved, ], matched)
+    }
   }
   todo <- requested[pending, ]
   missing <- unique(todo$dtxsid)

@@ -70,7 +70,7 @@
 #' @param desalt Logical. If TRUE, suggests salt parent candidates without
 #'   assigning parent DTXSIDs, and adds structure-based `parent_dtxsid_`,
 #'   `parent_name_`, `parent_casrn_`, and `parent_status_<workflow>` columns for resolved
-#'   rows via the chemi standardizer. Independent of `pubchem`.
+#'   rows via local structure matching and Chemi fallback. Independent of `pubchem`.
 #' @param desalt_workflows Standardizer workflows used when `desalt = TRUE`:
 #'   "qsar-ready", "ms-ready", or both (default).
 #' @param postprocess_candidates Logical. If TRUE, runs the same enrichment,

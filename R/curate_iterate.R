@@ -168,7 +168,7 @@ curate_decisions_template <- function(input_path, out_dir, harmonize = FALSE) {
     "# External lookups can take time on large datasets. Set either to FALSE when unnecessary.",
     "pubchem <- TRUE",
     "desalt <- TRUE",
-    "# Structure parents from the chemi standardizer: \"qsar-ready\", \"ms-ready\", or both.",
+    "# Local structure matching and Chemi fallback: \"qsar-ready\", \"ms-ready\", or both.",
     "desalt_workflows <- c(\"qsar-ready\", \"ms-ready\")",
     "",
     "# ignored_identifier_cols <- c(\"source_dtxsid\") # deliberate metadata-only use",

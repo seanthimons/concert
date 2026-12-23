@@ -620,7 +620,13 @@ stage_review <- function(
   if (isTRUE(state$desalt)) {
     path <- state$parent_cache_path
     cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
-    parents <- add_structure_parents(rs, cache, state$desalt_workflows, refresh_cache = state$refresh_parent_cache)
+    parents <- add_structure_parents(
+      rs,
+      cache,
+      state$desalt_workflows,
+      refresh_cache = state$refresh_parent_cache,
+      enrichment_cache = state$enrichment_cache
+    )
     rs <- parents$data
     if (!is.null(path)) saveRDS(parents$cache, path)
     # Loud, not strict, like a degraded search: the run still finishes.
