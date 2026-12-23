@@ -211,6 +211,39 @@ curate_decisions_template <- function(input_path, out_dir, harmonize = FALSE) {
   invisible(path)
 }
 
+# Pending exports need only ranked display text. Keep rich enrichment lookups
+# in the interactive single-row path.
+pending_option_text <- function(df, rows, dtxsid_cols) {
+  text <- rep(NA_character_, length(rows))
+  eligible <- which(df$consensus_status[rows] %in% RESOLUTION_STATUSES)
+  if (!length(eligible) || !length(dtxsid_cols)) {
+    return(text)
+  }
+
+  parts <- lapply(dtxsid_cols, function(col) {
+    option <- resolution_column(df, col, rows[eligible])
+    keep <- which(!is.na(option$id) | option$evidence)
+    if (!length(keep)) {
+      return(NULL)
+    }
+    rank <- option$rank[keep]
+    tibble::tibble(
+      position = eligible[keep],
+      rank = ifelse(is.na(rank), Inf, as.numeric(rank)),
+      label = paste(option$id[keep], option$preferred[keep], resolution_tier_label(option$tier[keep]), sep = " | ")
+    )
+  })
+  options <- dplyr::bind_rows(parts)
+  if (!nrow(options)) {
+    return(text)
+  }
+  # Stable sorting leaves ties in the evidence registry's column order.
+  ordered <- order(options$position, options$rank)
+  groups <- split(options$label[ordered], options$position[ordered])
+  text[as.integer(names(groups))] <- vapply(groups, paste, character(1), collapse = " ; ")
+  text
+}
+
 pending_rows <- function(state) {
   rs <- state$resolution_state
   n <- nrow(rs)
@@ -277,28 +310,13 @@ pending_rows <- function(state) {
   for (col in wqx_review_columns(rs, "wqx_cas_dtxsid_candidates")) {
     has_wqx <- has_wqx | !is.na(review_evidence_text(rs[[col]]))
   }
-  candidates <- vapply(
-    idx,
+  candidates <- pending_option_text(rs, idx, dtxsid_cols)
+  fallback <- which(is.na(candidates) & has_wqx[idx])
+  candidates[fallback] <- vapply(
+    idx[fallback],
     function(i) {
-      opts <- get_resolution_options(rs, i, dtxsid_cols, state$enrichment_cache)
-      if (length(opts) == 0) {
-        if (!has_wqx[i]) {
-          return(NA_character_)
-        }
-        wqx_candidates <- normalize_review_candidates(rs, i)
-        wqx_candidates <- wqx_candidates[grepl("^wqx_cas", wqx_candidates$source), , drop = FALSE]
-        return(if (nrow(wqx_candidates)) candidate_review_text(wqx_candidates) else NA_character_)
-      }
-      paste(
-        vapply(
-          opts,
-          function(o) {
-            paste(o$dtxsid %||% NA, o$preferredName %||% NA, o$source_tier %||% NA, sep = " | ")
-          },
-          character(1)
-        ),
-        collapse = " ; "
-      )
+      choices <- normalize_review_candidates(rs, i)
+      candidate_review_text(choices[grepl("^wqx_cas", choices$source), , drop = FALSE])
     },
     character(1)
   )

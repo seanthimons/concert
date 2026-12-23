@@ -489,25 +489,9 @@ set_row_flags <- function(df, row_indices, flag, reason = NULL) {
 # get_resolution_options
 # ============================================================================
 
-#' Get available resolution options for a disagree row
-#'
-#' Returns rich metadata for each option including DTXSID, preferredName, and rank.
-#' Options are sorted by rank (best match first, lowest rank number).
-#'
-#' @param df Classified data frame
-#' @param row_idx Integer row index
-#' @param dtxsid_cols Character vector of DTXSID column names
-#' @param enrichment_cache Optional enrichment cache with CASRN, molecular
-#'   formula, and molecular weight columns for DTXSID options.
-#' @return Named list of column_name = list(dtxsid, preferredName, rank) for columns with data.
-#'         Sorted by rank (best first). Empty list if row is not "disagree".
-#' @export
-get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = NULL) {
-  allowed_statuses <- c("disagree", "auto_resolved", "suggested")
-  if (!df$consensus_status[row_idx] %in% allowed_statuses) {
-    return(list())
-  }
+RESOLUTION_STATUSES <- c("disagree", "auto_resolved", "suggested")
 
+resolution_tier_label <- function(tier) {
   # Source tier human-readable labels
   tier_labels <- c(
     "exact" = "Exact match",
@@ -523,29 +507,46 @@ get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = 
     "wqx_fuzzy" = "WQX Fuzzy"
   )
 
-  wqx_evidence_cols <- find_wqx_evidence_only_cols(df, dtxsid_cols, row_idx)
+  label <- unname(tier_labels[as.character(tier)])
+  label[is.na(label)] <- "Unknown"
+  label
+}
+
+resolution_column <- function(df, col, rows) {
+  field <- function(prefix, default = NA_character_) {
+    key <- source_field_column(col, prefix)
+    if (key %in% names(df)) df[[key]][rows] else rep(default, length(rows))
+  }
+  id <- df[[col]][rows]
+  preferred <- field("preferredName")
+  tier <- field("source_tier")
+  evidence <- is_wqx_evidence_only(id, as.character(tier), as.character(preferred))
+  list(id = id, preferred = preferred, tier = tier, rank = field("rank", NA_real_), evidence = evidence)
+}
+
+#' Get available resolution options for a disagree row
+#'
+#' Returns rich metadata for each option including DTXSID, preferredName, and rank.
+#' Options are sorted by rank (best match first, lowest rank number).
+#'
+#' @param df Classified data frame
+#' @param row_idx Integer row index
+#' @param dtxsid_cols Character vector of DTXSID column names
+#' @param enrichment_cache Optional enrichment cache with CASRN, molecular
+#'   formula, and molecular weight columns for DTXSID options.
+#' @return Named list of column_name = list(dtxsid, preferredName, rank) for columns with data.
+#'         Sorted by rank (best first). Empty list if row is not "disagree".
+#' @export
+get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = NULL) {
+  if (!df$consensus_status[row_idx] %in% RESOLUTION_STATUSES) {
+    return(list())
+  }
 
   options <- list()
   for (col in dtxsid_cols) {
-    val <- df[[col]][row_idx]
-    is_evidence_only <- is.na(val) && col %in% wqx_evidence_cols
-    if (!is.na(val) || is_evidence_only) {
-      # Get corresponding preferredName and rank
-      pref_col <- source_field_column(col, "preferredName")
-      rank_col <- source_field_column(col, "rank")
-      tier_col <- source_field_column(col, "source_tier")
-      pref_name <- if (pref_col %in% names(df)) df[[pref_col]][row_idx] else NA_character_
-      rank_val <- if (rank_col %in% names(df)) df[[rank_col]][row_idx] else NA_real_
-
-      # Source attribution
-      source_column <- source_column_name(col)
-      raw_tier <- if (tier_col %in% names(df)) as.character(df[[tier_col]][row_idx]) else NA_character_
-      source_tier <- if (!is.na(raw_tier) && raw_tier %in% names(tier_labels)) {
-        unname(tier_labels[raw_tier])
-      } else {
-        "Unknown"
-      }
-
+    option <- resolution_column(df, col, row_idx)
+    val <- option$id
+    if (!is.na(val) || option$evidence) {
       # Enrichment metadata from cache
       enrich_casrn <- NA_character_
       enrich_formula <- NA_character_
@@ -561,14 +562,14 @@ get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = 
 
       options[[col]] <- list(
         dtxsid = val,
-        preferredName = pref_name,
-        rank = rank_val,
-        source_column = source_column,
-        source_tier = source_tier,
+        preferredName = option$preferred,
+        rank = option$rank,
+        source_column = source_column_name(col),
+        source_tier = resolution_tier_label(option$tier),
         casrn = enrich_casrn,
         molecular_formula = enrich_formula,
         molecular_weight = enrich_mw,
-        evidence_only = is_evidence_only
+        evidence_only = option$evidence
       )
     }
   }
