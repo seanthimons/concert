@@ -1131,9 +1131,10 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
         eligible <- !col_keys$row_idx %in% blocked
         pos[eligible] <- name_idx[col_keys$dedup_key[eligible]]
       }
-      for (i in seq_len(nrow(col_keys))) {
-        match_pos <- pos[i]
-        if (!is.na(match_pos)) assign_hit(col_keys$row_idx[i], match_pos)
+      # Preserve key order so the last matched key still wins for repeated rows.
+      matched <- which(!is.na(pos))
+      if (length(matched)) {
+        assign_hit(col_keys$row_idx[matched], pos[matched])
       }
     }
 
