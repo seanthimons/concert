@@ -1670,6 +1670,8 @@ run_curation_pipeline <- function(
 # enrich_candidates
 # ============================================================================
 
+structure_fields <- c("smiles", "qsarReadySmiles", "msReadySmiles")
+
 empty_candidate_detail_cache <- function() {
   tibble::tibble(
     dtxsid = character(0),
@@ -1678,6 +1680,9 @@ empty_candidate_detail_cache <- function() {
     molecular_formula = character(0),
     molecular_weight = numeric(0),
     rank = integer(0),
+    smiles = character(),
+    qsarReadySmiles = character(),
+    msReadySmiles = character(),
     isMarkush = logical(0)
   )
 }
@@ -1727,6 +1732,9 @@ normalize_candidate_detail_cache <- function(cache) {
   cache$molecular_formula <- as.character(cache$molecular_formula)
   cache$molecular_weight <- suppressWarnings(as.numeric(cache$molecular_weight))
   cache$rank <- suppressWarnings(as.integer(cache$rank))
+  for (field in structure_fields) {
+    cache[[field]] <- as.character(cache[[field]] %||% rep(NA_character_, nrow(cache)))
+  }
   cache$isMarkush <- normalize_markush_value(cache$isMarkush)
   cache
 }
@@ -1812,7 +1820,7 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
       rank = NA_integer_,
       isMarkush = NA
     )
-    combined <- dplyr::bind_rows(existing_cache, missing_rows)
+    combined <- dplyr::bind_rows(existing_cache, empty_cache, missing_rows)
     return(list(cache = combined, failed_dtxsids = character(0)))
   }
 
@@ -1839,6 +1847,10 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
     rank = if (length(rank_col) > 0) as.integer(raw[[rank_col[1]]]) else NA_integer_,
     isMarkush = if (length(markush_col) > 0) normalize_markush_value(raw[[markush_col[1]]]) else NA
   )
+
+  for (field in structure_fields) {
+    new_cache[[field]] <- as.character(raw[[field]] %||% rep(NA_character_, nrow(raw)))
+  }
 
   # Handle partial response: add NA rows for DTXSIDs not in API result
   returned_dtxsids <- new_cache$dtxsid[!is.na(new_cache$dtxsid)]
