@@ -9,13 +9,31 @@ wqx_review_columns <- function(df, fields = wqx_candidate_fields()) {
 
 wqx_pending_field <- function(df, rows, field) {
   cols <- wqx_review_columns(df, field)
-  vapply(rows, function(i) {
-    values <- vapply(cols, function(col) as.character(df[[col]][i]), character(1))
-    keep <- !is.na(values) & nzchar(trimws(values))
-    if (!any(keep)) return(NA_character_)
-    if (sum(keep) == 1L) return(unname(values[keep]))
-    paste(paste0(cols[keep], "=", values[keep]), collapse = "; ")
-  }, character(1))
+  out <- rep(NA_character_, length(rows))
+  if (!length(cols)) {
+    return(out)
+  }
+
+  # Test presence by column. Preserve the original text, including spaces.
+  values <- lapply(cols, function(col) as.character(df[[col]][rows]))
+  present <- lapply(values, function(x) !is.na(x) & nzchar(trimws(x)))
+  count <- Reduce(`+`, present)
+  for (j in seq_along(cols)) {
+    single <- present[[j]] & count == 1L
+    out[single] <- values[[j]][single]
+  }
+
+  # Only rows with competing sources need column labels.
+  many <- which(count > 1L)
+  out[many] <- vapply(
+    many,
+    function(i) {
+      keep <- vapply(present, `[`, logical(1), i)
+      paste(paste0(cols[keep], "=", vapply(values[keep], `[`, character(1), i)), collapse = "; ")
+    },
+    character(1)
+  )
+  out
 }
 
 # Registry membership of a vocabulary-derived candidate does not establish
