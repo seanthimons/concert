@@ -513,3 +513,74 @@ test_that("resolver preserves a legacy group of tied names containing semicolons
   expect_identical(recovered$resolver_name, rep("Local; form; Other", 2))
   expect_identical(stage_curate(data)$resolution_state$resolver_name, first$resolution_state$resolver_name)
 })
+
+test_that("literal NA stays for review without name queries or losing an independent CAS", {
+  asked <- resolved <- character()
+  local_mocked_bindings(load_wqx_dictionary = empty_dictionary)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query, ...) {
+      asked <<- c(asked, query)
+      if (!"67-64-1" %in% query) {
+        return(tibble::tibble())
+      }
+      tibble::tibble(searchValue = "67-64-1", dtxsid = "DTXSID8021482", preferredName = "Acetone", rank = 1L)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      resolved <<- c(resolved, ids)
+      lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
+    },
+    .package = "ComptoxR"
+  )
+  x <- tibble::tibble(name = c("NA", "Na", " NA ", "NA", "NAD"), cas = c(NA, NA, NA, "67-64-1", NA))
+  out <- run_curation_pipeline(x, list(name = "Name", cas = "CASRN"))$results
+  expect_identical(out$name, x$name)
+  expect_setequal(asked, c("Na", "NAD", "67-64-1"))
+  expect_setequal(resolved, c("Na", "NAD"))
+  expect_true(all(is.na(out$resolver_query[c(1, 3, 4)])))
+  expect_identical(out$consensus_dtxsid, c(NA, NA, NA, "DTXSID8021482", NA))
+})
+
+test_that("Na uses case-sensitive local evidence and skips old folded matches across retries", {
+  root <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = root)
+  online <- FALSE
+  local_mocked_bindings(load_wqx_dictionary = empty_dictionary, ensure_dsstox = function() invisible(NULL))
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      if (!online) {
+        stop("offline")
+      }
+      lapply(ids, function(query) list(query = query, result = "NOT_RESOLVED"))
+    },
+    dss_resolve = function(query, ignore_case, fields) {
+      tibble::tibble(
+        input = query,
+        DTXSID = ifelse(ignore_case, "DTXSID999", "DTXSID123"),
+        PREFERRED_NAME = ifelse(ignore_case, "Placeholder", "Sodium"),
+        matched_on = ifelse(ignore_case, "IUPAC_NAME", "IDENTIFIER")
+      )
+    },
+    .package = "ComptoxR"
+  )
+  path <- chemical_cache_path(
+    "resolver_fallback",
+    c(chemical_cache_path("resolver"), chemical_cache_path("search_equal_by_query"))
+  )
+  old <- tibble::tibble(
+    .query = c("NA", "Na"),
+    query = .query,
+    sid = "DTXSID888",
+    name = "Stale",
+    status = "dsstox_public"
+  )
+  checkpoint_chemicals(path, old$query, old)
+  data <- chemical_state(c("NA", "Na", "Other"))
+  dir <- withr::local_tempdir()
+  expect_warning(first <- stage_curate(data, cache_dir = dir), "resolver_service")
+  expect_identical(first$resolution_state$resolver_dtxsid_candidate, c(NA, "DTXSID123", "DTXSID999"))
+  online <- TRUE
+  again <- stage_curate(data, cache_dir = dir)
+  expect_identical(again$resolution_state$resolver_dtxsid_candidate, c(NA, "DTXSID123", "DTXSID999"))
+  expect_identical(stage_curate(data)$resolution_state$resolver_dtxsid_candidate, c(NA, "DTXSID123", "DTXSID999"))
+})

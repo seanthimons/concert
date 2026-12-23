@@ -31,9 +31,16 @@ unresolved_name_queries <- function(df, name_cols, original_data = NULL) {
   }
   n <- length(unresolved)
   lineage <- rep(NA_character_, n)
-  if ("original_row_id" %in% names(df)) lineage <- as.character(df$original_row_id[unresolved])
-  list(rows = unresolved, names = trimws(original), role = rep("original", n), source_column = rep(column, n),
-       original_row_id = lineage)
+  if ("original_row_id" %in% names(df)) {
+    lineage <- as.character(df$original_row_id[unresolved])
+  }
+  list(
+    rows = unresolved,
+    names = searchable_name(trimws(original)),
+    role = rep("original", n),
+    source_column = rep(column, n),
+    original_row_id = lineage
+  )
 }
 
 fallback_join <- function(values) {
@@ -733,6 +740,13 @@ add_resolver_candidates <- function(
   # never suppresses a retry, and no row identifiers enter the shared store.
   fallback_path <- chemical_cache_path("resolver_fallback", c(path, chemical_cache_path("search_equal_by_query")))
   saved <- read_chemical_cache(fallback_path, queries)$rows
+  # Older local matches for Na could include every missing IUPAC name.
+  # Keep CTX and unrelated fallback evidence from the same cache.
+  if (NROW(saved)) {
+    folded <- saved$status == "dsstox_public" & toupper(saved$query) == "NA"
+    exact <- identity_col(saved, "exact_case", FALSE) %in% TRUE
+    saved <- saved[!folded | exact, , drop = FALSE]
+  }
   if (retry) {
     best <- dplyr::bind_rows(best, saved_resolver_fallback(df))
   }
@@ -741,6 +755,7 @@ add_resolver_candidates <- function(
   best <- best[best$query %in% queries & !duplicated(best[c("query", "sid", "status")]), ]
   if (length(updated)) {
     best$.query <- best$query
+    best$exact_case <- best$status == "dsstox_public" & toupper(best$query) == "NA"
     checkpoint_chemicals(fallback_path, updated, best)
   }
   statuses[ctx_answered] <- "ctx_no_hit"
@@ -839,7 +854,15 @@ dsstox_public_ids <- function(ids) {
 dsstox_name_hits <- function(queries) {
   ensure_dsstox()
   tier <- c(PREFERRED_NAME = 1L, CASRN = 2L, IUPAC_NAME = 5L, IDENTIFIER = 7L)
-  hits <- suppressMessages(ComptoxR::dss_resolve(queries, ignore_case = TRUE, fields = names(tier)))
+  # Folding Na to NA can match missing IUPAC names in older DSSTox builds.
+  resolve <- function(values, fold) {
+    if (!length(values)) {
+      return(NULL)
+    }
+    suppressMessages(ComptoxR::dss_resolve(values, ignore_case = fold, fields = names(tier)))
+  }
+  exact <- toupper(queries) == "NA"
+  hits <- dplyr::bind_rows(resolve(queries[!exact], TRUE), resolve(queries[exact], FALSE))
   hits <- hits[!is.na(hits$DTXSID), ]
   folded <- hits$matched_on == "PREFERRED_NAME" & hits$PREFERRED_NAME != hits$input
   tibble::tibble(

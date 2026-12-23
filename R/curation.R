@@ -8,6 +8,13 @@
 # deduplicate_tagged_columns
 # ============================================================================
 
+# Keep the original spelling for review. Only an uppercase NA token is
+# a missing name. In particular, Na can be an element symbol.
+searchable_name <- function(x) {
+  x[trimws(x) %in% "NA"] <- NA_character_
+  x
+}
+
 #' Deduplicate tagged column values before API calls
 #'
 #' @param df Data frame with chemical data
@@ -93,7 +100,7 @@ deduplicate_tagged_columns <- function(df, tag_map, skip_flags = NULL, skip_rows
     all_names <- unlist(lapply(searchable_cols, function(col) search_df[[col]]))
     keep <- if (length(skipped_rows) > 0) -skipped_rows else seq_len(n_rows)
     searched_parts <- unlist(lapply(synonym_cols, function(col) synonym_parts[[col]][keep]), use.names = FALSE)
-    all_names <- c(all_names, searched_parts)
+    all_names <- searchable_name(c(all_names, searched_parts))
     unique_names <- unique(all_names[!is.na(all_names) & all_names != ""])
   }
 
@@ -774,7 +781,7 @@ search_name_candidates <- function(dedup, local = NULL) {
   keys <- dedup$dedup_key_map
   eligible <- keys$tag_type == "Name" & !keys$row_idx %in% dedup$skipped_rows
   qualified <- intersect(missed, keys$dedup_key[eligible])
-  query <- qualifier_lookup_name(qualified)
+  query <- searchable_name(qualifier_lookup_name(qualified))
   if (all(is.na(query))) {
     return(list(hits = hits, missed = missed))
   }
