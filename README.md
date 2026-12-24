@@ -22,6 +22,10 @@ pak::pak("seanthimons/concert")
 GitHub. `DESCRIPTION` and `renv.lock` pin scytale and reactable to specific
 commits and ComptoxR to `v4.0.9` (minimum `4.0.8`).
 
+When installing from a development checkout, run `R CMD INSTALL --preclean .`
+from the project root to rebuild the WQX helper with the installer's compiler
+flags. Otherwise R can reuse an unoptimized development build.
+
 ### Local CICHEM search
 
 Download the CICHEM database once per OS user to search names, synonyms and
@@ -145,6 +149,10 @@ in `file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")`.
 Projects and package upgrades can reuse these answers. Source rows and review
 decisions stay with the run. Query text can be sensitive, especially when
 several people use one Shiny service account.
+
+CONCERT reuses CICHEM matches, ambiguous results and misses for the same
+local database snapshot. It retries failed queries and checks for conflicts
+with current CompTox evidence on each search.
 
 WQX reuses fuzzy scores and ties for the same normalized name while the
 canonical dictionary keys and their order stay the same. Each search still
