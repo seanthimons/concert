@@ -1,3 +1,16 @@
+test_that("match_wqx reuses the same fuzzy scores across encodings, duplicates and reordered batches", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  canonical <- c("Caf\u00e9", "Lead")
+  dictionary <- tibble::tibble(name = canonical, canonical_name = canonical, type = "canonical")
+  typo <- "Caf\u00e9e"
+  first <- match_wqx(c(typo, "Leadd"), dictionary, threshold = 1)
+  expect_true(all(is.finite(first$match_distance)))
+  local_mocked_bindings(stringdist = function(...) stop("Unexpected rescore"), .package = "stringdist")
+  latin <- iconv(typo, from = "UTF-8", to = "latin1")
+  second <- match_wqx(c("LEADD", latin, typo), dictionary, threshold = 1)
+  expect_identical(second$match_distance, first$match_distance[c(2, 1, 1)])
+})
+
 test_that("WQX checks synonym bundles only where a fuzzy match could be suppressed", {
   skip_on_cran()
   canonical <- c("Ethyl acetate", "Cyclo(ethyl; acetate)", "Lead; total")
