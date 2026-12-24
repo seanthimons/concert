@@ -401,35 +401,28 @@ wqx_dictionary_index <- local({
     # Tier 1: canonical rows only
     canonical_rows <- dictionary[dictionary$type == "canonical", ]
 
-    # Tier 2: alias rows (synonym, standardize, retired)
-    alias_rows <- dictionary[dictionary$type %in% c("synonym", "standardize", "retired"), ]
+    priority <- c(standardize = 1L, synonym = 2L, retired = 3L)
+    aliases <- dictionary[dictionary$type %in% names(priority), ]
+    aliases <- aliases[order(priority[as.character(aliases$type)]), ]
 
-    # Alias type precedence remains standardize > synonym > retired. Equal
-    # highest-priority rows must agree on the normalized canonical target; an
-    # arbitrary first row must not choose either a vocabulary name or its CAS.
-    alias_type_priority <- c("standardize" = 1L, "synonym" = 2L, "retired" = 3L)
-    alias_rows$.lower_name <- normalize_wqx_key(alias_rows$name)
-    alias_priorities <- alias_type_priority[alias_rows$type]
-    alias_groups <- split(seq_len(nrow(alias_rows)), alias_rows$.lower_name)
-    targets <- normalize_wqx_key(alias_rows$canonical_name)
-    ambiguous_aliases <- vapply(
-      alias_groups,
-      function(rows) {
-        highest <- rows[alias_priorities[rows] == min(alias_priorities[rows])]
-        length(unique(targets[highest])) > 1L
-      },
-      logical(1)
-    )
-    ambiguous_alias_keys <- names(alias_groups)[ambiguous_aliases]
-    alias_rows <- alias_rows[order(alias_priorities), ]
-    alias_rows <- alias_rows[!alias_rows$.lower_name %in% ambiguous_alias_keys, ]
-    alias_rows <- dplyr::distinct(alias_rows, .lower_name, .keep_all = TRUE)
+    # Many aliases have the same canonical target. Normalize each distinct
+    # spelling once, retaining the dictionary's original canonical order.
+    spellings <- unique(c(canonical_rows$name, aliases$name, aliases$canonical_name))
+    keys <- normalize_wqx_key(spellings)
+    canonical_keys <- keys[match(canonical_rows$name, spellings)]
+    alias_keys <- keys[match(aliases$name, spellings)]
+    targets <- keys[match(aliases$canonical_name, spellings)]
 
-    # O(1) named-vector maps
-    canonical_keys <- normalize_wqx_key(canonical_rows$name)
+    # Compare each alias with the first row at its highest priority.
+    # Conflicting top targets cannot resolve through a lower tier or fuzzy hit.
+    first <- match(alias_keys, alias_keys)
+    top <- aliases$type == aliases$type[first]
+    different <- targets != targets[first] | xor(is.na(targets), is.na(targets[first]))
+    ambiguous_alias_keys <- unique(alias_keys[which(top & different)])
+    keep <- !duplicated(alias_keys) & !alias_keys %in% ambiguous_alias_keys
     tier1_map <- stats::setNames(canonical_rows$name, canonical_keys)
-    tier2_map <- stats::setNames(alias_rows$canonical_name, alias_rows$.lower_name)
-    tier2_type_map <- stats::setNames(alias_rows$type, alias_rows$.lower_name)
+    tier2_map <- stats::setNames(aliases$canonical_name[keep], alias_keys[keep])
+    tier2_type_map <- stats::setNames(aliases$type[keep], alias_keys[keep])
 
     previous <<- dictionary
     index <<- list(
@@ -493,7 +486,12 @@ nearest_wqx_keys <- function(keys, canonical) {
   # and thresholds are applied outside this cache, even for repeat queries.
   path <- chemical_cache_path("wqx", list("jw-v1", utils::packageVersion("stringdist"), canonical))
   hashes <- if (!is.null(path)) {
-    vapply(enc2utf8(queries), digest::digest, character(1), algo = "sha256", serialize = FALSE, USE.NAMES = FALSE)
+    utf8 <- enc2utf8(queries)
+    if ("getVDigest" %in% getNamespaceExports("digest")) {
+      digest::getVDigest("sha256")(utf8, serialize = FALSE)
+    } else {
+      vapply(utf8, digest::digest, character(1), algo = "sha256", serialize = FALSE, USE.NAMES = FALSE)
+    }
   }
   cached <- read_chemical_cache(path, hashes)$rows
   pending <- if (NROW(cached)) which(!hashes %in% cached$.query) else seq_along(queries)
