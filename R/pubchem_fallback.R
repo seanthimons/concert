@@ -48,7 +48,37 @@ fallback_join <- function(values) {
   if (length(values)) paste(values, collapse = "; ") else NA_character_
 }
 
-fallback_query_details <- function(info, indices, statuses, candidates, cids = NULL, fallback = NULL) {
+# Join once per distinct query, skipping the common no-hit case.
+join_query_results <- function(results) {
+  text <- rep(NA_character_, length(results))
+  hits <- lengths(results) > 0L
+  text[hits] <- vapply(results[hits], fallback_join, character(1))
+  text
+}
+
+# One record per row. Keep the same JSON array and scalar/array conventions
+# as multi-query rows, including empty candidate lists and null lineage.
+single_query_details <- function(info, indices, keys, statuses, candidates, cids = NULL) {
+  as_lists <- function(values) {
+    items <- if (is.null(values)) vector("list", length(keys)) else unname(values[keys])
+    items[lengths(items) == 0L] <- list(character())
+    I(items)
+  }
+  records <- data.frame(
+    query = info$names[indices],
+    role = info$role[indices],
+    source_column = info$source_column[indices],
+    original_row_id = info$original_row_id[indices],
+    status = unname(statuses[keys]),
+    candidates = as_lists(candidates),
+    cids = as_lists(cids),
+    row.names = NULL
+  )
+  json <- jsonlite::toJSON(records, collapse = FALSE, auto_unbox = TRUE, na = "null", null = "null")
+  paste0("[", json, "]")
+}
+
+fallback_query_details <- function(info, indices, statuses, candidates, fallback) {
   records <- lapply(indices, function(i) {
     list(
       query = info$names[i],
@@ -57,7 +87,7 @@ fallback_query_details <- function(info, indices, statuses, candidates, cids = N
       original_row_id = info$original_row_id[i],
       status = unname(statuses[info$names[i]]),
       candidates = candidates[[info$names[i]]] %||% character(),
-      cids = if (is.null(cids)) character() else cids[[info$names[i]]] %||% character()
+      cids = character()
     )
   })
   if (length(fallback) && any(info$names[indices] %in% names(fallback))) {
@@ -205,17 +235,18 @@ add_pubchem_candidates <- function(
 
   # unresolved_name_queries supplies one original name per eligible row.
   rows <- info$rows[keep]
-  keys <- info$names[keep]
-  df$pubchem_query[rows] <- keys
-  df$pubchem_cid_candidates[rows] <- vapply(cid_results[keys], fallback_join, character(1))
-  df$pubchem_dtxsid_candidates[rows] <- vapply(candidate_results[keys], fallback_join, character(1))
-  df$pubchem_lookup_status[rows] <- unname(statuses[keys])
-  df$pubchem_query_details[rows] <- vapply(
+  keys <- match(info$names[keep], queries)
+  df$pubchem_query[rows] <- queries[keys]
+  df$pubchem_cid_candidates[rows] <- join_query_results(cid_results)[keys]
+  df$pubchem_dtxsid_candidates[rows] <- join_query_results(candidate_results)[keys]
+  df$pubchem_lookup_status[rows] <- statuses[keys]
+  df$pubchem_query_details[rows] <- single_query_details(
+    info,
     which(keep),
-    function(i) {
-      fallback_query_details(info, i, statuses, candidate_results, cid_results)
-    },
-    character(1)
+    keys,
+    statuses,
+    candidate_results,
+    cid_results
   )
 
   df
@@ -805,7 +836,21 @@ add_resolver_candidates <- function(
   # Keep a distinct detail record for each source, even for identical IDs.
   extra <- lapply(fallback, function(hits) split(hits$sid, hits$status))
   statuses[intersect(failed_queries, names(fallback))] <- NA_character_
-  row_groups <- split(which(keep), info$rows[keep])
+  # Only rows with multiple queries or additional sources need to merge evidence.
+  indices <- which(keep)
+  targets <- info$rows[indices]
+  merge <- duplicated(targets) | duplicated(targets, fromLast = TRUE) | info$names[indices] %in% names(extra)
+  single <- indices[!merge]
+  if (length(single)) {
+    rows <- info$rows[single]
+    keys <- match(info$names[single], queries)
+    query_text[rows] <- queries[keys]
+    candidate_text[rows] <- join_query_results(candidate_results)[keys]
+    name_text[rows] <- join_query_results(name_results)[keys]
+    status_text[rows] <- statuses[keys]
+    detail_text[rows] <- single_query_details(info, single, keys, statuses, chemi_candidates)
+  }
+  row_groups <- split(indices[merge], targets[merge])
   for (indices in row_groups) {
     row <- info$rows[indices[1]]
     query <- unique(info$names[indices])
