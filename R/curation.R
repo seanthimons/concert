@@ -1495,7 +1495,9 @@ run_curation_pipeline <- function(
         elapsed("WQX dictionary and matching")
         # A name that still holds several ';'-separated parts is a synonym bundle,
         # not one substance, so a fuzzy hit on the whole string is meaningless (#139).
-        wqx_raw$match_tier[is_synonym_bundle(wqx_raw$input_name) & wqx_raw$match_tier == "fuzzy"] <- "none"
+        possible <- which(wqx_raw$match_tier == "fuzzy" & grepl(";", wqx_raw$input_name, fixed = TRUE))
+        bundles <- possible[is_synonym_bundle(wqx_raw$input_name[possible])]
+        wqx_raw$match_tier[bundles] <- "none"
 
         wqx_resolved <- wqx_raw[wqx_raw$match_tier != "none", ]
         n_wqx <- nrow(wqx_resolved)
