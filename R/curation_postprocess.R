@@ -101,18 +101,14 @@ postprocess_curation_candidates <- function(
       !is.null(column_tags) &&
       length(column_tags) > 0
   ) {
-    resolution_state <- compute_similarity_scores(
-      resolution_state = resolution_state,
-      enrichment_cache = enrichment_cache,
-      dtxsid_cols = dtxsid_cols,
-      column_tags = column_tags
-    )
-
-    resolution_state <- classify_auto_resolve(
-      resolution_state = resolution_state,
-      enrichment_cache = enrichment_cache,
-      dtxsid_cols = dtxsid_cols,
-      column_tags = column_tags
+    scores <- candidate_score_matrix(resolution_state, enrichment_cache, dtxsid_cols, column_tags)
+    resolution_state$similarity_score <- best_candidate_scores(scores)
+    resolution_state <- classify_scored_candidates(
+      resolution_state,
+      enrichment_cache,
+      dtxsid_cols,
+      column_tags,
+      scores = scores
     )
   }
 

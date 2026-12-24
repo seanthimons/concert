@@ -593,18 +593,72 @@ score_one_candidate <- function(input_name, preferred_name, synonyms_str, rank) 
   }
 
   syns <- if (!is.na(synonyms_str)) strsplit(synonyms_str, "|", fixed = TRUE)[[1]] else character(0)
-  all_names <- c(preferred_name, syns)
-  all_names <- all_names[!is.na(all_names) & nchar(trimws(all_names)) > 0]
+  score_candidate_names(input_name, list(c(preferred_name, syns)), rank)
+}
 
-  if (length(all_names) == 0) {
-    return(NA_real_)
+# Compare aligned input/alias pairs in one call. Starting a thread pool for
+# every short synonym list costs more than the actual Jaro comparisons.
+score_candidate_names <- function(input, aliases, rank) {
+  scores <- rep(NA_real_, length(input))
+  group <- rep(seq_along(input), lengths(aliases))
+  words <- unlist(aliases, use.names = FALSE)
+  keep <- !is.na(words) & nzchar(trimws(words))
+  if (!any(keep)) {
+    return(scores)
+  }
+  group <- group[keep]
+  sims <- 1 - stringdist::stringdist(tolower(input)[group], tolower(words[keep]), method = "jw", nthread = 1L)
+  best <- vapply(split(sims, group), max, numeric(1), na.rm = TRUE)
+  idx <- as.integer(names(best))
+  bonus <- ifelse(!is.na(rank[idx]) & rank[idx] <= 3, 0.05, 0)
+  scores[idx] <- pmin(1, best + bonus)
+  scores
+}
+
+# Preserve the source column for ties, rank bonuses and the winning margin.
+candidate_score_matrix <- function(state, cache, cols, tags, rows = which(state$consensus_status == "disagree")) {
+  scores <- matrix(NA_real_, nrow(state), length(cols), dimnames = list(NULL, cols))
+  name_cols <- names(tags)[tags == "Name"]
+  if (!length(name_cols) || !length(rows) || !length(cols)) {
+    return(scores)
+  }
+  input <- as.character(state[[name_cols[1]]])
+  rows <- rows[!is.na(input[rows]) & nzchar(trimws(input[rows]))]
+  if (!length(rows)) {
+    return(scores)
   }
 
-  sims <- 1 - stringdist::stringdist(tolower(input_name), tolower(all_names), method = "jw")
-  base_score <- max(sims, na.rm = TRUE)
+  ids <- unique(unlist(state[rows, cols, drop = FALSE], use.names = FALSE))
+  syns <- vector("list", length(ids))
+  if ("synonyms" %in% names(cache)) {
+    syns <- strsplit(as.character(cache$synonyms[match(ids, cache$dtxsid)]), "|", fixed = TRUE)
+  }
+  for (col in cols) {
+    values <- state[[col]]
+    eligible <- rows[!is.na(values[rows])]
+    preferred <- state[[source_field_column(col, "preferredName")]]
+    rank <- state[[source_field_column(col, "rank")]]
+    # Bound the expansion of long synonym lists and reuse each split list.
+    keys <- match(values[eligible], ids)
+    for (block in split(seq_along(eligible), ceiling(seq_along(eligible) / 256L))) {
+      idx <- eligible[block]
+      aliases <- syns[keys[block]]
+      if (!is.null(preferred)) {
+        aliases <- Map(c, as.character(preferred[idx]), aliases)
+      }
+      ranks <- if (is.null(rank)) rep(NA_real_, length(idx)) else rank[idx]
+      scores[idx, col] <- score_candidate_names(input[idx], aliases, ranks)
+    }
+  }
+  scores
+}
 
-  bonus <- if (!is.na(rank) && rank <= 3) 0.05 else 0.0
-  min(1.0, base_score + bonus)
+best_candidate_scores <- function(scores) {
+  best <- rep(NA_real_, nrow(scores))
+  for (j in seq_len(ncol(scores))) {
+    best <- pmax(best, scores[, j], na.rm = TRUE)
+  }
+  best
 }
 
 # ============================================================================
@@ -625,72 +679,11 @@ score_one_candidate <- function(input_name, preferred_name, synonyms_str, rank) 
 #' @return resolution_state with similarity_score column added
 #' @export
 compute_similarity_scores <- function(resolution_state, enrichment_cache, dtxsid_cols, column_tags) {
-  n <- nrow(resolution_state)
-  scores <- rep(NA_real_, n)
-
-  # Identify the Name-tagged column (per D-07: input is always user's original chemical name)
-  name_cols <- names(column_tags)[column_tags == "Name"]
-  if (length(name_cols) == 0) {
+  if (!any(column_tags == "Name", na.rm = TRUE)) {
     message("[scoring] No Name-tagged column found -- skipping similarity scoring")
-    resolution_state$similarity_score <- scores
-    return(resolution_state)
   }
-  name_col <- name_cols[1] # Use first Name-tagged column
-
-  disagree_idx <- which(resolution_state$consensus_status == "disagree")
-
-  if (length(disagree_idx) == 0) {
-    resolution_state$similarity_score <- scores
-    return(resolution_state)
-  }
-
-  has_synonyms <- !is.null(enrichment_cache) &&
-    nrow(enrichment_cache) > 0 &&
-    "synonyms" %in% names(enrichment_cache)
-
-  # Pre-build dtxsid -> synonyms lookup for O(1) access
-  syn_lookup <- if (has_synonyms) {
-    stats::setNames(enrichment_cache$synonyms, enrichment_cache$dtxsid)
-  } else {
-    character(0)
-  }
-
-  for (i in disagree_idx) {
-    input_name <- as.character(resolution_state[[name_col]][i])
-    if (is.na(input_name) || nchar(trimws(input_name)) == 0) {
-      next
-    }
-
-    candidate_scores <- numeric(0)
-
-    for (col in dtxsid_cols) {
-      dtxsid_val <- resolution_state[[col]][i]
-      if (is.na(dtxsid_val)) {
-        next
-      }
-
-      pref_col <- source_field_column(col, "preferredName")
-      rank_col <- source_field_column(col, "rank")
-      pref_name <- if (pref_col %in% names(resolution_state)) resolution_state[[pref_col]][i] else NA_character_
-      rank_val <- if (rank_col %in% names(resolution_state)) resolution_state[[rank_col]][i] else NA_real_
-
-      # Get synonyms from pre-built lookup
-      synonyms_str <- if (length(syn_lookup) > 0 && dtxsid_val %in% names(syn_lookup)) {
-        syn_lookup[[dtxsid_val]]
-      } else {
-        NA_character_
-      }
-
-      cs <- score_one_candidate(input_name, pref_name, synonyms_str, rank_val)
-      if (!is.na(cs)) candidate_scores <- c(candidate_scores, cs)
-    }
-
-    if (length(candidate_scores) > 0) {
-      scores[i] <- max(candidate_scores)
-    }
-  }
-
-  resolution_state$similarity_score <- scores
+  scores <- candidate_score_matrix(resolution_state, enrichment_cache, dtxsid_cols, column_tags)
+  resolution_state$similarity_score <- best_candidate_scores(scores)
   resolution_state
 }
 
@@ -904,6 +897,27 @@ classify_auto_resolve <- function(
   gap_threshold = 0.15,
   suggest_threshold = 0.70
 ) {
+  classify_scored_candidates(
+    resolution_state,
+    enrichment_cache,
+    dtxsid_cols,
+    column_tags,
+    auto_threshold,
+    gap_threshold,
+    suggest_threshold
+  )
+}
+
+classify_scored_candidates <- function(
+  resolution_state,
+  enrichment_cache,
+  dtxsid_cols,
+  column_tags,
+  auto_threshold = 0.95,
+  gap_threshold = 0.15,
+  suggest_threshold = 0.70,
+  scores = NULL
+) {
   resolution_state <- init_resolution_state(resolution_state)
 
   # Add .suggested_column column if not present
@@ -935,17 +949,6 @@ classify_auto_resolve <- function(
   resolution_state$.resolution_reason[disagree_idx] <- NA_character_
   resolution_state$.suggested_column[disagree_idx] <- NA_character_
 
-  has_synonyms <- !is.null(enrichment_cache) &&
-    nrow(enrichment_cache) > 0 &&
-    "synonyms" %in% names(enrichment_cache)
-
-  # Pre-build dtxsid -> synonyms lookup for O(1) access
-  syn_lookup <- if (has_synonyms) {
-    stats::setNames(enrichment_cache$synonyms, enrichment_cache$dtxsid)
-  } else {
-    character(0)
-  }
-
   # Pre-build column name -> source name map (avoids repeated lookups in loop)
   source_names <- stats::setNames(
     vapply(dtxsid_cols, source_column_name, character(1)),
@@ -957,6 +960,11 @@ classify_auto_resolve <- function(
   held_reason <- cas_conflict_reasons(resolution_state, dtxsid_cols, column_tags, disagree_idx)
   fallback <- qualifier_fallback_holds(resolution_state, dtxsid_cols)
   wqx_conflict <- wqx_evidence_conflicts(resolution_state, dtxsid_cols, disagree_idx)
+
+  if (is.null(scores)) {
+    eligible <- disagree_idx[!fallback[disagree_idx] & !wqx_conflict[disagree_idx] & is.na(held_reason[disagree_idx])]
+    scores <- candidate_score_matrix(resolution_state, enrichment_cache, dtxsid_cols, column_tags, eligible)
+  }
 
   for (i in disagree_idx) {
     if (fallback[i]) {
@@ -979,40 +987,8 @@ classify_auto_resolve <- function(
       next
     }
 
-    # Collect per-candidate scores as a named numeric vector (name = column name)
-    candidate_scores <- numeric(0)
-
-    for (col in dtxsid_cols) {
-      dtxsid_val <- resolution_state[[col]][i]
-      if (is.na(dtxsid_val)) {
-        next
-      }
-
-      pref_col <- source_field_column(col, "preferredName")
-      rank_col <- source_field_column(col, "rank")
-      pref_name <- if (pref_col %in% names(resolution_state)) {
-        resolution_state[[pref_col]][i]
-      } else {
-        NA_character_
-      }
-      rank_val <- if (rank_col %in% names(resolution_state)) {
-        resolution_state[[rank_col]][i]
-      } else {
-        NA_real_
-      }
-
-      synonyms_str <- if (length(syn_lookup) > 0 && dtxsid_val %in% names(syn_lookup)) {
-        syn_lookup[[dtxsid_val]]
-      } else {
-        NA_character_
-      }
-
-      cs <- score_one_candidate(input_name, pref_name, synonyms_str, rank_val)
-      if (!is.na(cs)) {
-        candidate_scores[col] <- cs
-      }
-    }
-
+    candidate_scores <- stats::setNames(scores[i, ], dtxsid_cols)
+    candidate_scores <- candidate_scores[!is.na(candidate_scores)]
     if (length(candidate_scores) == 0) {
       next
     }
