@@ -290,7 +290,7 @@ stage_curate <- function(
         any(grepl("(^|; )error(; |$)", pipeline_result$results[["resolver_lookup_status"]]))
       other_failures <- setdiff(failed, c("resolver", "resolver_ctx", "resolver_service"))
       if (
-        any(failed %in% c("source_identifier", "cichem", "desalt")) ||
+        any(failed %in% c("source_identifier", "cichem", "desalt", "isotope_names")) ||
           (!is.null(chemical_cache_path("resolver")) && length(other_failures))
       ) {
         pipeline_result <- NULL
@@ -305,6 +305,15 @@ stage_curate <- function(
   }
 
   reused <- !is.null(pipeline_result)
+  enrichment_cache <- NULL
+  need_names <- !reused && length(get_pre_resolved_isotope_rows(cleaned)) > 0L
+  if (
+    (isTRUE(postprocess_candidates) || need_names) &&
+      !is.null(enrichment_cache_path) &&
+      file.exists(enrichment_cache_path)
+  ) {
+    enrichment_cache <- readRDS(enrichment_cache_path)
+  }
   if (!reused) {
     message("[headless] Running curation pipeline (chemical search)...")
     if (!is.null(cache_dir)) {
@@ -315,14 +324,19 @@ stage_curate <- function(
       saved <- if (file.exists(lookup_path)) tryCatch(readRDS(lookup_path), error = function(e) NULL)
       comptoxr_version <- comptoxr_cache_version()
       .lookup_cache$lookups <- if (identical(saved$comptoxr_version, comptoxr_version)) saved$lookups else list()
+      .lookup_cache$enrichment <- enrichment_cache
       .lookup_cache$enabled <- TRUE
-      on.exit({
-        .lookup_cache$enabled <- FALSE
-        tmp <- tempfile(tmpdir = shared_dir, fileext = ".rds")
-        saveRDS(list(comptoxr_version = comptoxr_version, lookups = .lookup_cache$lookups), tmp)
-        file.rename(tmp, lookup_path)
-        .lookup_cache$lookups <- list()
-      }, add = TRUE)
+      on.exit(
+        {
+          .lookup_cache$enabled <- FALSE
+          .lookup_cache$enrichment <- NULL
+          tmp <- tempfile(tmpdir = shared_dir, fileext = ".rds")
+          saveRDS(list(comptoxr_version = comptoxr_version, lookups = .lookup_cache$lookups), tmp)
+          file.rename(tmp, lookup_path)
+          .lookup_cache$lookups <- list()
+        },
+        add = TRUE
+      )
     }
     pipeline_result <- run_curation_pipeline(
       cleaned,
@@ -394,11 +408,10 @@ stage_curate <- function(
   state$source_identifier_evidence <- pipeline_result$source_identifier_evidence
   state$identifier_diagnostics <- pipeline_result$identifier_diagnostics
   consensus_summary <- pipeline_result$consensus_summary
-  enrichment_cache <- NULL
   enrichment_failed <- character(0)
-  # Without postprocessing a from-scratch run exports no enrichment columns.
-  if (isTRUE(postprocess_candidates) && !is.null(enrichment_cache_path) && file.exists(enrichment_cache_path)) {
-    enrichment_cache <- readRDS(enrichment_cache_path)
+  # Reading isotope names must not add enrichment columns to the export.
+  if (!isTRUE(postprocess_candidates)) {
+    enrichment_cache <- NULL
   }
 
   if (isTRUE(postprocess_candidates)) {

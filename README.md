@@ -155,6 +155,9 @@ unanswered batches on later runs. It caches `CONVERTED` responses without
 assigning an identity and keeps earlier DSSTox and CTX candidates alongside
 new Chemi results for review.
 
+CONCERT reuses isotope names from batch and shared enrichment caches and
+retries missing names on the next run.
+
 With `desalt = TRUE`, CONCERT batches parent names and reuses exact searches.
 Enrichment caches original, QSAR-ready and MS-ready SMILES. For simple salts,
 CONCERT matches standardized forms against original structures in CICHEM,

@@ -1197,15 +1197,38 @@ record_search_failure <- function(lookup, n_queries, message) {
 # otherwise supply the name (#203). A failed lookup leaves the names NA; the DTXSIDs still stand.
 isotope_preferred_names <- function(ids, lookup_fn) {
   wanted <- unique(ids[!is.na(ids)])
-  details <- tryCatch(lookup_fn(wanted), error = function(e) e)
-  failed <- inherits(details, "error")
-  if (failed || !is.data.frame(details) || !all(c("dtxsid", "preferredName") %in% names(details))) {
-    reason <- if (failed) conditionMessage(details) else "Missing dtxsid or preferredName in the response"
-    message("[pipeline] Isotope name lookup failed, leaving names blank: ", reason)
-    record_search_failure("isotope_names", length(wanted), reason)
-    return(rep(NA_character_, length(ids)))
+  preferred <- function(details, keys) {
+    if (!is.data.frame(details) || !all(c("dtxsid", "preferredName") %in% names(details))) {
+      return(rep(NA_character_, length(keys)))
+    }
+    values <- searchable_name(as.character(details$preferredName))
+    valid <- !is.na(values) & nzchar(trimws(values))
+    values[valid][match(keys, as.character(details$dtxsid[valid]))]
   }
-  as.character(details$preferredName)[match(ids, as.character(details$dtxsid))]
+
+  # Read only complete names. An isotope name alone cannot populate a full
+  # enrichment record or establish that synonyms have already been fetched.
+  result <- preferred(.lookup_cache$enrichment, wanted)
+  missing <- which(is.na(result))
+  if (length(missing)) {
+    shared <- read_chemical_cache(chemical_cache_path("enrichment"), wanted[missing])$rows
+    result[missing] <- preferred(shared, wanted[missing])
+  }
+  missing <- which(is.na(result))
+  if (length(missing)) {
+    details <- tryCatch(lookup_fn(wanted[missing]), error = function(e) e)
+    result[missing] <- preferred(details, wanted[missing])
+    if (anyNA(result)) {
+      reason <- if (inherits(details, "error")) {
+        conditionMessage(details)
+      } else {
+        "Missing dtxsid or preferredName in the response"
+      }
+      message("[pipeline] Isotope name lookup failed, leaving names blank: ", reason)
+      record_search_failure("isotope_names", sum(is.na(result)), reason)
+    }
+  }
+  result[match(ids, wanted)]
 }
 
 collected_search_failures <- function() {
