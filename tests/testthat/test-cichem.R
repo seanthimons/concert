@@ -151,3 +151,83 @@ test_that("curate_headless falls back when a local database is unusable and retr
   withr::local_options(concert.cichem_path = cichem_fixture(dir))
   expect_match(run()$data$searchName, "CICHEM000201822")
 })
+
+test_that("CICHEM reuses hits, ambiguity and misses by snapshot while rechecking current CompTox evidence", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.cichem_path = cichem_fixture(dir), concert.chemical_cache = dir)
+  calls <- list()
+  local_mocked_bindings(cipher_lookup = function(query, path) {
+    calls <<- c(calls, list(query))
+    scytale::cipher_lookup(query, path = path)
+  })
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID9", preferredName = "Other", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function(x, ...) {
+    data <- tibble::tibble(chemical = x)
+    state <- list(
+      cleaning_result = list(cleaned_data = data),
+      clean_data = data,
+      merged_chemical_tags = list(chemical = "Other")
+    )
+    stage_curate(state, ...)$resolution_state
+  }
+  input <- c("BPA", "Shared", "Absent", "Other compound")
+  first <- run(input)
+  expect_identical(first$consensus_dtxsid, c("DTXSID7020182", rep("DTXSID9", 3)))
+  expect_identical(run(rev(input))$consensus_dtxsid, rev(first$consensus_dtxsid))
+  expect_length(calls, 1)
+  mixed <- run(c("Shared", "Bisphenol A", "BPA", "Absent"))
+  expect_identical(calls[[2]], "Bisphenol A")
+  expect_identical(mixed$consensus_dtxsid, c("DTXSID9", "DTXSID7020182", "DTXSID7020182", "DTXSID9"))
+  run("BPA", refresh_cache = TRUE)
+  expect_identical(calls[[3]], "BPA")
+  withr::local_options(concert.cichem_path = cichem_fixture(withr::local_tempdir()))
+  run("BPA")
+  expect_identical(calls[[4]], "BPA")
+  path <- getOption("concert.cichem_path")
+  withr::local_options(concert.cichem_path = FALSE)
+  run("BPA")
+  withr::local_options(concert.cichem_path = path)
+  expect_identical(run("BPA")$source_tier, "exact_tied")
+  expect_length(calls, 4)
+  withr::local_options(concert.chemical_cache = FALSE)
+  run("BPA")
+  expect_identical(calls[[5]], "BPA")
+})
+
+test_that("a failed CICHEM lookup preserves cached CAS hits and retries the missing query", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.cichem_path = cichem_fixture(dir), concert.chemical_cache = dir)
+  calls <- list()
+  local_mocked_bindings(cipher_lookup = function(query, path) {
+    calls <<- c(calls, list(query))
+    if (length(calls) == 2L) {
+      stop("temporary failure")
+    }
+    scytale::cipher_lookup(query, path = path)
+  })
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID7020182", preferredName = "Bisphenol A", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function(name) {
+    run_curation_pipeline(
+      tibble::tibble(chemical = name, cas = "0080-05-7"),
+      list(chemical = "Name", cas = "CASRN")
+    )
+  }
+  run("BPA")
+  partial <- run("Bisphenol A")
+  expect_match(partial$results$searchName_cas, "CICHEM000201822")
+  expect_identical(partial$search_failures$n_queries, 1L)
+  recovered <- run("Bisphenol A")
+  expect_identical(calls[2:3], list("Bisphenol A", "Bisphenol A"))
+  expect_match(recovered$results$searchName_chemical, "CICHEM000201822")
+  expect_equal(nrow(recovered$search_failures), 0)
+})

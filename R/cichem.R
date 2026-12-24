@@ -30,21 +30,37 @@ cichem_matches <- function(dedup, path = cichem_path()) {
     return(NULL)
   }
 
-  hits <- tryCatch(cipher_lookup(queries, path = path), error = function(e) {
-    record_search_failure("cichem", length(queries), conditionMessage(e))
-    message("[CICHEM] Local lookup failed, continuing with CompTox: ", conditionMessage(e))
-    NULL
-  })
+  cache <- chemical_cache_path("cichem", cichem_version(path))
+  saved <- read_chemical_cache(cache, queries)
+  pending <- setdiff(queries, saved$queried)
+  hits <- saved$rows
+  message(sprintf("[lookup cache] CICHEM: %d cached, %d to search", length(saved$queried), length(pending)))
+  if (length(pending)) {
+    fresh <- tryCatch(cipher_lookup(pending, path = path), error = function(e) {
+      record_search_failure("cichem", length(pending), conditionMessage(e))
+      message("[CICHEM] Local lookup failed, continuing with CompTox: ", conditionMessage(e))
+      NULL
+    })
+    if (!is.null(fresh)) {
+      # Store every candidate before ambiguity and conflict checks. Query
+      # positions belong to this call only. Successful misses have no rows.
+      fresh <- fresh[c("query", "cichem_id", "matched_by", "preferred_name", "dtxsids")]
+      names(fresh)[1] <- ".query"
+      checkpoint_chemicals(cache, pending, fresh)
+      hits <- bind_lookup_rows(hits, fresh)
+    }
+  }
   if (!NROW(hits)) {
     return(NULL)
   }
 
   # Test ambiguity before dropping records without an active DTXSID.
-  ambiguous <- duplicated(hits$query_index) | duplicated(hits$query_index, fromLast = TRUE)
+  ambiguous <- duplicated(hits$.query) | duplicated(hits$.query, fromLast = TRUE)
   hits <- hits[!ambiguous & lengths(hits$dtxsids) == 1L, , drop = FALSE]
   if (!nrow(hits)) {
     return(NULL)
   }
+  hits <- hits[order(match(hits$.query, queries)), , drop = FALSE]
   ids <- as.character(unlist(hits$dtxsids, use.names = FALSE))
   keep <- grepl("^DTXSID[0-9]+$", ids)
   if (!any(keep)) {
@@ -52,7 +68,7 @@ cichem_matches <- function(dedup, path = cichem_path()) {
   }
   hits <- hits[keep, , drop = FALSE]
   matched <- tibble::tibble(
-    searchValue = hits$query,
+    searchValue = hits$.query,
     dtxsid = ids[keep],
     preferredName = hits$preferred_name,
     searchName = paste0(hits$cichem_id, " (", hits$matched_by, ")"),
@@ -95,8 +111,7 @@ search_cas_columns <- function(values, local) {
 
 # Avoid hashing several gigabytes on each review pass. scytale writes the
 # verified digest next to its download. Standalone files use file metadata.
-cichem_version <- function() {
-  path <- cichem_path()
+cichem_version <- function(path = cichem_path()) {
   if (is.null(path)) {
     return(NULL)
   }
