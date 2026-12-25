@@ -330,8 +330,8 @@ search_equal_singly <- function(queries, get_fn) {
   out
 }
 
-# The single-name GET returns all top hits, including alternatives to a local match.
-top_name_hits <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
+# Keep all GET ranks for shadow comparisons before selecting the best hits.
+individual_name_hits <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
   empty <- equal_rows(NULL, character())
   names <- unique(names[!is.na(names)])
   if (length(names) == 0) {
@@ -354,8 +354,15 @@ top_name_hits <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
   if (is.null(hits) || nrow(hits) == 0) {
     return(empty)
   }
+  hits
+}
+
+top_name_hits <- function(hits) {
+  hits <- dplyr::filter(hits, !is.na(dtxsid), !is.na(rank))
+  if (!nrow(hits)) {
+    return(hits)
+  }
   hits |>
-    dplyr::filter(!is.na(dtxsid), !is.na(rank)) |>
     dplyr::group_by(searchValue) |>
     dplyr::filter(rank == min(rank)) |>
     dplyr::distinct(searchValue, dtxsid, .keep_all = TRUE) |>
@@ -364,7 +371,7 @@ top_name_hits <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
 }
 
 find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
-  top_name_hits(names, get_fn) |>
+  top_name_hits(individual_name_hits(names, get_fn)) |>
     dplyr::group_by(searchValue) |>
     dplyr::filter(dplyr::n() > 1) |>
     dplyr::summarise(
@@ -1679,7 +1686,7 @@ run_curation_pipeline <- function(
     resolved_df <- pubchem_pass(resolved_df, column_tags, original_data, desalt)
   }
   # Return full pipeline result
-  list(
+  result <- list(
     results = resolved_df,
     source_identifier_evidence = source_result$evidence,
     identifier_diagnostics = identifier_diagnostics,
@@ -1704,6 +1711,10 @@ run_curation_pipeline <- function(
       n_error = n_error
     )
   )
+  if (shadow_name_ties()) {
+    result$tie_shadow <- local$tie_shadow %||% tie_shadow_report()
+  }
+  result
 }
 
 # ============================================================================

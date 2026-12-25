@@ -74,7 +74,8 @@ cichem_matches <- function(dedup, path = cichem_path()) {
     searchName = paste0(hits$cichem_id, " (", hits$matched_by, ")"),
     rank = NA_integer_
   )
-  matched <- check_cichem_conflicts(matched)
+  checked <- check_cichem_conflicts(matched)
+  matched <- checked$matched
   name_hits <- matched[matched$searchValue %in% dedup$unique_names, ]
   # A synonym shaped like a CAS number cannot validate a CAS column.
   by_cas <- matched[grepl("(^|, )casrn(, |$)", hits$matched_by), ]
@@ -83,7 +84,7 @@ cichem_matches <- function(dedup, path = cichem_path()) {
   by_cas$searchValue <- dedup$unique_cas[!is.na(pos)]
   by_cas$source_tier <- dplyr::if_else(is.na(by_cas$dtxsid), "exact_tied", "cas")
   message(sprintf("[CICHEM] Local matches for %d names and %d CAS numbers", nrow(name_hits), nrow(by_cas)))
-  list(names = name_hits, cas = by_cas)
+  list(names = name_hits, cas = by_cas, tie_shadow = checked$tie_shadow)
 }
 
 search_cas_columns <- function(values, local) {
@@ -139,16 +140,34 @@ check_cichem_conflicts <- function(matched) {
     }
   )
   if (!NROW(bulk) || !"dtxsid" %in% names(bulk)) {
-    return(matched)
+    return(list(matched = matched))
   }
   prior <- equal_rows(bulk, bulk$searchValue)
   prior <- prior[prior$searchValue %in% queries & !is.na(prior$dtxsid), ]
-  checks <- prior$searchValue[which(prior$rank > 9)]
-  checks <- setdiff(checks, local_cichem_ties(checks, bulk, matched))
+  checks <- unique(prior$searchValue[which(prior$rank > 9)])
+  audit <- NULL
   if (length(checks)) {
-    prior <- dplyr::bind_rows(prior, top_name_hits(checks))
+    shadow <- shadow_name_ties()
+    if (shadow || isTRUE(getOption("concert.local_name_ties"))) {
+      cached <- lookup_store("search_equal_by_query", checks)$queried
+      candidates <- if (shadow) checks else setdiff(checks, cached)
+      local <- local_cichem_ties(candidates, bulk, matched)
+      if (!shadow) checks <- setdiff(checks, local$verified)
+    }
+    if (length(checks)) {
+      hits <- individual_name_hits(checks)
+      top <- top_name_hits(hits)
+      if (shadow) {
+        audit <- tie_shadow_report(checks, matched, prior, local, cached, hits, top)
+      }
+      prior <- dplyr::bind_rows(prior, top)
+    }
   }
-  pos <- match(prior$searchValue, queries)
+  list(matched = apply_cichem_conflicts(matched, prior), tie_shadow = audit)
+}
+
+apply_cichem_conflicts <- function(matched, prior) {
+  pos <- match(prior$searchValue, matched$searchValue)
   other <- which(prior$dtxsid != matched$dtxsid[pos])
   if (!length(other)) {
     return(matched)
@@ -171,29 +190,63 @@ check_cichem_conflicts <- function(matched) {
 # Only replace an uncached synonym GET when all three sources independently
 # identify just one substance. Never cache a local inference as a GET answer.
 local_cichem_ties <- function(checks, bulk, matched) {
-  if (!length(checks) || !isTRUE(getOption("concert.local_name_ties", FALSE))) {
-    return(character())
-  }
-  eligible <- setdiff(checks, lookup_store("search_equal_by_query", checks)$queried)
   duplicate <- duplicated(bulk$searchValue) | duplicated(bulk$searchValue, fromLast = TRUE)
   synonym <- bulk[["searchName"]] %in%
     c("Expert Validated Synonym", "Synonym from Valid Source", "Synonym", "Systematic Name")
   agreed <- bulk$dtxsid == matched$dtxsid[match(bulk$searchValue, matched$searchValue)]
-  queries <- bulk$searchValue[which(!duplicate & synonym & agreed & bulk$searchValue %in% eligible)]
+  queries <- bulk$searchValue[which(!duplicate & synonym & agreed & bulk$searchValue %in% checks)]
   if (!length(queries)) {
-    return(character())
+    return(NULL)
   }
 
   hits <- tryCatch(dsstox_name_hits(queries), error = function(e) NULL)
   if (!NROW(hits)) {
-    return(character())
+    return(NULL)
   }
   ids <- unique(hits[c("searchValue", "dtxsid")])
   single <- !duplicated(ids$searchValue) & !duplicated(ids$searchValue, fromLast = TRUE)
   same <- ids$dtxsid == matched$dtxsid[match(ids$searchValue, matched$searchValue)]
   verified <- ids$searchValue[which(single & same & ids$searchValue %in% queries)]
   message(sprintf("[CICHEM] Local DSSTox confirmed %d of %d eligible tie checks", length(verified), length(queries)))
-  verified
+  list(verified = verified, ids = ids)
+}
+
+shadow_name_ties <- function() identical(getOption("concert.local_name_ties"), "shadow")
+
+# Compare distinct IDs across all returned ranks, but count only top-ranked
+# alternatives as conflicts. An absent GET is never evidence of agreement.
+tie_shadow_report <- function(
+  checks = character(),
+  matched = NULL,
+  post = NULL,
+  local = NULL,
+  cached = NULL,
+  hits = NULL,
+  top = NULL
+) {
+  ids <- function(rows) {
+    if (!NROW(rows)) {
+      return(rep(NA_character_, length(checks)))
+    }
+    join_query_results(split(rows$dtxsid, rows$searchValue)[checks])
+  }
+  extra <- if (NROW(hits)) dplyr::anti_join(hits, post, by = c("searchValue", "dtxsid"))
+  confirmed <- checks %in% top$searchValue
+  alternatives <- which(top$dtxsid != matched$dtxsid[match(top$searchValue, matched$searchValue)])
+  tibble::tibble(
+    query = checks,
+    cichem_dtxsid = as.character(matched$dtxsid[match(checks, matched$searchValue)]),
+    post_dtxsids = ids(post),
+    dsstox_dtxsids = ids(local$ids),
+    get_dtxsids = ids(hits),
+    get_top_dtxsids = ids(top),
+    extra_dtxsids = ids(extra),
+    get_cached = checks %in% cached,
+    eligible = checks %in% local$verified & !grepl("/", checks, fixed = TRUE),
+    would_skip = eligible & !get_cached,
+    get_verified = confirmed,
+    missed_conflict = dplyr::if_else(eligible & confirmed, checks %in% top$searchValue[alternatives], NA)
+  )
 }
 
 local_tie_version <- function() {

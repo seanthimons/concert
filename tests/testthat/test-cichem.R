@@ -351,3 +351,38 @@ test_that("local tie checks need three unique agreeing IDs and preserve earlier 
   withr::local_options(concert.chemical_cache = FALSE)
   expect_true(all(is.na(stage_curate(state)$resolution_state$consensus_dtxsid)))
 })
+
+test_that("shadow mode distinguishes extra GET results from conflicts without changing curation", {
+  withr::local_options(concert.cichem_path = cichem_fixture(withr::local_tempdir()), concert.chemical_cache = FALSE)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID7020182", rank = 10L, searchName = "Synonym")
+    },
+    ct_chemical_search_equal = function(query) {
+      tibble::tibble(
+        searchValue = rep(query, each = 2L),
+        dtxsid = rep(c("DTXSID7020182", "DTXSID9"), length(query)),
+        rank = as.integer(ifelse(searchValue == "BPA" & dtxsid == "DTXSID9", 12, 10)),
+        preferredName = "Other"
+      )
+    },
+    dss_connect = function() TRUE,
+    dss_resolve = function(query, ...) {
+      tibble::tibble(input = query, DTXSID = "DTXSID7020182", PREFERRED_NAME = "Bisphenol A", matched_on = "IDENTIFIER")
+    },
+    .package = "ComptoxR"
+  )
+  run <- function() run_curation_pipeline(tibble::tibble(term = c("Bisphenol A", "BPA", "BPA")), list(term = "Other"))
+  baseline <- run()
+  expect_null(baseline$tie_shadow)
+  withr::local_options(concert.local_name_ties = "shadow")
+  result <- run()
+  expect_identical(result$results, baseline$results)
+  expect_identical(result$results$consensus_dtxsid, c(NA_character_, "DTXSID7020182", "DTXSID7020182"))
+  audit <- result$tie_shadow
+  expect_identical(audit$query, c("Bisphenol A", "BPA"))
+  expect_identical(audit$would_skip, c(TRUE, TRUE))
+  expect_identical(audit$extra_dtxsids, rep("DTXSID9", 2))
+  expect_identical(audit$get_top_dtxsids, c("DTXSID7020182; DTXSID9", "DTXSID7020182"))
+  expect_identical(audit$missed_conflict, c(TRUE, FALSE))
+})
