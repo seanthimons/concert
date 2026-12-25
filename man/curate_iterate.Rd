@@ -54,6 +54,14 @@ When no rows are pending it also writes the curated workbook (and ToxVal
 files when \code{harmonize} is set). Re-run after editing \code{decisions.R} until
 \code{status.md} reports \code{done: TRUE}.
 }
+\section{Early review}{
+
+With \code{desalt = TRUE}, the preliminary CSVs in \verb{out_dir/early-review/}
+include salt-name candidates but omit the structure-parent columns.
+With \code{defer_pubchem = TRUE}, the same preliminary review also precedes
+PubChem. Use the main output directory for final evidence and completion.
+}
+
 \section{Shadow mode}{
 
 Set \code{options(concert.local_name_ties = "shadow")} before running to

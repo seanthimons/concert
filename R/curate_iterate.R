@@ -812,6 +812,11 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #'   before looking up PubChem evidence. The final pass uses the same cleaned
 #'   input and search cache. Only the final pass writes the run lock, replay
 #'   script, mapping and exports. Ignored when checking the lock.
+#' @section Early review:
+#' With `desalt = TRUE`, the preliminary CSVs in `out_dir/early-review/`
+#' include salt-name candidates but omit the structure-parent columns.
+#' With `defer_pubchem = TRUE`, the same preliminary review also precedes
+#' PubChem. Use the main output directory for final evidence and completion.
 #' @section Shadow mode:
 #' Set `options(concert.local_name_ties = "shadow")` before running to
 #' compare the local shortcut with individual CompTox checks. Each review
@@ -893,6 +898,9 @@ curate_iterate <- function(
       postprocess_candidates = TRUE,
       cache_dir = cache_dir
     )
+    # Keep the salt-name search above. Only structure enrichment waits
+    # until the review tables and final identity decisions are available.
+    state$desalt <- FALSE
     stage_review(
       state,
       accept_suggestions = d$accept_suggestions,
@@ -922,15 +930,22 @@ curate_iterate <- function(
       value_corrections = d$value_corrections,
       cleaning_steps = d$cleaning_steps
     )
-    if (isTRUE(defer_pubchem) && d$pubchem) {
+    wait_for_pubchem <- isTRUE(defer_pubchem) && d$pubchem
+    reviewed <- review(state, pubchem = d$pubchem && !wait_for_pubchem)
+    if (wait_for_pubchem || d$desalt) {
       early_dir <- file.path(out_dir, "early-review")
-      early <- review(state, pubchem = FALSE)
       fs::dir_create(early_dir)
-      write_iteration_tables(early, pending_rows(early), early_dir)
+      write_iteration_tables(reviewed, pending_rows(reviewed), early_dir)
       message("[iterate] Early review available in ", early_dir)
-      rm(early)
     }
-    state <- review(state, pubchem = d$pubchem)
+    if (wait_for_pubchem) {
+      reviewed <- review(state, pubchem = TRUE)
+    }
+    state <- reviewed
+    state$desalt <- d$desalt
+    if (d$desalt) {
+      state <- review_structure_parents(state)
+    }
     stage_harmonize(
       state,
       harmonize = d$harmonize,

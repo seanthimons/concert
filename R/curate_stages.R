@@ -650,37 +650,11 @@ stage_review <- function(
   }
 
   # Parents follow the final DTXSIDs, so they run after every review edit.
-  if (isTRUE(state$desalt)) {
-    path <- state$parent_cache_path
-    cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
-    parents <- add_structure_parents(
-      rs,
-      cache,
-      state$desalt_workflows,
-      refresh_cache = state$refresh_parent_cache,
-      enrichment_cache = state$enrichment_cache
-    )
-    rs <- parents$data
-    if (!is.null(path)) saveRDS(parents$cache, path)
-    # Loud, not strict, like a degraded search: the run still finishes.
-    n_failed <- structure_parent_error_rows(rs)
-    failures <- state$search_failures
-    state$search_failures <- dplyr::bind_rows(
-      failures[failures$lookup != "structure_parent", ],
-      if (n_failed) tibble::tibble(lookup = "structure_parent", n = n_failed, unit = "rows")
-    )
-    if (n_failed) {
-      degraded <- sprintf(
-        "Structure parent lookup or standardization failed for %d rows; their parent_status is \"error\". %s",
-        n_failed,
-        "Rerun to retry them."
-      )
-      message("[headless] ", degraded)
-      warning(degraded, call. = FALSE)
-    }
-  }
-
   state$resolution_state <- rs
+  if (isTRUE(state$desalt)) {
+    state <- review_structure_parents(state)
+    rs <- state$resolution_state
+  }
   if (changed) {
     state$consensus_summary <- recalc_consensus_summary(rs)
   }
@@ -704,6 +678,41 @@ stage_review <- function(
     state$candidate_review <- do.call(build_candidate_review, args)
   }
   state$accepted_identity_state <- identity_review_state(rs)
+  state
+}
+
+review_structure_parents <- function(state) {
+  rs <- state$resolution_state
+  path <- state$parent_cache_path
+  cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
+  parents <- add_structure_parents(
+    rs,
+    cache,
+    state$desalt_workflows,
+    refresh_cache = state$refresh_parent_cache,
+    enrichment_cache = state$enrichment_cache
+  )
+  rs <- parents$data
+  if (!is.null(path)) {
+    saveRDS(parents$cache, path)
+  }
+  # Loud, not strict, like a degraded search: the run still finishes.
+  n_failed <- structure_parent_error_rows(rs)
+  failures <- state$search_failures
+  state$search_failures <- dplyr::bind_rows(
+    failures[failures$lookup != "structure_parent", ],
+    if (n_failed) tibble::tibble(lookup = "structure_parent", n = n_failed, unit = "rows")
+  )
+  if (n_failed) {
+    degraded <- sprintf(
+      "Structure parent lookup or standardization failed for %d rows; their parent_status is \"error\". %s",
+      n_failed,
+      "Rerun to retry them."
+    )
+    message("[headless] ", degraded)
+    warning(degraded, call. = FALSE)
+  }
+  state$resolution_state <- rs
   state
 }
 

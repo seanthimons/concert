@@ -102,3 +102,48 @@ test_that("the default and a disabled PubChem search both skip the early pass", 
   expect_identical(calls, 1L)
   expect_false(dir.exists(file.path(dir, "early-review")))
 })
+
+test_that("curate_iterate publishes pending rows and salt-name evidence before standardizing structures", {
+  dir <- withr::local_tempdir()
+  file <- file.path(dir, "decisions.R")
+  input <- file.path(dir, "input.csv")
+  writeLines(c("chemical,result", "Knowncompound,5", "Unmatchedname hydrochloride,6"), input)
+  writeLines(
+    c(
+      sprintf("input_path <- %s", deparse(input)),
+      'tag_map <- list(chemical = "Name")',
+      "header_row <- 1L",
+      "desalt <- TRUE"
+    ),
+    file
+  )
+  early <- file.path(dir, "early-review")
+  ready <- FALSE
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      ids <- c(Knowncompound = "DTXSID11", Unmatchedname = "DTXSID22")
+      tibble::tibble(searchValue = query, dtxsid = unname(ids[query]), preferredName = query, rank = 9L)
+    },
+    ct_chemical_detail_search_by_dtxsid_bulk = function(ids, ...) {
+      tibble::tibble(dtxsid = ids, preferredName = "Knowncompound")
+    },
+    ct_chemical_synonym_search_by_dtxsid_bulk = function(ids) tibble::tibble(dtxsid = ids),
+    dss_connect = function(...) NULL,
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      if ("DTXSID11" %in% ids) {
+        ready <<- file.exists(file.path(early, "pending.csv")) && !file.exists(file.path(dir, "run_lock.json"))
+        return(list(list(result = "FOUND", chemical = list(sid = "DTXSID11", smiles = "CCO"))))
+      }
+      lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
+    },
+    .package = "ComptoxR"
+  )
+  run <- curate_iterate(file, verbose = FALSE)
+  expect_true(ready)
+  expect_identical(run$pending$parent_dtxsid_candidates, "DTXSID22")
+  expect_identical(readLines(file.path(early, "pending.csv")), readLines(file.path(dir, "pending.csv")))
+  expect_false("parent_status_qsar_ready" %in% names(utils::read.csv(file.path(early, "identity_review.csv"))))
+  expect_identical(run$state$resolution_state$parent_status_qsar_ready[1], "self")
+  expect_false(file.exists(file.path(early, "run_lock.json")))
+  expect_true(curate_iterate(file, check_lock = TRUE)$current)
+})
