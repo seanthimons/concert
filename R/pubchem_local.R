@@ -95,7 +95,12 @@ pubchem_snapshot <- function() {
     return(NULL)
   }
   info <- file.info(path)
-  list(path = path, size = info$size, modified = as.numeric(info$mtime))
+  list(
+    path = path,
+    size = info$size,
+    modified = as.numeric(info$mtime),
+    endpoint = ComptoxR::pubchem_server(url_only = TRUE)
+  )
 }
 
 pubchem_local_search <- function(queries) {

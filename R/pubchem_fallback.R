@@ -226,8 +226,21 @@ add_pubchem_candidates <- function(
   }
   live <- is.null(recorded) && identical(search_fn, pubchem_name_search)
   local <- if (live) pubchem_local_search(todo)
-  for (chunk in split(todo, ceiling(seq_along(todo) / 100L))) {
-    for (query in chunk) {
+  bulk <- if (live) pubchem_online_batch(todo, local)
+  ready <- c(unlist(local$answers, use.names = TRUE), bulk$answers)
+  verify <- c(local$verify, bulk$verify)
+  if (length(ready)) {
+    found <- ready[nzchar(ready)]
+    cid_results[names(found)] <- as.list(found)
+    statuses[names(found)] <- "hit"
+  }
+  pending <- setdiff(todo, names(ready))
+  chunks <- split(pending, ceiling(seq_along(pending) / 100L))
+  if (length(ready)) {
+    chunks <- c(list(names(ready)), chunks)
+  }
+  for (chunk in chunks) {
+    for (query in setdiff(chunk, names(ready))) {
       if (!is.null(recorded)) {
         evidence <- recorded[[query]]
         statuses[query] <- if (is.null(evidence)) "pending" else evidence$status
@@ -235,12 +248,7 @@ add_pubchem_candidates <- function(
         candidate_results[query] <- list(evidence$candidates)
         next
       }
-      if (query %in% names(local$answers)) {
-        cid_results[[query]] <- local$answers[[query]]
-        statuses[query] <- "hit"
-        next
-      }
-      hits <- if (query %in% local$verify) {
+      hits <- if (query %in% verify) {
         pubchem_response(pubchem_form_search(query))
       } else {
         pubchem_response(search_fn(query, type = "name"))
