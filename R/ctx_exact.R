@@ -119,10 +119,14 @@ ctx_batch_post <- function(query, limit) {
       function(r) if (inherits(r, "httr2_response")) as.integer(httr2::resp_status(r)) else 0L,
       integer(1)
     )
-    if (any(status %in% c(401, 403))) {
+    if (any(status == 401L)) {
       stop("CompTox rejected the exact search credentials.")
     }
     results[window] <- Map(ctx_batch_rows, responses, chunks[window])
+    # A 403 can affect one body while the same key succeeds for another.
+    if (all(status == 403L)) {
+      break
+    }
     busy <- status %in% c(0, 429, 500, 502, 503, 504)
     if (any(busy)) {
       delays <- vapply(
