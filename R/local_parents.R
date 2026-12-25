@@ -27,11 +27,27 @@ cichem_parent_hits <- function(targets) {
   )
 }
 
-# Older installations have the original structures only. Read the new
-# properties table when present, without initiating an install or update.
+# Use the properties table when present. Long-form builds can also store
+# standardized structures. Accept only a unique value for each workflow.
 dsstox_source_forms <- function(con, ids) {
   if (!DBI::dbExistsTable(con, "dsstox_properties")) {
-    return(NULL)
+    return(DBI::dbGetQuery(
+      con,
+      "
+      WITH forms AS (
+        SELECT DTXSID, parent_col, min(d.values) AS form
+        FROM dsstox d SEMI JOIN unnest($1::VARCHAR[]) AS t(id) ON d.DTXSID = t.id
+        WHERE parent_col IN ('SMILES', 'QSAR_READY_SMILES', 'MS_READY_SMILES')
+        GROUP BY DTXSID, parent_col HAVING count(DISTINCT d.values) = 1
+      )
+      SELECT DTXSID AS dtxsid,
+        max(form) FILTER (WHERE parent_col = 'SMILES') AS smiles,
+        max(form) FILTER (WHERE parent_col = 'QSAR_READY_SMILES') AS qsarReadySmiles,
+        max(form) FILTER (WHERE parent_col = 'MS_READY_SMILES') AS msReadySmiles
+      FROM forms GROUP BY DTXSID
+      HAVING smiles IS NOT NULL AND (qsarReadySmiles IS NOT NULL OR msReadySmiles IS NOT NULL)",
+      params = list(list(unname(ids)))
+    ))
   }
   DBI::dbGetQuery(
     con,

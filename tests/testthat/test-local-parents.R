@@ -151,6 +151,17 @@ test_that("headless review uses rebuilt DSSTox properties and sends only ambiguo
   expect_length(remote, 5)
   DBI::dbExecute(db, "DROP TABLE dsstox_properties")
   expect_identical(run()$parent_dtxsid_qsar_ready, rep("DTXSID99", 5))
+  # Some builds store standardized forms in the long lookup table.
+  DBI::dbExecute(
+    db,
+    "INSERT INTO dsstox VALUES
+    ('DTXSID11','QSAR_READY_SMILES','CC(O)=O'),
+    ('DTXSID11','MS_READY_SMILES','CC(O)=O'),
+    ('DTXSID11','MS_READY_SMILES','CC(=O)O')"
+  )
+  long <- run()
+  expect_identical(long$parent_dtxsid_qsar_ready[1], "DTXSID21")
+  expect_identical(long$parent_dtxsid_ms_ready[1], "DTXSID99")
 })
 
 test_that("headless review shares transformations but classifies each original salt separately", {
