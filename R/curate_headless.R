@@ -166,6 +166,7 @@
 #'       }
 #'     }
 #'   }
+#'   Shadow mode also returns `tie_shadow` as described in [run_curation_pipeline()].
 #'
 #' @export
 #' @importFrom tools file_ext

@@ -1321,6 +1321,21 @@ search_failure_message <- function(summary, hint) {
 #' projects for the current OS user. See [curate_headless()] for cache controls.
 #' Set `options(concert.chemical_cache = FALSE)` to opt out.
 #'
+#' **Shadow mode**
+#' Set `options(concert.local_name_ties = "shadow")` to evaluate the local
+#' DSSTox shortcut while keeping normal individual CompTox checks and cache
+#' reuse. The default (`FALSE`) runs those checks without the comparison.
+#' `TRUE` enables the shortcut. These settings do not add a consensus vote.
+#'
+#' In `tie_shadow`, `eligible` predicts which names qualify on a cold run.
+#' `would_skip` excludes names with a cached GET answer. Counts refer to
+#' result rows for each name. `extra_dtxsids` lists IDs returned only by GET,
+#' including lower-ranked hits. `missed_conflict` flags an eligible name with
+#' a best-ranked GET alternative, even when replaying saved evidence. It is
+#' `NA` for ineligible names or when no ranked GET result was available
+#' (`get_verified = FALSE`). A matching result measures agreement with the
+#' full search and does not establish the correct chemical identity.
+#'
 #' @param clean_data The cleaned data frame (data_store$clean)
 #' @param column_tags Named list (col_name -> "Name"|"CASRN"|"Other"|"Synonym").
 #'   A "Synonym" column holds `;`-separated extra names for the row's own
@@ -1351,7 +1366,9 @@ search_failure_message <- function(summary, hint) {
 #'   fingerprints; the matcher's `match_distance` remains numeric.
 #' @return List with results, dedup_summary, search_summary, consensus_summary,
 #'   synonym_diagnostics (columns that look comma-delimited), and
-#'   search_failures (lookups whose API call failed; see [search_failure_summary()])
+#'   search_failures (lookups whose API call failed; see [search_failure_summary()]).
+#'   In shadow mode a full run also returns `tie_shadow`, one row per distinct
+#'   CICHEM name selected for an individual CompTox tie check.
 #' @export
 run_curation_pipeline <- function(
   clean_data,

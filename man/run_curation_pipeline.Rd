@@ -63,7 +63,9 @@ fingerprints; the matcher's \code{match_distance} remains numeric.}
 \value{
 List with results, dedup_summary, search_summary, consensus_summary,
 synonym_diagnostics (columns that look comma-delimited), and
-search_failures (lookups whose API call failed; see \code{\link[=search_failure_summary]{search_failure_summary()}})
+search_failures (lookups whose API call failed; see \code{\link[=search_failure_summary]{search_failure_summary()}}).
+In shadow mode a full run also returns \code{tie_shadow}, one row per distinct
+CICHEM name selected for an individual CompTox tie check.
 }
 \description{
 When a local CICHEM database is available, scytale looks up names and
@@ -83,4 +85,19 @@ exact lookup without the qualifier. The original name stays intact. A
 Exact queries, resolver responses and PubChem evidence are shared across
 projects for the current OS user. See \code{\link[=curate_headless]{curate_headless()}} for cache controls.
 Set \code{options(concert.chemical_cache = FALSE)} to opt out.
+
+\strong{Shadow mode}
+Set \code{options(concert.local_name_ties = "shadow")} to evaluate the local
+DSSTox shortcut while keeping normal individual CompTox checks and cache
+reuse. The default (\code{FALSE}) runs those checks without the comparison.
+\code{TRUE} enables the shortcut. These settings do not add a consensus vote.
+
+In \code{tie_shadow}, \code{eligible} predicts which names qualify on a cold run.
+\code{would_skip} excludes names with a cached GET answer. Counts refer to
+result rows for each name. \code{extra_dtxsids} lists IDs returned only by GET,
+including lower-ranked hits. \code{missed_conflict} flags an eligible name with
+a best-ranked GET alternative, even when replaying saved evidence. It is
+\code{NA} for ineligible names or when no ranked GET result was available
+(\code{get_verified = FALSE}). A matching result measures agreement with the
+full search and does not establish the correct chemical identity.
 }

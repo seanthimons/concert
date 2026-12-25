@@ -213,6 +213,7 @@ comptoxr_cache_version <- function() as.character(utils::packageVersion("Comptox
 #' @inheritParams curate_headless
 #' @return The state with `resolution_state`, `consensus_summary`,
 #'   `enrichment_cache`, `enrichment_failed`, and `script_baseline_state` added.
+#'   Shadow mode also adds `tie_shadow` as described in [run_curation_pipeline()].
 #' @export
 stage_curate <- function(
   state,

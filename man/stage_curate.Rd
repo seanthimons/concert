@@ -57,6 +57,7 @@ update the user cache without clearing unrelated entries.}
 \value{
 The state with \code{resolution_state}, \code{consensus_summary},
 \code{enrichment_cache}, \code{enrichment_failed}, and \code{script_baseline_state} added.
+Shadow mode also adds \code{tie_shadow} as described in \code{\link[=run_curation_pipeline]{run_curation_pipeline()}}.
 }
 \description{
 Stage 3: run the CompTox curation search and optional candidate postprocessing

@@ -250,6 +250,7 @@ detection, media, duration, and date fields
 }
 }
 }
+Shadow mode also returns \code{tie_shadow} as described in \code{\link[=run_curation_pipeline]{run_curation_pipeline()}}.
 }
 \description{
 Runs the complete CONCERT curation pipeline - file read, frontmatter

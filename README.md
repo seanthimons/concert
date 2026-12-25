@@ -61,6 +61,21 @@ CompTox and local DSSTox all return the same single DTXSID. CONCERT still
 uses cached individual results and checks CompTox if DSSTox is unavailable
 or ambiguous.
 
+This example tests the shortcut while keeping the usual individual checks.
+
+```r
+options(concert.local_name_ties = "shadow")
+review <- concert::curate_iterate("output/loop/decisions.R")
+subset(review$state$tie_shadow, missed_conflict %in% TRUE)
+options(concert.local_name_ties = FALSE) # Restore the default
+```
+
+See `status.md` for totals and `tie_shadow.csv` for each name. `eligible`
+marks names that qualify on a cold run and `would_skip` excludes cached GETs.
+`extra_dtxsids` includes lower-ranked GET results. Only a top-ranked
+alternative can flag `missed_conflict`. A blank means the name was ineligible
+or lacked a ranked GET result. The report contains query text and IDs.
+
 ### CompTox API key
 
 Curation queries the EPA CompTox APIs and needs a free key. Register at
