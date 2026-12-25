@@ -239,8 +239,15 @@ concert::curate_iterate("output/loop/decisions.R", defer_parents = TRUE)
 
 With `pubchem <- TRUE`, you can also set `defer_pubchem = TRUE` to
 [defer PubChem evidence](vignettes/headless-curation.Rmd#re-running-after-review-edits).
-Use either flag alone or both together for one preliminary review. The
-main output directory contains the final evidence and run lock.
+Use either flag alone or both together for one preliminary review. With
+both deferrals enabled and `callr` installed, CONCERT can run large Chemi
+structure standardization batches alongside PubChem lookups. If the
+background worker is unavailable, the lookups run sequentially.
+
+The preliminary and final reviews share one primary search. If any lookups
+still fail after automatic retries, CONCERT lists them in `status.md`.
+Rerun `curate_iterate()` after the service recovers to retry them. The main
+output directory contains the final evidence and run lock.
 
 ### Replay scripts
 
