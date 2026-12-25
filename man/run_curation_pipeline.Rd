@@ -69,7 +69,8 @@ search_failures (lookups whose API call failed; see \code{\link[=search_failure_
 When a local CICHEM database is available, scytale looks up names and
 validated CAS numbers first. Only a single matching chemical with one active
 DTXSID can supply a local hit. Ambiguous and missing matches go to CompTox.
-Conflicts with saved CompTox hits use the existing tied-candidate rules.
+CONCERT cross-checks local hits against CompTox and retains conflicting
+identities as tied candidates, even on the first search.
 Set \code{options(concert.cichem_path = FALSE)} to disable local search, or set
 it to an extracted CICHEM DuckDB file to select a specific snapshot.
 }

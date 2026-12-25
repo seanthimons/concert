@@ -74,7 +74,7 @@ cichem_matches <- function(dedup, path = cichem_path()) {
     searchName = paste0(hits$cichem_id, " (", hits$matched_by, ")"),
     rank = NA_integer_
   )
-  matched <- retain_cached_conflicts(matched)
+  matched <- check_cichem_conflicts(matched)
   name_hits <- matched[matched$searchValue %in% dedup$unique_names, ]
   # A synonym shaped like a CAS number cannot validate a CAS column.
   by_cas <- matched[grepl("(^|, )casrn(, |$)", hits$matched_by), ]
@@ -127,27 +127,27 @@ cichem_version <- function(path = cichem_path()) {
   paste(utils::packageVersion("scytale"), basename(path), sha, sep = "|")
 }
 
-# Use existing tie handling when earlier evidence points to another identity.
-# Reading the stores here must never start a new request.
-retain_cached_conflicts <- function(matched) {
-  bulk <- lookup_store("search_equal_bulk", matched$searchValue)$rows
+# Cross-check local hits even when no previous CompTox search populated the cache.
+check_cichem_conflicts <- function(matched) {
+  queries <- matched$searchValue
+  bulk <- tryCatch(
+    cached_lookup("search_equal_bulk", queries, ComptoxR::ct_chemical_search_equal_bulk, "cichem_conflict"),
+    error = function(e) {
+      saved <- lookup_store("search_equal_bulk", queries)
+      record_search_failure("cichem_conflict", length(setdiff(queries, saved$queried)), conditionMessage(e))
+      saved$rows
+    }
+  )
   if (!NROW(bulk) || !"dtxsid" %in% names(bulk)) {
     return(matched)
   }
-  prior <- bulk[bulk$.query %in% matched$searchValue & !is.na(bulk$dtxsid), ]
-  if (!nrow(prior)) {
-    return(matched)
-  }
-  checks <- prior$.query[which(prior[["rank"]] > 9)]
+  prior <- equal_rows(bulk, bulk$searchValue)
+  prior <- prior[prior$searchValue %in% queries & !is.na(prior$dtxsid), ]
+  checks <- prior$searchValue[which(prior$rank > 9)]
   if (length(checks)) {
-    single <- lookup_store("search_equal_by_query", checks)$rows
-    if (NROW(single)) {
-      keep <- single$.query %in% checks & !is.na(single$dtxsid) & !is.na(single$rank)
-      top <- dplyr::slice_min(single[keep, ], rank, by = ".query")
-      prior <- dplyr::bind_rows(prior, top)
-    }
+    prior <- dplyr::bind_rows(prior, top_name_hits(checks))
   }
-  pos <- match(prior$.query, matched$searchValue)
+  pos <- match(prior$searchValue, queries)
   other <- which(prior$dtxsid != matched$dtxsid[pos])
   if (!length(other)) {
     return(matched)
@@ -155,7 +155,7 @@ retain_cached_conflicts <- function(matched) {
   conflicts <- tibble::tibble(
     pos = pos[other],
     dtxsid = prior$dtxsid[other],
-    name = (prior[["preferredName"]] %||% prior$dtxsid)[other]
+    name = dplyr::coalesce(prior$preferredName[other], prior$dtxsid[other])
   ) |>
     dplyr::distinct(pos, dtxsid, .keep_all = TRUE) |>
     dplyr::summarise(ids = paste(dtxsid, collapse = "; "), names = paste(name, collapse = "; "), .by = pos)

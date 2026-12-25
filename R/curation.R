@@ -330,10 +330,9 @@ search_equal_singly <- function(queries, get_fn) {
   out
 }
 
-# Names whose top rank holds more than one DTXSID, via the single-name GET,
-# which (unlike the bulk POST) returns every tied hit.
-find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
-  empty <- tibble::tibble(searchValue = character(), tied_dtxsids = character(), tied_names = character())
+# The single-name GET returns all top hits, including alternatives to a local match.
+top_name_hits <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
+  empty <- equal_rows(NULL, character())
   names <- unique(names[!is.na(names)])
   if (length(names) == 0) {
     return(empty)
@@ -360,8 +359,14 @@ find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
     dplyr::group_by(searchValue) |>
     dplyr::filter(rank == min(rank)) |>
     dplyr::distinct(searchValue, dtxsid, .keep_all = TRUE) |>
-    dplyr::filter(dplyr::n() > 1) |>
     dplyr::arrange(dtxsid, .by_group = TRUE) |>
+    dplyr::ungroup()
+}
+
+find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
+  top_name_hits(names, get_fn) |>
+    dplyr::group_by(searchValue) |>
+    dplyr::filter(dplyr::n() > 1) |>
     dplyr::summarise(
       tied_dtxsids = paste(dtxsid, collapse = "; "),
       tied_names = paste(preferredName, collapse = "; ")
@@ -1295,7 +1300,8 @@ search_failure_message <- function(summary, hint) {
 #' When a local CICHEM database is available, scytale looks up names and
 #' validated CAS numbers first. Only a single matching chemical with one active
 #' DTXSID can supply a local hit. Ambiguous and missing matches go to CompTox.
-#' Conflicts with saved CompTox hits use the existing tied-candidate rules.
+#' CONCERT cross-checks local hits against CompTox and retains conflicting
+#' identities as tied candidates, even on the first search.
 #' Set `options(concert.cichem_path = FALSE)` to disable local search, or set
 #' it to an extracted CICHEM DuckDB file to select a specific snapshot.
 #'

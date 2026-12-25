@@ -30,13 +30,14 @@ cichem_fixture <- function(dir) {
   path
 }
 
-test_that("CICHEM resolves unique names and validated CAS before CompTox, preserving duplicate rows", {
+test_that("CICHEM cross-checks unique names and validated CAS with CompTox, preserving duplicate rows", {
   withr::local_options(concert.cichem_path = cichem_fixture(withr::local_tempdir()))
   asked <- character()
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
       asked <<- c(asked, query)
-      tibble::tibble(searchValue = query, dtxsid = "DTXSID9", preferredName = query, rank = 9L)
+      ids <- ifelse(query %in% c("BPA", "Bisphenol A", "80-05-7"), "DTXSID7020182", "DTXSID9")
+      tibble::tibble(searchValue = query, dtxsid = ids, preferredName = query, rank = 9L)
     },
     .package = "ComptoxR"
   )
@@ -45,7 +46,7 @@ test_that("CICHEM resolves unique names and validated CAS before CompTox, preser
     cas = c("0080-05-7", "80-05-7", NA, NA, NA, NA)
   )
   result <- run_curation_pipeline(data, list(name = "Name", cas = "CASRN"))
-  expect_setequal(asked, c("Shared", "Other compound", "Absent"))
+  expect_setequal(asked, c("BPA", "Bisphenol A", "80-05-7", "Shared", "Other compound", "Absent"))
   expect_identical(result$results$dtxsid_name, rep(c("DTXSID7020182", "DTXSID9", "DTXSID7020182"), c(2, 3, 1)))
   expect_identical(result$results$dtxsid_cas[1:2], rep("DTXSID7020182", 2))
   expect_match(result$results$searchName_name[1], "CICHEM000201822")
@@ -97,7 +98,7 @@ test_that("curate_iterate checks the snapshot used to resolve a batch", {
   dir <- withr::local_tempdir()
   withr::local_options(concert.cichem_path = cichem_fixture(dir))
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) stop("Unexpected CompTox request"),
+    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
     ct_chemical_detail_search_by_dtxsid_bulk = function(ids, ...) {
       tibble::tibble(dtxsid = ids, preferredName = "Bisphenol A")
     },
@@ -162,7 +163,12 @@ test_that("CICHEM reuses hits, ambiguity and misses by snapshot while rechecking
   })
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
-      tibble::tibble(searchValue = query, dtxsid = "DTXSID9", preferredName = "Other", rank = 9L)
+      ids <- ifelse(
+        query %in% c("BPA", "Bisphenol A") & !identical(getOption("concert.cichem_path"), FALSE),
+        "DTXSID7020182",
+        "DTXSID9"
+      )
+      tibble::tibble(searchValue = query, dtxsid = ids, preferredName = "Other", rank = 9L)
     },
     .package = "ComptoxR"
   )
@@ -190,7 +196,7 @@ test_that("CICHEM reuses hits, ambiguity and misses by snapshot while rechecking
   expect_identical(calls[[4]], "BPA")
   path <- getOption("concert.cichem_path")
   withr::local_options(concert.cichem_path = FALSE)
-  run("BPA")
+  run("BPA", refresh_cache = TRUE)
   withr::local_options(concert.cichem_path = path)
   expect_identical(run("BPA")$source_tier, "exact_tied")
   expect_length(calls, 4)
@@ -229,5 +235,65 @@ test_that("a failed CICHEM lookup preserves cached CAS hits and retries the miss
   recovered <- run("Bisphenol A")
   expect_identical(calls[2:3], list("Bisphenol A", "Bisphenol A"))
   expect_match(recovered$results$searchName_chemical, "CICHEM000201822")
+  expect_equal(nrow(recovered$search_failures), 0)
+})
+
+test_that("CICHEM disagreements stay in review with empty, populated or disabled caches", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.cichem_path = cichem_fixture(dir), concert.chemical_cache = dir)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(query == "BPA", "DTXSID7020182", "DTXSID42"),
+        preferredName = "Compound",
+        rank = ifelse(query == "BPA", 10L, 9L)
+      )
+    },
+    ct_chemical_search_equal = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = c("DTXSID7020182", "DTXSID9"), rank = 10L, preferredName = "Other")
+    },
+    .package = "ComptoxR"
+  )
+  run <- function() {
+    run_curation_pipeline(
+      tibble::tibble(chemical = c("BPA", "Bisphenol A", "BPA")),
+      list(chemical = "Other")
+    )$results
+  }
+  first <- run()
+  expect_identical(first$source_tier, rep("exact_tied", 3))
+  expect_identical(first$tied_dtxsids, paste("DTXSID7020182;", c("DTXSID9", "DTXSID42", "DTXSID9")))
+  expect_true(all(is.na(first$consensus_dtxsid)))
+  expect_identical(run(), first)
+  withr::local_options(concert.chemical_cache = FALSE)
+  expect_identical(run(), first)
+})
+
+test_that("a failed CICHEM cross-check is retried even with only a batch cache", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.cichem_path = cichem_fixture(dir), concert.chemical_cache = FALSE)
+  data <- tibble::tibble(term = "BPA")
+  state <- list(
+    cleaning_result = list(cleaned_data = data),
+    clean_data = data,
+    merged_chemical_tags = list(term = "Other")
+  )
+  offline <- TRUE
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      if (offline) {
+        stop("unavailable")
+      }
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID42", preferredName = "Other", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function() stage_curate(state, cache_dir = file.path(dir, "batch"))
+  expect_warning(run(), "cichem_conflict 1 queries")
+  offline <- FALSE
+  recovered <- run()
+  expect_identical(recovered$resolution_state$source_tier, "exact_tied")
+  expect_true(is.na(recovered$resolution_state$consensus_dtxsid))
   expect_equal(nrow(recovered$search_failures), 0)
 })
