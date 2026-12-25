@@ -196,3 +196,70 @@ test_that("headless review shares transformations but classifies each original s
   expect_identical(df$parent_name_ms_ready[1:3], c(terms[1], "Standardized", terms[3]))
   expect_identical(sort(asked), c("ms-ready", "qsar-ready"))
 })
+
+test_that("headless review keeps out-of-order Chemi GETs independent and retries only unanswered workflows", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = dir, ComptoxR.chemi_burl = "https://example.org/api")
+  input <- file.path(dir, "inputs.csv")
+  terms <- paste("Compound", letters[1:10])
+  readr::write_csv(tibble::tibble(chemical = terms, result = seq_along(terms)), input)
+  ids <- paste0("DTXSID", 1:10)
+  smiles <- paste0("[Na+].", strrep("C", 1:10), "[O-]")
+  retried <- character()
+  local_mocked_bindings(
+    dss_connect = function(...) NULL,
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = ids[match(query, terms)], preferredName = query, rank = 9L)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      lapply(ids, function(id) {
+        list(result = "FOUND", chemical = list(sid = id, smiles = smiles[match(id, paste0("DTXSID", 1:10))]))
+      })
+    },
+    chemi_stdizer = function(workflow, smiles) {
+      retried <<- c(retried, paste(workflow, smiles))
+      list(list(sid = "DTXSID777", smiles = "CO"))
+    },
+    .package = "ComptoxR"
+  )
+  queue <- list()
+  local_mocked_bindings(
+    multi_add = function(handle, done, fail, pool) {
+      req <- curl::handle_data(handle)
+      stopifnot(req$method == "GET", startsWith(req$url, "https://example.org/api/stdizer?"))
+      query <- httr2::url_parse(req$url)$query
+      i <- match(utils::URLdecode(query$smiles), smiles)
+      stopifnot(!is.na(i))
+      body <- sprintf('[{"sid":"DTXSID%d","smiles":"CO"}]', 100 + i)
+      if (query$workflow == "ms-ready" && i == 1L) {
+        body <- "{}"
+      }
+      if (i == 2L) {
+        body <- "[]"
+      }
+      force(done)
+      queue[[length(queue) + 1L]] <<- function() done(list(status_code = 200L, content = charToRaw(body)))
+    },
+    multi_run = function(pool) {
+      lapply(rev(queue), function(cb) cb())
+      queue <<- list()
+    },
+    .package = "curl"
+  )
+  run <- function() {
+    curate_headless(
+      input,
+      NULL,
+      list(chemical = "Name"),
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      desalt = TRUE
+    )$data
+  }
+  expect_warning(first <- run(), "failed for 1 rows")
+  expect_identical(first$parent_dtxsid_qsar_ready, c("DTXSID101", NA_character_, paste0("DTXSID", 103:110)))
+  expect_identical(first$parent_status_ms_ready, c("error", "no_parent", rep("parent", 8)))
+  expect_identical(run()$parent_dtxsid_ms_ready[1], "DTXSID777")
+  expect_identical(retried, paste("ms-ready", smiles[1]))
+})

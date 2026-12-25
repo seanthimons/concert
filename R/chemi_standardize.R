@@ -1,0 +1,55 @@
+# The records POST removes components shared by different salts. Keep
+# individual GETs, reusing two connections across small windows of work.
+chemi_standardizations <- function(smiles, workflows) {
+  pool <- curl::new_pool(total_con = 2L, host_con = 2L, multiplex = FALSE)
+  req <- httr2::request(ComptoxR::chemi_server(url_only = TRUE)) |>
+    httr2::req_url_path("/api/stdizer")
+  unanswered <- simpleError("Unanswered Chemi standardization")
+  answers <- rep(list(unanswered), length(smiles))
+  throttled <- FALSE
+  queue <- function(i) {
+    force(i)
+    url <- httr2::req_url_query(req, workflow = workflows[i], smiles = smiles[i])$url
+    handle <- curl::new_handle(url = url, timeout = 60, followlocation = FALSE)
+    curl::handle_setheaders(handle, Accept = "application/json")
+    curl::multi_add(
+      handle,
+      pool = pool,
+      fail = function(message) NULL,
+      done = function(response) {
+        if (response$status_code == 429L) {
+          throttled <<- TRUE
+        }
+        if (response$status_code != 200L) {
+          return(NULL)
+        }
+        answers[[i]] <<- tryCatch(chemi_components(response$content), error = identity)
+      }
+    )
+  }
+  for (window in split(seq_along(smiles), ceiling(seq_along(smiles) / 16L))) {
+    lapply(window, queue)
+    curl::multi_run(pool = pool)
+    if (throttled || all(vapply(answers[window], inherits, logical(1), "error"))) break
+  }
+  answers
+}
+
+# Only an explicit empty array means no parent. Do not cache error
+# objects, partial component records or non-JSON responses as negatives.
+chemi_components <- function(content) {
+  components <- jsonlite::parse_json(rawToChar(content), simplifyVector = FALSE)
+  valid <- function(x) {
+    if (!is.list(x) || is.null(names(x))) {
+      return(FALSE)
+    }
+    scalar <- function(value) is.character(value) && length(value) == 1L && nzchar(value)
+    fields <- x[intersect(names(x), c("sid", "smiles", "name", "casrn"))]
+    all(vapply(fields, function(value) is.null(value) || (is.character(value) && length(value) == 1L), logical(1))) &&
+      (scalar(x$sid) || scalar(x$smiles))
+  }
+  if (!is.list(components) || !is.null(names(components)) || !all(vapply(components, valid, logical(1)))) {
+    stop("Invalid Chemi standardization response.")
+  }
+  components
+}

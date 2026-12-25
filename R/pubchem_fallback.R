@@ -508,7 +508,11 @@ structure_parent_rows <- function(todo, structures, stdize_fn) {
   # source and a parent for another with the same SMILES.
   keys <- paste(todo$workflow[idx], smiles[idx])
   unique_idx <- idx[!duplicated(keys)]
-  replies <- lapply(unique_idx, function(k) tryCatch(stdize_fn(smiles[k], todo$workflow[k]), error = identity))
+  replies <- if (length(unique_idx) >= 16L && identical(stdize_fn, desalt_standardize)) {
+    chemi_standardizations(smiles[unique_idx], todo$workflow[unique_idx])
+  } else {
+    lapply(unique_idx, function(k) tryCatch(stdize_fn(smiles[k], todo$workflow[k]), error = identity))
+  }
   answers <- replies[match(keys, unique(keys))]
   rows[idx, ] <- dplyr::bind_rows(Map(
     function(k, res) {
