@@ -131,7 +131,7 @@ cichem_version <- function(path = cichem_path()) {
 check_cichem_conflicts <- function(matched) {
   queries <- matched$searchValue
   bulk <- tryCatch(
-    cached_lookup("search_equal_bulk", queries, ComptoxR::ct_chemical_search_equal_bulk, "cichem_conflict"),
+    cached_lookup("search_equal_bulk", queries, ctx_exact_names, "cichem_conflict"),
     error = function(e) {
       saved <- lookup_store("search_equal_bulk", queries)
       record_search_failure("cichem_conflict", length(setdiff(queries, saved$queried)), conditionMessage(e))
