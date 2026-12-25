@@ -1,3 +1,12 @@
+# An empty response after a CID was found is not evidence of absent synonyms.
+pubchem_remote_synonyms <- function(cid, tidy) {
+  response <- ComptoxR::pubchem_synonyms(cid, tidy = tidy, cache = FALSE)
+  if (!all(c("cid", "synonym") %in% names(response)) || !any(response$cid %in% cid)) {
+    stop("PubChem omitted the requested CIDs.")
+  }
+  response
+}
+
 # Keep each CID attached to its own synonyms even when several names share it.
 pubchem_links <- function(by_name, synonyms_fn, local = FALSE) {
   ids <- unique(unlist(by_name, use.names = FALSE))

@@ -190,7 +190,7 @@ add_pubchem_candidates <- function(
   name_cols,
   original_data = NULL,
   search_fn = pubchem_name_search,
-  synonyms_fn = function(...) ComptoxR::pubchem_synonyms(..., cache = FALSE),
+  synonyms_fn = pubchem_remote_synonyms,
   recorded = getOption("concert.pubchem_evidence")
 ) {
   df$pubchem_query <- NA_character_
