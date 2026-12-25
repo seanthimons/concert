@@ -2,5 +2,6 @@
 withr::local_options(
   concert.chemical_cache = FALSE,
   concert.cichem_path = FALSE,
+  concert.pubchem_path = FALSE,
   .local_envir = testthat::teardown_env()
 )

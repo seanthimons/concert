@@ -276,7 +276,12 @@ stage_curate <- function(
       key <- digest::digest(list(key, snapshot, "cichem-conflicts-v1"))
     }
     if (isTRUE(pubchem)) {
-      evidence_key <- digest::digest(list(key, "pubchem-form-v2", getOption("concert.pubchem_evidence")))
+      evidence_key <- digest::digest(list(
+        key,
+        "pubchem-form-v2",
+        pubchem_snapshot(),
+        getOption("concert.pubchem_evidence")
+      ))
       pubchem_path <- file.path(cache_dir, paste0("pubchem_", evidence_key, ".rds"))
     }
     search_cache_path <- file.path(cache_dir, paste0("curation_", key, ".rds"))

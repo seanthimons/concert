@@ -151,6 +151,10 @@ pubchem_name_search <- function(query, type) {
   if (!grepl("[/%#?]", query)) {
     return(ComptoxR::pubchem_search(query, type = type, cache = FALSE))
   }
+  pubchem_form_search(query)
+}
+
+pubchem_form_search <- function(query) {
   # Reserved characters in a URL path can cause false or unstructured misses.
   # Send the original name in a form, sharing ComptoxR's endpoint and throttle.
   response <- httr2::request(ComptoxR::pubchem_server(url_only = TRUE)) |>
@@ -205,7 +209,7 @@ add_pubchem_candidates <- function(
     cached <- sum(queries %in% names(recorded))
     message(sprintf("[pubchem] %d recorded queries reused, %d pending", cached, length(queries) - cached))
   }
-  path <- if (is.null(recorded)) chemical_cache_path("pubchem")
+  path <- if (is.null(recorded)) chemical_cache_path("pubchem", pubchem_snapshot())
   cached <- read_chemical_cache(path, queries)$rows
   if (NROW(cached)) {
     # Recheck only negatives that could have come from an unsafe URL path.
@@ -220,6 +224,8 @@ add_pubchem_candidates <- function(
   if (is.null(recorded)) {
     message(sprintf("[pubchem] %d cached, %d to search", NROW(cached), length(todo)))
   }
+  live <- is.null(recorded) && identical(search_fn, pubchem_name_search)
+  local <- if (live) pubchem_local_search(todo)
   for (chunk in split(todo, ceiling(seq_along(todo) / 100L))) {
     for (query in chunk) {
       if (!is.null(recorded)) {
@@ -229,7 +235,16 @@ add_pubchem_candidates <- function(
         candidate_results[query] <- list(evidence$candidates)
         next
       }
-      hits <- pubchem_response(search_fn(query, type = "name"))
+      if (query %in% names(local$answers)) {
+        cid_results[[query]] <- local$answers[[query]]
+        statuses[query] <- "hit"
+        next
+      }
+      hits <- if (query %in% local$verify) {
+        pubchem_response(pubchem_form_search(query))
+      } else {
+        pubchem_response(search_fn(query, type = "name"))
+      }
       if (inherits(hits, "error") || !"cid" %in% names(hits)) {
         statuses[query] <- "error"
         next
@@ -244,7 +259,7 @@ add_pubchem_candidates <- function(
     }
     if (is.null(recorded)) {
       hits <- chunk[statuses[chunk] == "hit"]
-      enriched <- pubchem_links(cid_results[hits], synonyms_fn)
+      enriched <- pubchem_links(cid_results[hits], synonyms_fn, !is.null(local))
       candidate_results[hits] <- enriched$links
       statuses[enriched$errors] <- "synonyms_error"
     }

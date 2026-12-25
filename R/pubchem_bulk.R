@@ -1,6 +1,8 @@
 # Keep each CID attached to its own synonyms even when several names share it.
-pubchem_links <- function(by_name, synonyms_fn) {
+pubchem_links <- function(by_name, synonyms_fn, local = FALSE) {
   ids <- unique(unlist(by_name, use.names = FALSE))
+  saved <- if (local && length(ids)) tryCatch(pubchem_local_links(ids), error = function(e) NULL)
+  ids <- setdiff(ids, as.character(saved$cid))
   failed <- character()
   batches <- split(ids %||% character(), ceiling(seq_along(ids) / 100L))
   pairs <- lapply(batches, function(batch) {
@@ -20,7 +22,11 @@ pubchem_links <- function(by_name, synonyms_fn) {
     keep <- cid %in% batch & grepl("^DTXSID[0-9]+$", synonym)
     if (any(keep)) data.frame(cid = cid[keep], pair = paste0(cid[keep], ":", synonym[keep]))
   })
-  pairs <- unique(dplyr::bind_rows(data.frame(cid = character(), pair = character()), dplyr::bind_rows(pairs)))
+  known <- data.frame(cid = character(), pair = character())
+  if (NROW(saved)) {
+    known <- data.frame(cid = as.character(saved$cid), pair = paste0(saved$cid, ":", saved$synonym))
+  }
+  pairs <- unique(dplyr::bind_rows(known, dplyr::bind_rows(pairs)))
   indices <- split(seq_len(nrow(pairs)), pairs$cid)
   links <- lapply(by_name, function(ids) {
     rows <- unlist(indices[ids], use.names = FALSE)
