@@ -171,3 +171,27 @@ test_that("parent deferral opts into early review without changing final salt ev
     expect_identical(final$state$resolution_state, default$state$resolution_state)
   }
 })
+
+test_that("a degraded primary search stays fixed during deferred review and retries next run", {
+  dir <- withr::local_tempdir()
+  attempts <- 0L
+  file <- review_first_fixture(
+    dir,
+    search = function(...) tibble::tibble(cid = 10L),
+    bulk = function(...) {
+      attempts <<- attempts + 1L
+      if (attempts <= 2L) {
+        stop(errorCondition("HTTP 503 response", status = 503L, class = "comptoxr_http_result_error"))
+      }
+      tibble::tibble()
+    }
+  )
+  run <- function() suppressWarnings(curate_iterate(file, verbose = FALSE, defer_pubchem = TRUE))
+  first <- run()
+  expect_true("exact_name" %in% first$state$search_failures$lookup)
+  expect_identical(first$pending$pubchem_lookup_status, "hit")
+  expect_identical(attempts, 2L)
+  next_run <- run()
+  expect_false("exact_name" %in% next_run$state$search_failures$lookup)
+  expect_identical(attempts, 3L)
+})

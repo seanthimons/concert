@@ -893,17 +893,7 @@ curate_iterate <- function(
   unlink(identity_state_path)
 
   wait_for_parents <- isTRUE(defer_parents) && d$desalt
-  review <- function(state, pubchem) {
-    state <- stage_curate(
-      state,
-      wqx_threshold = d$wqx_threshold,
-      starts_with = d$starts_with,
-      pubchem = pubchem,
-      desalt = d$desalt,
-      desalt_workflows = d$desalt_workflows,
-      postprocess_candidates = TRUE,
-      cache_dir = cache_dir
-    )
+  review <- function(state) {
     # Keep the salt-name search above even when deferring structure lookups.
     if (wait_for_parents) {
       state$desalt <- FALSE
@@ -938,7 +928,17 @@ curate_iterate <- function(
       cleaning_steps = d$cleaning_steps
     )
     wait_for_pubchem <- isTRUE(defer_pubchem) && d$pubchem
-    reviewed <- review(state, pubchem = d$pubchem && !wait_for_pubchem)
+    state <- stage_curate(
+      state,
+      wqx_threshold = d$wqx_threshold,
+      starts_with = d$starts_with,
+      pubchem = d$pubchem && !wait_for_pubchem,
+      desalt = d$desalt,
+      desalt_workflows = d$desalt_workflows,
+      postprocess_candidates = TRUE,
+      cache_dir = cache_dir
+    )
+    reviewed <- review(state)
     if (wait_for_pubchem || wait_for_parents) {
       early_dir <- file.path(out_dir, "early-review")
       fs::dir_create(early_dir)
@@ -946,7 +946,14 @@ curate_iterate <- function(
       message("[iterate] Early review available in ", early_dir)
     }
     if (wait_for_pubchem) {
-      reviewed <- review(state, pubchem = TRUE)
+      # Keep the same automated decisions even when an upstream search failed.
+      # Reapply review edits against the complete evidence, including drift checks.
+      rs <- cached_pubchem_pass(state$resolution_state, state, d$desalt, dirname(state$parent_cache_path))
+      state$resolution_state <- state$script_baseline_state <- rs
+      failures <- search_failure_summary(list(results = rs[pubchem_fields]))
+      warn_degraded_search(failures)
+      state$search_failures <- dplyr::bind_rows(state$search_failures, failures)
+      reviewed <- review(state)
     }
     state <- reviewed
     if (wait_for_parents) {

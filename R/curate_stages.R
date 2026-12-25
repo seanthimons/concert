@@ -232,7 +232,6 @@ stage_curate <- function(
   cleaned <- state$cleaning_result$cleaned_data
   search_cache_path <- NULL
   enrichment_cache_path <- NULL
-  pubchem_path <- NULL
   retry_resolver <- FALSE
   pipeline_result <- NULL
   if (!is.null(cache_dir)) {
@@ -285,15 +284,6 @@ stage_curate <- function(
         evidence <- c(chemical_cache_path("search_equal_by_query"), file.path(shared_dir, "lookups.rds"))
         key <- digest::digest(list(key, local_version, unname(tools::md5sum(evidence))))
       }
-    }
-    if (isTRUE(pubchem)) {
-      evidence_key <- digest::digest(list(
-        key,
-        "pubchem-form-v2",
-        pubchem_snapshot(),
-        getOption("concert.pubchem_evidence")
-      ))
-      pubchem_path <- file.path(cache_dir, paste0("pubchem_", evidence_key, ".rds"))
     }
     search_cache_path <- file.path(cache_dir, paste0("curation_", key, ".rds"))
     enrichment_cache_path <- file.path(shared_dir, "enrichment.rds")
@@ -393,37 +383,11 @@ stage_curate <- function(
   # Save the primary result before a long PubChem pass. Enabling it later or
   # retrying failed requests must not repeat WQX, consensus or the resolver.
   if (isTRUE(pubchem)) {
-    evidence <- if (reused && !is.null(pubchem_path) && file.exists(pubchem_path)) readRDS(pubchem_path)
-    if (any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error"))) {
-      evidence <- NULL
-    }
-    pipeline_result$results <- pubchem_pass(
-      pipeline_result$results,
-      state$merged_chemical_tags,
-      state$clean_data,
-      desalt,
-      evidence
-    )
-    if (is.null(evidence) && !is.null(pubchem_path)) saveRDS(pipeline_result$results[pubchem_fields], pubchem_path)
+    pipeline_result$results <- cached_pubchem_pass(pipeline_result$results, state, desalt, cache_dir)
   }
   state$tie_shadow <- if (shadow_name_ties()) pipeline_result$tie_shadow %||% tie_shadow_report()
   state$search_failures <- search_failure_summary(pipeline_result)
-  degraded <- search_failure_message(
-    state$search_failures,
-    if (is.null(chemical_cache_path("resolver"))) {
-      "Rerun with refresh_cache = TRUE once the CompTox API recovers."
-    } else {
-      "Rerun to retry failed lookups after the service recovers."
-    }
-  )
-  if (!is.null(degraded)) {
-    if (reused && !retry_resolver) {
-      degraded <- paste("Reusing cached search with failed lookups.", degraded)
-    }
-    # Also a message: R keeps only the first 50 warnings of a long run.
-    message("[headless] ", degraded)
-    warning(degraded, call. = FALSE)
-  }
+  warn_degraded_search(state$search_failures, reused && !retry_resolver)
   resolution_state <- pipeline_result$results
   state$source_identifier_evidence <- pipeline_result$source_identifier_evidence
   state$identifier_diagnostics <- pipeline_result$identifier_diagnostics
@@ -472,6 +436,52 @@ stage_curate <- function(
   state$refresh_parent_cache <- isTRUE(refresh_cache)
   state$parent_cache_path <- if (!is.null(cache_dir)) file.path(cache_dir, "desalt_parents.rds")
   state
+}
+
+warn_degraded_search <- function(failures, reused = FALSE) {
+  degraded <- search_failure_message(
+    failures,
+    if (is.null(chemical_cache_path("resolver"))) {
+      "Rerun with refresh_cache = TRUE once the CompTox API recovers."
+    } else {
+      "Rerun to retry failed lookups after the service recovers."
+    }
+  )
+  if (!is.null(degraded)) {
+    if (reused) {
+      degraded <- paste("Reusing cached search with failed lookups.", degraded)
+    }
+    # Also a message: R keeps only the first 50 warnings of a long run.
+    message("[headless] ", degraded)
+    warning(degraded, call. = FALSE)
+  }
+}
+
+# PubChem evidence depends on the unresolved source queries and their row
+# positions. Scoring can change disagreements, never these unresolved rows.
+cached_pubchem_pass <- function(df, state, desalt, cache_dir) {
+  path <- evidence <- NULL
+  tags <- state$merged_chemical_tags
+  if (!is.null(cache_dir)) {
+    info <- unresolved_name_queries(df, names(tags)[tags == "Name"], state$clean_data)
+    key <- digest::digest(list(
+      "pubchem-form-v3",
+      nrow(df),
+      info,
+      pubchem_snapshot(),
+      getOption("concert.pubchem_evidence")
+    ))
+    path <- file.path(cache_dir, paste0("pubchem_", key, ".rds"))
+    if (file.exists(path)) {
+      evidence <- readRDS(path)
+      if (any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error"))) evidence <- NULL
+    }
+  }
+  df <- pubchem_pass(df, tags, state$clean_data, desalt, evidence)
+  if (is.null(evidence) && !is.null(path)) {
+    saveRDS(df[pubchem_fields], path)
+  }
+  df
 }
 
 #' Stage 4: apply Review Results edits
