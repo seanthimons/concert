@@ -809,8 +809,9 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #'   current ones and return what changed.
 #' @param defer_pubchem Logical. If `TRUE` and the decisions file enables
 #'   PubChem, write preliminary review CSVs to `out_dir/early-review/`
-#'   before looking up PubChem evidence. The final pass uses the same cleaned
-#'   input and search cache. Only the final pass writes the run lock, replay
+#'   before looking up PubChem evidence. Both reviews share one primary
+#'   search. Failed searches remain flagged for retry on the next run.
+#'   Only the final pass writes the run lock, replay
 #'   script, mapping and exports. Ignored when checking the lock.
 #' @param defer_parents Logical. If `TRUE` and the decisions file enables
 #'   `desalt`, write preliminary review CSVs before structure-parent lookups.
@@ -820,7 +821,9 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #' By default, only the final review is written. Enable either deferral
 #' independently or both together for one preliminary review in
 #' `out_dir/early-review/`. Only deferred evidence is omitted. Use the
-#' main output directory for final evidence and completion.
+#' main output directory for final evidence and completion. With both
+#' deferrals and `callr` installed, large Chemi standardization batches can
+#' run alongside PubChem. Parent results follow the final reviewed IDs.
 #' @section Shadow mode:
 #' Set `options(concert.local_name_ties = "shadow")` before running to
 #' compare the local shortcut with individual CompTox checks. Each review
@@ -945,7 +948,7 @@ curate_iterate <- function(
       write_iteration_tables(reviewed, pending_rows(reviewed), early_dir)
       message("[iterate] Early review available in ", early_dir)
     }
-    if (wait_for_pubchem) {
+    finish_pubchem <- function() {
       # Keep the same automated decisions even when an upstream search failed.
       # Reapply review edits against the complete evidence, including drift checks.
       rs <- cached_pubchem_pass(state$resolution_state, state, d$desalt, dirname(state$parent_cache_path))
@@ -953,13 +956,18 @@ curate_iterate <- function(
       failures <- search_failure_summary(list(results = rs[pubchem_fields]))
       warn_degraded_search(failures)
       state$search_failures <- dplyr::bind_rows(state$search_failures, failures)
-      reviewed <- review(state)
+      review(state)
+    }
+    if (wait_for_parents && wait_for_pubchem) {
+      reviewed <- review_structure_parents(reviewed, finish_pubchem())
+      reviewed$desalt <- TRUE
+    } else if (wait_for_parents) {
+      reviewed$desalt <- TRUE
+      reviewed <- review_structure_parents(reviewed)
+    } else if (wait_for_pubchem) {
+      reviewed <- finish_pubchem()
     }
     state <- reviewed
-    if (wait_for_parents) {
-      state$desalt <- TRUE
-      state <- review_structure_parents(state)
-    }
     stage_harmonize(
       state,
       harmonize = d$harmonize,

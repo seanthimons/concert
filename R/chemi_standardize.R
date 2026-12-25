@@ -1,8 +1,13 @@
 # The records POST removes components shared by different salts. Keep
 # individual GETs, reusing two connections across small windows of work.
-chemi_standardizations <- function(smiles, workflows) {
+chemi_standardizations <- function(
+  smiles,
+  workflows,
+  endpoint = ComptoxR::chemi_server(url_only = TRUE),
+  parse_components = chemi_components
+) {
   pool <- curl::new_pool(total_con = 2L, host_con = 2L, multiplex = FALSE)
-  req <- httr2::request(ComptoxR::chemi_server(url_only = TRUE)) |>
+  req <- httr2::request(endpoint) |>
     httr2::req_url_path("/api/stdizer")
   unanswered <- simpleError("Unanswered Chemi standardization")
   answers <- rep(list(unanswered), length(smiles))
@@ -23,7 +28,7 @@ chemi_standardizations <- function(smiles, workflows) {
         if (response$status_code != 200L) {
           return(NULL)
         }
-        answers[[i]] <<- tryCatch(chemi_components(response$content), error = identity)
+        answers[[i]] <<- tryCatch(parse_components(response$content), error = identity)
       }
     )
   }
@@ -33,6 +38,32 @@ chemi_standardizations <- function(smiles, workflows) {
     if (throttled || all(vapply(answers[window], inherits, logical(1), "error"))) break
   }
   answers
+}
+
+# The worker receives only the HTTP inputs and parser. Keep DuckDB handles,
+# cache writes and review decisions in the main session.
+concurrent_chemi <- function(smiles, workflows, review) {
+  parser <- chemi_components
+  environment(parser) <- baseenv()
+  worker <- tryCatch(
+    callr::r_bg(
+      chemi_standardizations,
+      args = list(smiles, workflows, ComptoxR::chemi_server(url_only = TRUE), parser),
+      user_profile = FALSE,
+      supervise = TRUE
+    ),
+    error = function(e) NULL
+  )
+  if (!is.null(worker)) {
+    on.exit(if (worker$is_alive()) worker$kill(), add = TRUE)
+    message(sprintf("[desalt] Standardizing %d structures alongside PubChem", length(smiles)))
+    force(review)
+    worker$wait()
+    results <- tryCatch(worker$get_result(), error = function(e) NULL)
+    if (length(results) == length(smiles)) return(results)
+  }
+  message("[desalt] Background standardization unavailable, continuing sequentially")
+  chemi_standardizations(smiles, workflows)
 }
 
 # Only an explicit empty array means no parent. Do not cache error

@@ -61,6 +61,7 @@ Suggests:
     rmarkdown,
     autonewsmd,
     bench,
+    callr,
     devtools,
     testthat (>= 3.0.0),
     withr

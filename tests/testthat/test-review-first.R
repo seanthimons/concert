@@ -195,3 +195,85 @@ test_that("a degraded primary search stays fixed during deferred review and retr
   expect_false("exact_name" %in% next_run$state$search_failures$lookup)
   expect_identical(attempts, 3L)
 })
+
+test_that("deferred PubChem runs while independent structure requests are in flight", {
+  skip_if_not_installed("callr")
+  dir <- withr::local_tempdir()
+  compounds <- paste("Compound", letters[1:8])
+  ids <- paste0("DTXSID", seq_along(compounds))
+  in_flight <- overlap <- interrupt <- unavailable <- FALSE
+  file <- review_first_fixture(
+    dir,
+    search = function(...) {
+      if (interrupt) {
+        signalCondition(structure(list(message = "Cancelled", call = NULL), class = c("interrupt", "condition")))
+      }
+      overlap <<- in_flight && file.exists(file.path(dir, "early-review", "pending.csv"))
+      tibble::tibble(cid = 10L)
+    },
+    bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = ids[match(query, compounds)], preferredName = query, rank = 9L)
+    }
+  )
+  cat("desalt <- TRUE\n", file = file, append = TRUE)
+  readr::write_csv(tibble::tibble(chemical = c(compounds, "Unmatchedname"), result = 1:9), file.path(dir, "input.csv"))
+  local_mocked_bindings(
+    ct_chemical_detail_search_by_dtxsid_bulk = function(ids, ...) {
+      tibble::tibble(dtxsid = ids, preferredName = compounds)
+    },
+    ct_chemical_synonym_search_by_dtxsid_bulk = function(ids) tibble::tibble(dtxsid = ids),
+    dss_connect = function(...) NULL,
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      lapply(ids, function(id) {
+        if (!startsWith(id, "DTXSID")) {
+          return(list(result = "NOT_RESOLVED", query = id))
+        }
+        n <- as.integer(sub("DTXSID", "", id))
+        list(result = "FOUND", chemical = list(sid = id, smiles = paste0("[Na+].", strrep("C", n), "[O-]")))
+      })
+    },
+    .package = "ComptoxR"
+  )
+  local_mocked_bindings(
+    multi_add = function(handle, done, ...) done(list(status_code = 200L, content = charToRaw('[{"sid":"DTXSID99"}]'))),
+    multi_run = function(...) NULL,
+    .package = "curl"
+  )
+  local_mocked_bindings(
+    r_bg = function(func, args, ...) {
+      if (unavailable) {
+        stop("Cannot start worker")
+      }
+      in_flight <<- TRUE
+      list(
+        wait = function(...) in_flight <<- FALSE,
+        is_alive = function() in_flight,
+        kill = function() in_flight <<- FALSE,
+        get_result = function() do.call(func, args)
+      )
+    },
+    .package = "callr"
+  )
+  out <- curate_iterate(file, defer_pubchem = TRUE, defer_parents = TRUE, verbose = FALSE)
+  expect_true(overlap)
+  expect_false(in_flight)
+  expect_identical(out$pending$pubchem_lookup_status, "hit")
+  expect_identical(out$state$resolution_state$parent_dtxsid_ms_ready, c(rep("DTXSID99", 8), NA_character_))
+  expect_identical(out$state$resolution_state$consensus_dtxsid, c(ids, NA_character_))
+
+  retry <- function(path) {
+    curate_iterate(file, out_dir = path, defer_pubchem = TRUE, defer_parents = TRUE, verbose = FALSE)
+  }
+  interrupted <- file.path(dir, "interrupted")
+  interrupt <- TRUE
+  expect_true(tryCatch(retry(interrupted), interrupt = function(e) TRUE))
+  expect_false(in_flight)
+  expect_false(file.exists(file.path(interrupted, "run_lock.json")))
+  expect_true(file.exists(file.path(interrupted, "early-review", "pending.csv")))
+
+  interrupt <- FALSE
+  unavailable <- TRUE
+  serial <- retry(file.path(dir, "serial"))
+  expect_identical(serial$state$resolution_state, out$state$resolution_state)
+  expect_identical(serial$pending, out$pending)
+})

@@ -32,8 +32,9 @@ current ones and return what changed.}
 
 \item{defer_pubchem}{Logical. If \code{TRUE} and the decisions file enables
 PubChem, write preliminary review CSVs to \verb{out_dir/early-review/}
-before looking up PubChem evidence. The final pass uses the same cleaned
-input and search cache. Only the final pass writes the run lock, replay
+before looking up PubChem evidence. Both reviews share one primary
+search. Failed searches remain flagged for retry on the next run.
+Only the final pass writes the run lock, replay
 script, mapping and exports. Ignored when checking the lock.}
 
 \item{defer_parents}{Logical. If \code{TRUE} and the decisions file enables
@@ -65,7 +66,9 @@ files when \code{harmonize} is set). Re-run after editing \code{decisions.R} unt
 By default, only the final review is written. Enable either deferral
 independently or both together for one preliminary review in
 \verb{out_dir/early-review/}. Only deferred evidence is omitted. Use the
-main output directory for final evidence and completion.
+main output directory for final evidence and completion. With both
+deferrals and \code{callr} installed, large Chemi standardization batches can
+run alongside PubChem. Parent results follow the final reviewed IDs.
 }
 
 \section{Shadow mode}{

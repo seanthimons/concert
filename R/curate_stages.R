@@ -691,7 +691,13 @@ stage_review <- function(
   state
 }
 
-review_structure_parents <- function(state) {
+# When both lookups are deferred, final_review is a lazy expression. Evaluate
+# it once while the worker is busy, or here after a cached or small batch.
+review_structure_parents <- function(state, final_review = state) {
+  batch <- chemi_standardizations
+  if (!missing(final_review) && requireNamespace("callr", quietly = TRUE)) {
+    batch <- function(smiles, workflows) concurrent_chemi(smiles, workflows, final_review)
+  }
   rs <- state$resolution_state
   path <- state$parent_cache_path
   cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
@@ -700,11 +706,22 @@ review_structure_parents <- function(state) {
     cache,
     state$desalt_workflows,
     refresh_cache = state$refresh_parent_cache,
-    enrichment_cache = state$enrichment_cache
+    enrichment_cache = state$enrichment_cache,
+    batch_fn = batch
   )
-  rs <- parents$data
   if (!is.null(path)) {
     saveRDS(parents$cache, path)
+  }
+  if (!missing(final_review)) {
+    state <- final_review
+    if (!identical(rs$consensus_dtxsid, state$resolution_state$consensus_dtxsid)) {
+      # Review edits can depend on PubChem evidence. Rejoin by the final IDs,
+      # fetching only missing parents from the checkpoint just written.
+      return(review_structure_parents(state))
+    }
+    rs <- attach_structure_parents(state$resolution_state, parents$cache, state$desalt_workflows)
+  } else {
+    rs <- parents$data
   }
   # Loud, not strict, like a degraded search: the run still finishes.
   n_failed <- structure_parent_error_rows(rs)

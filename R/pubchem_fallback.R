@@ -481,7 +481,7 @@ empty_parent_cache <- function() {
 # (may combine with isotope_parent), mixture, no_parent, not_registered,
 # markush (CXSMILES with variable attachment, e.g. Xylenes; not standardized),
 # no_structure, error.
-structure_parent_rows <- function(todo, structures, stdize_fn) {
+structure_parent_rows <- function(todo, structures, stdize_fn, batch_fn = chemi_standardizations) {
   i <- match(todo$dtxsid, structures$dtxsid)
   field <- function(col) as.character(structures[[col]])[i]
   smiles <- field("smiles")
@@ -509,7 +509,7 @@ structure_parent_rows <- function(todo, structures, stdize_fn) {
   keys <- paste(todo$workflow[idx], smiles[idx])
   unique_idx <- idx[!duplicated(keys)]
   replies <- if (length(unique_idx) >= 16L && identical(stdize_fn, desalt_standardize)) {
-    chemi_standardizations(smiles[unique_idx], todo$workflow[unique_idx])
+    batch_fn(smiles[unique_idx], todo$workflow[unique_idx])
   } else {
     lapply(unique_idx, function(k) tryCatch(stdize_fn(smiles[k], todo$workflow[k]), error = identity))
   }
@@ -580,6 +580,7 @@ standardized_parent <- function(source, smiles, labelled, res) {
 #' @param cache Parent cache from a previous call, or NULL.
 #' @param workflows One or both of "qsar-ready" and "ms-ready".
 #' @param lookup_fn,stdize_fn Injectable DTXSID structure lookup and standardizer calls.
+#' @param batch_fn Standardizer for large batches of distinct structure and workflow pairs.
 #' @param refresh_cache Bypass shared parent results for this search.
 #' @param enrichment_cache Optional candidate details with original and standardized SMILES.
 #' @return List with `data` and `cache`.
@@ -591,7 +592,8 @@ add_structure_parents <- function(
   lookup_fn = desalt_lookup_structures,
   stdize_fn = desalt_standardize,
   refresh_cache = FALSE,
-  enrichment_cache = NULL
+  enrichment_cache = NULL,
+  batch_fn = chemi_standardizations
 ) {
   workflows <- match.arg(workflows, DESALT_WORKFLOWS, several.ok = TRUE)
   cache <- cache %||% empty_parent_cache()
@@ -645,7 +647,7 @@ add_structure_parents <- function(
       ))
     }
     structures <- do.call(rbind, looked$results)
-    fresh <- structure_parent_rows(todo, structures, stdize_fn)
+    fresh <- structure_parent_rows(todo, structures, stdize_fn, batch_fn)
     confirmed <- fresh$parent_status != "error"
     successful <- fresh[confirmed, ]
     successful$.query <- keys[pending][confirmed]
@@ -654,6 +656,11 @@ add_structure_parents <- function(
     cache <- rbind(cache[!stale, ], fresh)
   }
 
+  attr(cache, "confirmed_no_structure") <- TRUE
+  list(data = attach_structure_parents(df, cache, workflows), cache = cache)
+}
+
+attach_structure_parents <- function(df, cache, workflows) {
   for (wf in workflows) {
     suffix <- gsub("-", "_", wf)
     hit <- cache[cache$workflow == wf, ]
@@ -662,8 +669,7 @@ add_structure_parents <- function(
       df[[paste0(col, "_", suffix)]] <- hit[[col]][i]
     }
   }
-  attr(cache, "confirmed_no_structure") <- TRUE
-  list(data = df, cache = cache)
+  df
 }
 
 # Rows whose structure parent is "error" in any workflow (lookup or standardizer failure).

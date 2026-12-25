@@ -11,7 +11,8 @@ add_structure_parents(
   lookup_fn = desalt_lookup_structures,
   stdize_fn = desalt_standardize,
   refresh_cache = FALSE,
-  enrichment_cache = NULL
+  enrichment_cache = NULL,
+  batch_fn = chemi_standardizations
 )
 }
 \arguments{
@@ -26,6 +27,8 @@ add_structure_parents(
 \item{refresh_cache}{Bypass shared parent results for this search.}
 
 \item{enrichment_cache}{Optional candidate details with original and standardized SMILES.}
+
+\item{batch_fn}{Standardizer for large batches of distinct structure and workflow pairs.}
 }
 \value{
 List with \code{data} and \code{cache}.
