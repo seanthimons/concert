@@ -177,8 +177,24 @@ and keeps the salt’s identity unchanged.
 Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
 private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`
 to recompute WQX scores and fetch fresh answers for the current input.
-PubChem searches send names containing `%` as form data. Confirmed misses
-are reusable and failed requests are retried on the next run.
+
+### Local PubChem search
+
+Run `concert::install_pubchem_synonyms()` once to download and verify
+[PubChem's filtered synonyms](https://ftp.ncbi.nlm.nih.gov/pubchem/Compound/Extras/).
+Allow about 1.1 GB for the temporary download and 3 GB for the database at
+`file.path(tools::R_user_dir("concert", "cache"), "pubchem.duckdb")`.
+Use `refresh = TRUE` to rebuild alongside the current file before replacing it.
+Set `options(concert.pubchem_path = FALSE)` to skip local PubChem or supply a
+different database path.
+
+With `pubchem = TRUE`, CONCERT checks uncached names and CID–DTXSID links
+locally first. It sends large groups of unresolved names to PubChem
+Identifier Exchange and checks ambiguous, omitted and punctuation variants
+individually using form POST. Without the database, bulk misses also get
+individual checks. Remaining CIDs are fetched in batches. PubChem supplies
+review evidence only. A new snapshot starts a separate evidence cache.
+Failed requests are retried on the next run.
 
 For an early review, keep `pubchem <- TRUE` in the decisions file and opt in
 to two passes. CONCERT writes five preliminary CSVs under `early-review/`,
