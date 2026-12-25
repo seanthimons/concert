@@ -50,6 +50,17 @@ If the database is absent or a query is ambiguous or unmatched, CONCERT
 uses its CompTox search.
 Enrichment and other fallback services can still require network access.
 
+CONCERT sends large exact-name searches to CompTox in batches of up to 200
+names, with two requests in flight by default. It backs off when the service
+is busy and retries only unanswered names once.
+
+By default, CONCERT checks eligible CICHEM hits for equally ranked alternatives
+using individual CompTox results. Set `options(concert.local_name_ties = TRUE)`
+to skip an uncached synonym or systematic-name check when CICHEM, bulk
+CompTox and local DSSTox all return the same single DTXSID. CONCERT still
+uses cached individual results and checks CompTox if DSSTox is unavailable
+or ambiguous.
+
 ### CompTox API key
 
 Curation queries the EPA CompTox APIs and needs a free key. Register at
