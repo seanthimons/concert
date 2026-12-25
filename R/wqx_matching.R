@@ -524,14 +524,18 @@ score_wqx_keys <- function(queries, canonical) {
     !anyNA(queries)
   # The native shortlist uses one byte per position. Keep the general
   # Unicode path for names outside that range.
-  compact <- function(x) all(nchar(x, type = "bytes") <= 255L) && all(stringi::stri_enc_isascii(x))
-  native <- large && compact(canonical)
+  compact <- function(x) nchar(x, type = "bytes") <= 255L & stringi::stri_enc_isascii(x)
+  # A long or Unicode name should not disqualify its neighbours. Keep
+  # original indices so both paths write results in the caller's order.
+  native <- if (large && all(compact(canonical))) compact(queries) else rep(FALSE, length(queries))
+  blocks <- function(i) split(i, ceiling(seq_along(i) / 128L))
+  general <- which(!native)
   index <- NULL
-  for (rows in split(seq_along(queries), ceiling(seq_along(queries) / 128L))) {
-    candidates <- if (!large) {
-      rep(list(seq_along(canonical)), length(rows))
-    } else if (native && compact(queries[rows])) {
+  for (rows in c(blocks(which(native)), blocks(general))) {
+    candidates <- if (native[rows[1L]]) {
       .Call(C_wqx_candidates, queries[rows], canonical, getOption("sd_num_thread", 1L))
+    } else if (!large || length(general) < 64L) {
+      rep(list(seq_along(canonical)), length(rows))
     } else {
       if (is.null(index)) {
         index <- wqx_character_index(canonical)

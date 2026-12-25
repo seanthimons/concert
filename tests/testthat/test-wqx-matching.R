@@ -627,3 +627,25 @@ test_that("stage_curate refreshes fuzzy scores only when requested", {
   expect_identical(stage_curate(state, refresh_cache = TRUE)$resolution_state, first$resolution_state)
   expect_gt(scored, 0L)
 })
+
+test_that("mixed WQX batches keep compact names on the shortlist and restore input order", {
+  withr::local_options(concert.chemical_cache = FALSE)
+  canonical <- sprintf("compound%04d", seq_len(320))
+  dictionary <- tibble::tibble(name = canonical, canonical_name = canonical, type = "canonical")
+  plain <- paste0(canonical[1:260], "x")
+  queries <- c("arsen\u00efc", plain[1:127], strrep("b", 256), plain[128:260], plain[1])
+  best <- apply(stringdist::stringdistmatrix(queries, canonical, method = "jw"), 1L, min)
+  distance <- stringdist::stringdist
+  comparisons <- 0L
+  local_mocked_bindings(
+    stringdist = function(a, b, ...) {
+      comparisons <<- comparisons + sum(a %in% plain)
+      distance(a, b, ...)
+    },
+    .package = "stringdist"
+  )
+  out <- match_wqx(queries, dictionary, threshold = 1)
+  expect_identical(out$input_name, queries)
+  expect_identical(out$match_distance, best)
+  expect_equal(comparisons, length(plain))
+})
