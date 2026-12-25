@@ -144,6 +144,7 @@ check_cichem_conflicts <- function(matched) {
   prior <- equal_rows(bulk, bulk$searchValue)
   prior <- prior[prior$searchValue %in% queries & !is.na(prior$dtxsid), ]
   checks <- prior$searchValue[which(prior$rank > 9)]
+  checks <- setdiff(checks, local_cichem_ties(checks, bulk, matched))
   if (length(checks)) {
     prior <- dplyr::bind_rows(prior, top_name_hits(checks))
   }
@@ -165,4 +166,40 @@ check_cichem_conflicts <- function(matched) {
   matched$preferredName[i] <- paste(matched$preferredName[i], conflicts$names, sep = "; ")
   matched$dtxsid[i] <- NA_character_
   matched
+}
+
+# Only replace an uncached synonym GET when all three sources independently
+# identify just one substance. Never cache a local inference as a GET answer.
+local_cichem_ties <- function(checks, bulk, matched) {
+  if (!length(checks) || !isTRUE(getOption("concert.local_name_ties", FALSE))) {
+    return(character())
+  }
+  eligible <- setdiff(checks, lookup_store("search_equal_by_query", checks)$queried)
+  duplicate <- duplicated(bulk$searchValue) | duplicated(bulk$searchValue, fromLast = TRUE)
+  synonym <- bulk[["searchName"]] %in%
+    c("Expert Validated Synonym", "Synonym from Valid Source", "Synonym", "Systematic Name")
+  agreed <- bulk$dtxsid == matched$dtxsid[match(bulk$searchValue, matched$searchValue)]
+  queries <- bulk$searchValue[which(!duplicate & synonym & agreed & bulk$searchValue %in% eligible)]
+  if (!length(queries)) {
+    return(character())
+  }
+
+  hits <- tryCatch(dsstox_name_hits(queries), error = function(e) NULL)
+  if (!NROW(hits)) {
+    return(character())
+  }
+  ids <- unique(hits[c("searchValue", "dtxsid")])
+  single <- !duplicated(ids$searchValue) & !duplicated(ids$searchValue, fromLast = TRUE)
+  same <- ids$dtxsid == matched$dtxsid[match(ids$searchValue, matched$searchValue)]
+  verified <- ids$searchValue[which(single & same & ids$searchValue %in% queries)]
+  message(sprintf("[CICHEM] Local DSSTox confirmed %d of %d eligible tie checks", length(verified), length(queries)))
+  verified
+}
+
+local_tie_version <- function() {
+  if (!isTRUE(getOption("concert.local_name_ties", FALSE))) {
+    return(NULL)
+  }
+  path <- getOption("ComptoxR.dsstox_path", file.path(tools::R_user_dir("ComptoxR", "data"), "dsstox.duckdb"))
+  digest::digest(list("local-ties-v1", normalizePath(path, mustWork = FALSE), file.size(path), file.mtime(path)))
 }

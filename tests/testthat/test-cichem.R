@@ -297,3 +297,57 @@ test_that("a failed CICHEM cross-check is retried even with only a batch cache",
   expect_true(is.na(recovered$resolution_state$consensus_dtxsid))
   expect_equal(nrow(recovered$search_failures), 0)
 })
+
+test_that("local tie checks need three unique agreeing IDs and preserve earlier GET evidence", {
+  dir <- withr::local_tempdir()
+  withr::local_options(
+    concert.cichem_path = cichem_fixture(dir),
+    concert.chemical_cache = dir,
+    concert.local_name_ties = TRUE
+  )
+  asked <- character()
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID7020182", rank = 10L, searchName = "Synonym")
+    },
+    ct_chemical_search_equal = function(query) {
+      asked <<- c(asked, query)
+      tibble::tibble(
+        searchValue = rep(query, each = 2L),
+        dtxsid = rep(c("DTXSID7020182", "DTXSID9"), length(query)),
+        rank = 10L,
+        preferredName = "Other"
+      )
+    },
+    dss_connect = function() TRUE,
+    dss_resolve = function(query, ...) {
+      tibble::tibble(
+        input = c(query, "BPA"),
+        DTXSID = c(rep("DTXSID7020182", length(query)), "DTXSID9"),
+        PREFERRED_NAME = "Bisphenol A",
+        matched_on = "IDENTIFIER"
+      )
+    },
+    .package = "ComptoxR"
+  )
+  df <- tibble::tibble(term = c("Bisphenol A", "BPA"))
+  state <- list(cleaning_result = list(cleaned_data = df), clean_data = df, merged_chemical_tags = list(term = "Other"))
+  for (cache in list(dir, FALSE)) {
+    withr::local_options(concert.chemical_cache = cache)
+    asked <- character()
+    batch <- withr::local_tempdir()
+    run <- function() stage_curate(state, cache_dir = batch)$resolution_state
+    first <- run()
+    expect_identical(asked, "BPA")
+    expect_identical(first$consensus_dtxsid, c("DTXSID7020182", NA_character_))
+    withr::local_options(concert.local_name_ties = FALSE)
+    expect_true(all(is.na(run()$consensus_dtxsid)))
+    expect_identical(asked, c("BPA", "Bisphenol A"))
+    withr::local_options(concert.local_name_ties = TRUE)
+    expect_true(all(is.na(run()$consensus_dtxsid)))
+    expect_length(asked, 2)
+  }
+  local_mocked_bindings(dss_resolve = function(...) stop("missing database"), .package = "ComptoxR")
+  withr::local_options(concert.chemical_cache = FALSE)
+  expect_true(all(is.na(stage_curate(state)$resolution_state$consensus_dtxsid)))
+})

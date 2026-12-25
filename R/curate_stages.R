@@ -274,6 +274,12 @@ stage_curate <- function(
     snapshot <- cichem_version()
     if (!is.null(snapshot)) {
       key <- digest::digest(list(key, snapshot, "cichem-conflicts-v1"))
+      local_version <- local_tie_version()
+      if (!is.null(local_version)) {
+        # A later remote check can supersede an earlier local agreement.
+        evidence <- c(chemical_cache_path("search_equal_by_query"), file.path(shared_dir, "lookups.rds"))
+        key <- digest::digest(list(key, local_version, unname(tools::md5sum(evidence))))
+      }
     }
     if (isTRUE(pubchem)) {
       evidence_key <- digest::digest(list(
