@@ -278,7 +278,9 @@ curate_headless <- function(
       media = media,
       source_name = source_name
     )
-    stage_export(state, output_path = output_path, format = format, write_files = write_files)
+    result <- stage_export(state, output_path = output_path, format = format, write_files = write_files)
+    result$tie_shadow <- state$tie_shadow
+    invisible(result)
   }
 
   # Dispatch based on verbose flag

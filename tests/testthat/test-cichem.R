@@ -429,3 +429,35 @@ test_that("shadow checks retain cached alternatives and leave unanswered GETs un
   expect_true(warm$eligible)
   expect_true(warm$missed_conflict)
 })
+
+test_that("headless shadow mode returns a typed report even when there are no checks", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.cichem_path = FALSE)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID7020182", preferredName = "Bisphenol A", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  input <- file.path(dir, "input.csv")
+  writeLines(c("chemical,result", "Bisphenol A,5"), input)
+  run <- function() {
+    curate_headless(
+      input,
+      NULL,
+      list(chemical = "Name"),
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      cache_dir = file.path(dir, "batch")
+    )
+  }
+  baseline <- run()
+  expect_null(baseline$tie_shadow)
+  withr::local_options(concert.local_name_ties = "shadow")
+  shadow <- run()
+  expect_identical(shadow$data, baseline$data)
+  expect_identical(shadow$tie_shadow$query, character())
+  expect_identical(shadow$tie_shadow$missed_conflict, logical())
+  expect_identical(list.files(dir), c("batch", "input.csv"))
+})
