@@ -405,6 +405,7 @@ stage_curate <- function(
     )
     if (is.null(evidence) && !is.null(pubchem_path)) saveRDS(pipeline_result$results[pubchem_fields], pubchem_path)
   }
+  state$tie_shadow <- if (shadow_name_ties()) pipeline_result$tie_shadow %||% tie_shadow_report()
   state$search_failures <- search_failure_summary(pipeline_result)
   degraded <- search_failure_message(
     state$search_failures,

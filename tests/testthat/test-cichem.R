@@ -386,3 +386,46 @@ test_that("shadow mode distinguishes extra GET results from conflicts without ch
   expect_identical(audit$get_top_dtxsids, c("DTXSID7020182; DTXSID9", "DTXSID7020182"))
   expect_identical(audit$missed_conflict, c(TRUE, FALSE))
 })
+
+test_that("shadow checks retain cached alternatives and leave unanswered GETs unverified", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.cichem_path = cichem_fixture(dir), concert.chemical_cache = FALSE)
+  online <- FALSE
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID7020182", rank = 10L, searchName = "Synonym")
+    },
+    ct_chemical_search_equal = function(query) {
+      if (!online) {
+        stop("unavailable")
+      }
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID9", rank = 10L, preferredName = "Other")
+    },
+    dss_connect = function() TRUE,
+    dss_resolve = function(query, ...) {
+      tibble::tibble(input = query, DTXSID = "DTXSID7020182", PREFERRED_NAME = "Bisphenol A", matched_on = "IDENTIFIER")
+    },
+    .package = "ComptoxR"
+  )
+  df <- tibble::tibble(term = "BPA")
+  state <- list(cleaning_result = list(cleaned_data = df), clean_data = df, merged_chemical_tags = list(term = "Other"))
+  run <- function() stage_curate(state, cache_dir = file.path(dir, "batch"))
+  withr::local_options(concert.local_name_ties = TRUE)
+  expect_identical(run()$resolution_state$consensus_dtxsid, "DTXSID7020182")
+  withr::local_options(concert.local_name_ties = "shadow")
+  expect_warning(partial <- run(), "name_ties")
+  expect_false(partial$tie_shadow$get_verified)
+  expect_identical(partial$tie_shadow$missed_conflict, NA)
+  online <- TRUE
+  recovered <- run()
+  expect_true(recovered$tie_shadow$missed_conflict)
+  expect_identical(recovered$resolution_state$source_tier, "exact_tied")
+  withr::local_options(concert.local_name_ties = FALSE)
+  expect_null(run()$tie_shadow)
+  withr::local_options(concert.local_name_ties = "shadow")
+  warm <- run()$tie_shadow
+  expect_true(warm$get_cached)
+  expect_false(warm$would_skip)
+  expect_true(warm$eligible)
+  expect_true(warm$missed_conflict)
+})

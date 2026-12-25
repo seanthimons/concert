@@ -250,9 +250,10 @@ tie_shadow_report <- function(
 }
 
 local_tie_version <- function() {
-  if (!isTRUE(getOption("concert.local_name_ties", FALSE))) {
+  if (!shadow_name_ties() && !isTRUE(getOption("concert.local_name_ties", FALSE))) {
     return(NULL)
   }
   path <- getOption("ComptoxR.dsstox_path", file.path(tools::R_user_dir("ComptoxR", "data"), "dsstox.duckdb"))
-  digest::digest(list("local-ties-v1", normalizePath(path, mustWork = FALSE), file.size(path), file.mtime(path)))
+  mode <- if (shadow_name_ties()) "shadow-ties-v1" else "local-ties-v1"
+  digest::digest(list(mode, normalizePath(path, mustWork = FALSE), file.size(path), file.mtime(path)))
 }
