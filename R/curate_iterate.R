@@ -514,6 +514,7 @@ run_lock <- function(decisions_path, d) {
     files = as.list(files[order(names(files))])
   )
   lock$versions$cichem <- cichem_version()
+  lock$versions$ctx_endpoint <- ctx_endpoint_key()
   lock$versions$local_name_ties <- local_tie_version()
   lock
 }

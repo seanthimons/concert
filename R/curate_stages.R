@@ -235,6 +235,10 @@ stage_curate <- function(
   retry_resolver <- FALSE
   pipeline_result <- NULL
   if (!is.null(cache_dir)) {
+    endpoint <- ctx_endpoint_key()
+    if (!is.null(endpoint)) {
+      cache_dir <- file.path(cache_dir, paste0("ctx-", endpoint))
+    }
     # Raw lookups and candidate enrichment hold API responses, so they outlive a concert upgrade and
     # follow the ComptoxR version instead. Bump the "-v1" format token when the stored shape changes:
     # the columns kept by find_name_ties(), or what enrich_candidates(), enrich_synonyms(),

@@ -61,3 +61,25 @@ test_that("large exact searches bound the POSTs, recover missing answers and pre
   expect_identical(run()$dtxsid, out$dtxsid)
   expect_equal(sum(sizes), 412)
 })
+
+test_that("changing CTX endpoint isolates both batch snapshots and per-query evidence", {
+  batch <- withr::local_tempdir()
+  df <- tibble::tibble(term = "Example name")
+  state <- list(cleaning_result = list(cleaned_data = df), clean_data = df, merged_chemical_tags = list(term = "Name"))
+  requests <- 0L
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      requests <<- requests + 1L
+      tibble::tibble(searchValue = query, dtxsid = paste0("DTXSID", requests), preferredName = query, rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function(url) {
+    withr::local_options(ComptoxR.ctx_burl = url)
+    stage_curate(state, cache_dir = batch)$resolution_state$dtxsid
+  }
+  expect_identical(run("https://one.example.org/"), "DTXSID1")
+  expect_identical(run("https://two.example.org/"), "DTXSID2")
+  expect_identical(run("https://one.example.org/"), "DTXSID1")
+  expect_equal(requests, 2)
+})

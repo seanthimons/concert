@@ -142,3 +142,9 @@ ctx_batch_post <- function(query, limit) {
   }
   rows
 }
+
+# Keep a server override out of default batch caches and run locks.
+ctx_endpoint_key <- function() {
+  endpoint <- getOption("ComptoxR.ctx_burl", Sys.getenv("ctx_burl"))
+  if (nzchar(endpoint)) digest::digest(endpoint) else NULL
+}
