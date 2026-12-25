@@ -125,3 +125,35 @@ test_that("an isolated forbidden batch keeps successful answers and retries only
   expect_identical(run()$resolution_state$dtxsid, paste0("DTXSID", 1:201))
   expect_equal(sizes, c(200, 1, 1, 1))
 })
+
+test_that("a single CompTox POST can fail twice without aborting or caching a miss", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  df <- tibble::tibble(term = "Qualifier name")
+  state <- list(cleaning_result = list(cleaned_data = df), clean_data = df, merged_chemical_tags = list(term = "Name"))
+  attempts <- 0L
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      attempts <<- attempts + 1L
+      if (attempts <= 2L) {
+        stop(errorCondition("HTTP 503 response", status = 503L, class = "comptoxr_http_result_error"))
+      }
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID12", preferredName = query, rank = 9L)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  local_mocked_bindings(
+    load_wqx_dictionary = function(...) {
+      tibble::tibble(name = character(), canonical_name = character(), type = character())
+    }
+  )
+  batch <- withr::local_tempdir()
+  run <- function() suppressWarnings(stage_curate(state, cache_dir = batch))
+  first <- run()
+  expect_identical(first$search_failures$lookup, "exact_name")
+  expect_equal(first$search_failures$n, 1)
+  expect_equal(attempts, 2L)
+  expect_identical(run()$resolution_state$dtxsid, "DTXSID12")
+  expect_identical(run()$resolution_state$dtxsid, "DTXSID12")
+  expect_equal(attempts, 3L)
+})

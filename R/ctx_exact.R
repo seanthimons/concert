@@ -30,9 +30,29 @@ ctx_cached_names <- function(values, label) {
   fetch <- if (length(values) > limit) {
     function(query) ctx_batch_post(query, limit)
   } else {
-    ComptoxR::ct_chemical_search_equal_bulk
+    ctx_single_post
   }
   cached_lookup("search_equal_bulk", values, function(query) ctx_exact_names(query, fetch), label)
+}
+
+# ComptoxR throws on a failed single POST but warns for a dropped batch.
+# Use the same retry and failure accounting in cached_lookup for both.
+ctx_single_post <- function(query) {
+  dropped <- function(e) {
+    if (identical(as.integer(e$status), 401L)) {
+      stop(e)
+    }
+    if (is.null(e$status) || e$status %in% c(429, 500, 502, 503, 504)) {
+      Sys.sleep(1)
+    }
+    warning("API request to CTX failed: ", conditionMessage(e), call. = FALSE)
+    tibble::tibble()
+  }
+  tryCatch(
+    ComptoxR::ct_chemical_search_equal_bulk(query),
+    comptoxr_http_result_error = dropped,
+    httr2_failure = dropped
+  )
 }
 
 # Extract just the fields consumed by exact search. An echoed null DTXSID
