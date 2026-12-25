@@ -249,6 +249,49 @@ still fail after automatic retries, CONCERT lists them in `status.md`.
 Rerun `curate_iterate()` after the service recovers to retry them. The main
 output directory contains the final evidence and run lock.
 
+### Grouped review and search verification
+
+```r
+run <- concert::curate_iterate(
+  "output/loop/decisions.R",
+  group_review = TRUE, defer_parents = TRUE, defer_pubchem = TRUE
+)
+```
+
+Open `review_groups.html` to expand repeated cases and see their source row
+numbers. `review_groups.csv` lists counts and decision keys. The usual
+`pending.csv` and `identity_review.csv` retain individual records. To apply a
+pick or flag to one group, include its final `review_group` key alongside
+`name` and, when applicable, `casrn` in `review_picks` or `row_flags`. Supply
+a key on every row of a table that uses this column. Keys depend on the
+source context and automated evidence. Check unmatched decisions after a
+refresh. Preliminary keys may change when deferred evidence arrives.
+
+`name_advisories.csv` flags formula-like names, explicit mixture wording,
+generic descriptions and parenthetical hazard warnings in the original
+Name columns. These flags leave searches and acceptance rules unchanged.
+For direct checks use `is_formula_name()`, `extract_hazard_warnings()` and
+`extract_mixture(x, include_keywords = TRUE)`. The default mixture check
+still looks for ratios only.
+
+Both `curate_iterate()` and `curate_headless()` support two independent controls.
+
+- `offline = TRUE` uses installed snapshots and cached results. Prepare any
+  required reference downloads before disconnecting. Unanswered requests
+  stay eligible for retry.
+- `strict = TRUE` blocks final export on unresolved lookup failures, including
+  cached failures. The iteration keeps review diagnostics and writes no
+  mapping or completion lock. The `concert_verification_error` condition
+  carries the recovery table even with `write_files = FALSE`. Verification
+  checks search availability. Identity review still applies.
+
+Repeated transient failures can pause a route for the rest of a run.
+Other routes and cached results remain available. Inspect `run$recovery`
+or `recovery.csv` (headless writes `<output_path>.recovery.csv`). A blank
+query means only a failure summary was available. Treat this file as private.
+Rerun online with the same cache after service returns. Use the same
+verification and grouping options when checking a run lock.
+
 ### Replay scripts
 
 A curation run leaves one self-contained `replay.R` that reproduces it; the
@@ -307,6 +350,35 @@ is started manually in GitHub Actions. The release workflow independently runs
 `R CMD check` on Linux and rejects errors or warnings before publishing.
 Run `devtools::test()` locally for the full regression suite; package archives
 currently exclude `tests/`, so package checks do not run those tests.
+
+### Curation benchmarks
+
+Use a fresh R session with the build under test installed. Pass a Chemical
+Janitor or Stratum decisions file and a new directory for each measurement.
+The benchmark writes private review files, measured stage times, first and
+final review times, and Linux process peak RSS when available. Stages
+overlap and the parent process measurement excludes separate workers.
+
+```r
+source("scripts/benchmark_curation.R")
+decisions <- "output/loop/decisions.R"
+benchmark_curation(decisions, "output/cold", "cold")
+benchmark_curation(decisions, "output/warm", "warm",
+  seed = "output/cold/shared", baseline = "output/cold/iteration.rds")
+benchmark_curation(decisions, "output/offline", "offline",
+  seed = "output/warm/shared", baseline = "output/warm/iteration.rds")
+benchmark_outage("output/simulated")
+benchmark_cleaning(100000L)
+benchmark_cleaning(1000000L)
+```
+
+Cold runs start with empty response caches and keep installed databases.
+Warm and seeded offline runs copy the supplied cache. Comparisons check
+cleaning, gained, lost or reassigned identities, and evidence fields that
+changed or became empty. Inspect differences in the saved iterations.
+The simulated outage uses mocked HTTP 503 failures and checks recovery.
+The synthetic scale test exercises repeated-name cleaning and formula
+detection in 50,000-row blocks.
 
 To benchmark the review table on the 8,216-row case:
 
