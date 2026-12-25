@@ -52,7 +52,9 @@ Enrichment and other fallback services can still require network access.
 
 CONCERT sends large exact-name searches to CompTox in batches of up to 200
 names, with two requests in flight by default. It backs off when the service
-is busy and retries only unanswered names once.
+is busy and retries unanswered names once. This also applies when a single
+batch gets HTTP 503. If the retry fails, CONCERT records the failure and
+leaves those names uncached for the next run.
 
 By default, CONCERT checks eligible CICHEM hits for equally ranked alternatives
 using individual CompTox results. Set `options(concert.local_name_ties = TRUE)`
@@ -194,11 +196,13 @@ CONCERT reuses isotope names from batch and shared enrichment caches and
 retries missing names on the next run.
 
 With `desalt = TRUE`, CONCERT batches parent names and reuses exact searches.
-Enrichment caches original, QSAR-ready and MS-ready SMILES. For simple salts,
-CONCERT matches standardized forms against original structures in CICHEM,
-then DSSTox. Chemi handles ambiguous, complex or missing matches. CONCERT
-reuses confirmed parents by DTXSID and workflow, retries unanswered lookups
-and keeps the salt’s identity unchanged.
+For simple salts, it takes QSAR-ready and MS-ready SMILES from enrichment
+or a local DSSTox build that includes them, then matches each form against
+original structures in CICHEM and DSSTox. Complex or unresolved cases use
+individual Chemi standardization requests because a batch can lose the link
+between two salts and their shared parent. CONCERT caches confirmed Chemi
+results by DTXSID and workflow and retries unanswered lookups on the next
+run. The salt keeps its original identity.
 
 Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
 private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`
@@ -222,10 +226,16 @@ individual checks. Remaining CIDs are fetched in batches. PubChem supplies
 review evidence only. A new snapshot starts a separate evidence cache.
 Failed requests are retried on the next run.
 
-For an early review, keep `pubchem <- TRUE` in the decisions file and opt in
-to two passes. CONCERT writes five preliminary CSVs under `early-review/`,
-then [adds PubChem evidence](vignettes/headless-curation.Rmd#re-running-after-review-edits)
-to the normal review. Only the final review gets a run lock.
+### Early review
+
+With `desalt <- TRUE` in the decisions file, `curate_iterate()` automatically
+writes preliminary CSVs to `early-review/` before structure lookups. You can
+start with `pending.csv` and its salt-name candidates. Use the main output
+directory for the structure-parent columns and the final run lock.
+
+To start reviewing before [PubChem evidence](vignettes/headless-curation.Rmd#re-running-after-review-edits)
+is available, set `pubchem <- TRUE` in the decisions file and opt in to two
+passes. This works with or without `desalt`.
 
 ```r
 concert::curate_iterate("output/loop/decisions.R", defer_pubchem = TRUE)
