@@ -461,3 +461,49 @@ test_that("headless shadow mode returns a typed report even when there are no ch
   expect_identical(shadow$tie_shadow$missed_conflict, logical())
   expect_identical(list.files(dir), c("batch", "input.csv"))
 })
+
+test_that("curate_iterate reports the GET evidence separately from the curated identities", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.cichem_path = cichem_fixture(dir), concert.local_name_ties = "shadow")
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID7020182", rank = 10L, searchName = "Synonym")
+    },
+    ct_chemical_search_equal = function(query) {
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = c("DTXSID7020182", "DTXSID9"),
+        rank = c(10L, 15L),
+        preferredName = "Bisphenol A"
+      )
+    },
+    dss_connect = function() TRUE,
+    dss_resolve = function(query, ...) {
+      tibble::tibble(input = query, DTXSID = "DTXSID7020182", PREFERRED_NAME = "Bisphenol A", matched_on = "IDENTIFIER")
+    },
+    ct_chemical_detail_search_by_dtxsid_bulk = function(ids, ...) {
+      tibble::tibble(dtxsid = ids, preferredName = "Bisphenol A")
+    },
+    ct_chemical_synonym_search_by_dtxsid_bulk = function(ids) tibble::tibble(dtxsid = ids),
+    .package = "ComptoxR"
+  )
+  input <- file.path(dir, "input.csv")
+  writeLines(c("chemical,result", "Bisphenol A,5"), input)
+  decisions <- file.path(dir, "decisions.R")
+  writeLines(
+    c(sprintf("input_path <- %s", deparse(input)), 'tag_map <- list(chemical = "Name")', "header_row <- 1L"),
+    decisions
+  )
+  out <- curate_iterate(decisions, verbose = FALSE)
+  expect_identical(out$state$resolution_state$consensus_dtxsid, "DTXSID7020182")
+  expect_false("extra_dtxsids" %in% names(out$state$resolution_state))
+  expect_identical(out$state$tie_shadow$post_rows, 1L)
+  expect_identical(out$state$tie_shadow$get_rows, 2L)
+  report <- utils::read.csv(file.path(dir, "tie_shadow.csv"))
+  expect_identical(report$extra_dtxsids, "DTXSID9")
+  expect_false(report$missed_conflict)
+  expect_match(paste(readLines(file.path(dir, "status.md")), collapse = " "), "1 eligible")
+  expect_true(curate_iterate(decisions, check_lock = TRUE)$current)
+  withr::local_options(concert.local_name_ties = TRUE)
+  expect_false(curate_iterate(decisions, check_lock = TRUE)$current)
+})

@@ -614,6 +614,26 @@ write_status_md <- function(path, state, pending, done, decisions, error = NULL)
     } else {
       character(0)
     },
+    if (!is.null(state$tie_shadow)) {
+      audit <- state$tie_shadow
+      c(
+        "## CICHEM tie checks in shadow mode",
+        "",
+        sprintf(
+          "%d checks, %d eligible for the shortcut, %d uncached checks it would skip.",
+          nrow(audit),
+          sum(audit$eligible),
+          sum(audit$would_skip)
+        ),
+        sprintf(
+          "GET returned additional IDs for %d names. Verified eligible names had %d conflicts the shortcut would miss.",
+          sum(!is.na(audit$extra_dtxsids)),
+          sum(audit$missed_conflict, na.rm = TRUE)
+        ),
+        sprintf("%d checks lack a ranked GET result. See `tie_shadow.csv`.", sum(!audit$get_verified)),
+        ""
+      )
+    },
     "## Consensus",
     "",
     "| status | n |",
@@ -750,6 +770,9 @@ decision_table_is_csv <- function(x) {
 }
 
 write_iteration_tables <- function(state, pending, out_dir) {
+  if (!is.null(state$tie_shadow)) {
+    readr::write_csv(state$tie_shadow, file.path(out_dir, "tie_shadow.csv"), na = "")
+  }
   readr::write_csv(state$review_reconciliation, file.path(out_dir, "review_reconciliation.csv"), na = "")
   readr::write_csv(state$candidate_review, file.path(out_dir, "candidate_review.csv"), na = "")
   readr::write_csv(
@@ -789,6 +812,13 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #'   before looking up PubChem evidence. The final pass uses the same cleaned
 #'   input and search cache. Only the final pass writes the run lock, replay
 #'   script, mapping and exports. Ignored when checking the lock.
+#' @section Shadow mode:
+#' Set `options(concert.local_name_ties = "shadow")` before running to
+#' compare the local shortcut with individual CompTox checks. Each review
+#' writes `tie_shadow.csv` with query text and chemical identifiers. The
+#' final `status.md` summarizes the comparison. Other modes leave previous
+#' comparison files untouched. See [run_curation_pipeline()]
+#' for the columns in `state$tie_shadow`.
 #' @section Run lock:
 #' A finished run records the concert, ComptoxR and local DSSTox versions
 #' in `run_lock.json` in `out_dir`. If a local CICHEM snapshot is enabled,
@@ -846,6 +876,9 @@ curate_iterate <- function(
   readr::write_csv(empty_review_reconciliation(), file.path(out_dir, "review_reconciliation.csv"))
   readr::write_csv(candidate_review_table(), file.path(out_dir, "candidate_review.csv"))
   readr::write_csv(empty_pending(), file.path(out_dir, "pending.csv"))
+  if (shadow_name_ties()) {
+    readr::write_csv(tie_shadow_report(), file.path(out_dir, "tie_shadow.csv"))
+  }
   identity_state_path <- file.path(cache_dir, "identity_state.rds")
   unlink(identity_state_path)
 

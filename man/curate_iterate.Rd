@@ -54,6 +54,16 @@ When no rows are pending it also writes the curated workbook (and ToxVal
 files when \code{harmonize} is set). Re-run after editing \code{decisions.R} until
 \code{status.md} reports \code{done: TRUE}.
 }
+\section{Shadow mode}{
+
+Set \code{options(concert.local_name_ties = "shadow")} before running to
+compare the local shortcut with individual CompTox checks. Each review
+writes \code{tie_shadow.csv} with query text and chemical identifiers. The
+final \code{status.md} summarizes the comparison. Other modes leave previous
+comparison files untouched. See \code{\link[=run_curation_pipeline]{run_curation_pipeline()}}
+for the columns in \code{state$tie_shadow}.
+}
+
 \section{Run lock}{
 
 A finished run records the concert, ComptoxR and local DSSTox versions

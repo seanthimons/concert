@@ -236,8 +236,10 @@ tie_shadow_report <- function(
   tibble::tibble(
     query = checks,
     cichem_dtxsid = as.character(matched$dtxsid[match(checks, matched$searchValue)]),
+    post_rows = tabulate(match(post$searchValue, checks), nbins = length(checks)),
     post_dtxsids = ids(post),
     dsstox_dtxsids = ids(local$ids),
+    get_rows = tabulate(match(hits$searchValue, checks), nbins = length(checks)),
     get_dtxsids = ids(hits),
     get_top_dtxsids = ids(top),
     extra_dtxsids = ids(extra),
