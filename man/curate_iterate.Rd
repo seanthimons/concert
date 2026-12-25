@@ -12,7 +12,9 @@ curate_iterate(
   check_lock = FALSE,
   defer_pubchem = FALSE,
   defer_parents = FALSE,
-  group_review = FALSE
+  group_review = FALSE,
+  offline = FALSE,
+  strict = FALSE
 )
 }
 \arguments{
@@ -46,9 +48,15 @@ checking the lock.}
 \item{group_review}{If TRUE, also write expandable \code{review_groups.html} and
 \code{review_groups.csv}. Copy the final \code{review_group} key into a review pick
 or row flag to limit it to rows with the same source and evidence.}
+
+\item{offline}{Use only cached and local chemical evidence. Unanswered searches remain retryable.}
+
+\item{strict}{Block export and completion on failed or unverified searches.
+The resulting \code{concert_verification_error} carries a \code{recovery} table.
+Outstanding lookups are also written to \code{recovery.csv} in \code{out_dir}.}
 }
 \value{
-Invisibly, a list with \code{done}, \code{pending}, \code{identity_drift} and
+Invisibly, a list with \code{done}, \code{pending}, \code{recovery}, \code{identity_drift} and
 \code{state}. \code{identity_drift} lists identity decisions that were skipped
 because their recorded evidence fingerprint no longer matches the row;
 each is also an \code{identity_drift} row in \code{pending.csv}. It is \code{NULL} when

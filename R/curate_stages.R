@@ -296,6 +296,7 @@ stage_curate <- function(
         any(grepl("(^|; )error(; |$)", pipeline_result$results[["resolver_lookup_status"]]))
       other_failures <- setdiff(failed, c("resolver", "resolver_ctx", "resolver_service"))
       if (
+        (length(failed) && (offline_search() || isTRUE(getOption("concert.lookup_session")$strict))) ||
         any(
           failed %in%
             c("source_identifier", "exact_name", "cichem", "cichem_conflict", "name_ties", "desalt", "isotope_names")
@@ -415,7 +416,7 @@ stage_curate <- function(
       details <- intersect(c("preferredName", "casrn", "molecular_formula", "molecular_weight", "synonyms"),
         names(enrichment_cache))
       empty <- Reduce(`&`, lapply(enrichment_cache[details], is.na))
-      saveRDS(enrichment_cache[!empty, ], enrichment_cache_path)
+      saveRDS(enrichment_cache[!empty & !enrichment_cache$dtxsid %in% enrichment_failed, ], enrichment_cache_path)
     }
     message(sprintf(
       "[headless] Candidate postprocessing: %d auto-resolved, %d suggested",
@@ -526,6 +527,10 @@ stage_review <- function(
   scope_cols <- review_scope_columns(state, rs)
   grouped <- "review_group" %in% c(names(review_picks), names(row_flags))
   if (grouped) {
+    for (decisions in list(review_picks, row_flags)) {
+      ids <- decisions[["review_group"]]
+      if (anyNA(ids) || any(!nzchar(trimws(ids)))) stop("Missing review_group on a grouped decision.")
+    }
     if ("review_group" %in% names(rs)) {
       stop("The source already contains a review_group column.")
     }

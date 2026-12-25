@@ -1674,6 +1674,12 @@ generate_concert_script <- function(
     }
   }
 
+  if (offline_search()) {
+    call_args$offline <- "TRUE"
+  }
+  if (isTRUE(getOption("concert.lookup_session")$strict)) {
+    call_args$strict <- "TRUE"
+  }
   lines <- c(
     setup_lines,
     "",

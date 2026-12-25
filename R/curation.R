@@ -258,16 +258,24 @@ search_equal_each <- function(queries, get_fn = ComptoxR::ct_chemical_search_equ
     tryCatch(
       withCallingHandlers(get_fn(asked), warning = muffle_equal_miss),
       error = function(e) {
+        if (inherits(e, "httr2_failure") || isTRUE(e$status %in% c(429, 500, 502, 503, 504))) {
+          service_response("search_equal_by_query", TRUE)
+          warning("API request to CTX failed: ", conditionMessage(e), call. = FALSE)
+          return(structure(tibble::tibble(), failed = stats::setNames(rep("unavailable", length(queries)), queries)))
+        }
         message("Exact search: asking one name at a time after: ", conditionMessage(e))
         NULL
       }
     )
   }
-  # A call-level error (credentials, an unreadable response) stops the whole call: ask one by one.
+  # Avoid expanding a service outage into one request per name.
   if (is.null(hit)) {
     return(search_equal_singly(queries, get_fn))
   }
   dropped <- attr(hit, "failed") %||% character()
+  if (length(asked) && !length(dropped)) {
+    service_response("search_equal_by_query", FALSE)
+  }
   rows <- equal_rows(hit, if ("searchValue" %in% names(hit)) as.character(hit$searchValue) else NA_character_)
   keys <- tibble::tibble(.key = tolower(together), .asked = together)
   rows <- dplyr::inner_join(dplyr::mutate(rows, .key = tolower(searchValue)), keys, by = ".key",
@@ -459,6 +467,14 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
   }
   # ponytail: one immediate retry, no backoff; add a delay if the API needs time to recover.
   fetch_retry <- function(v) {
+    if (length(v) && lookup_paused(lookup)) {
+      failure <<- if (offline_search()) "offline" else "temporarily unavailable"
+      queue_retry(failure_label, v)
+      if (!require_echo && failure_label != "wqx_cas") {
+        record_search_failure(failure_label, length(v), failure)
+      }
+      return(structure(tibble::tibble(), failed = v))
+    }
     raw <- fetch_logged(v)
     if (is.null(failure)) {
       return(raw)
@@ -496,8 +512,9 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
         "[lookup] %s: lookup failed for %d of %d queries after one retry: %s",
         failure_label, n_failed, length(v), failure
       ))
+      queue_retry(failure_label, attr(raw, "failed") %||% setdiff(v, got))
       # Salt failures are already counted by parent_lookup_status.
-      if (!require_echo) record_search_failure(failure_label, n_failed, failure)
+      if (!require_echo && failure_label != "wqx_cas") record_search_failure(failure_label, n_failed, failure)
     }
     raw
   }
@@ -531,12 +548,17 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
   if (local) {
     .lookup_cache$lookups[[lookup]] <- store
   }
-  message(sprintf("[lookup cache] %s: %d cached, %d searched", lookup, length(values) - length(todo), length(todo)))
+  message(sprintf("[lookup cache] %s: %d cached, %d requested", lookup, length(values) - length(todo), length(todo)))
   rows <- store$rows
-  if (is.null(rows)) return(tibble::tibble())
+  if (is.null(rows)) {
+    rows <- tibble::tibble(.query = character())
+  }
   rows <- rows[rows$.query %in% values, , drop = FALSE]
   rows <- rows[order(match(rows$.query, values)), , drop = FALSE]
   rows$.query <- NULL
+  if (!is.null(failure)) {
+    attr(rows, "failed") <- setdiff(values, store$queried)
+  }
   rows
 }
 
@@ -612,6 +634,7 @@ search_starts_with <- function(missed_names) {
       cache_key <- tolower(name)
       tryCatch(
         {
+          require_online()
           raw <- ComptoxR::ct_chemical_search_start_with(name)
           if (!is.null(raw) && nrow(raw) > 0) {
             col_map <- list(
@@ -645,6 +668,7 @@ search_starts_with <- function(missed_names) {
         },
         error = function(e) {
           message(sprintf("  Warning: starts-with failed for '%s': %s", name, e$message))
+          queue_retry("starts_with", name)
           record_search_failure("starts_with", 1L, e$message)
           # Do NOT cache - allow retry on later runs
         }
@@ -715,8 +739,15 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
     tryCatch(
       {
         message(sprintf("Looking up DTXSID for %d valid CAS numbers...", length(valid_cas_values)))
-        cas_lookup <- cached_lookup("search_equal_bulk", valid_cas_values, ComptoxR::ct_chemical_search_equal_bulk,
-          failure_label)
+        cas_lookup <- cached_lookup(
+          "search_equal_bulk",
+          valid_cas_values,
+          ComptoxR::ct_chemical_search_equal_bulk,
+          if (preserve_candidates) "wqx_cas" else failure_label
+        )
+        if (preserve_candidates && !is.null(attr(cas_lookup, "failed"))) {
+          result$lookup_status[result$validated_cas %in% attr(cas_lookup, "failed")] <- "unavailable"
+        }
         if (preserve_candidates && (!is.data.frame(cas_lookup) ||
           !any(grepl("^search.?value$", names(cas_lookup), ignore.case = TRUE)) ||
           !any(grepl("^dtxsid$", names(cas_lookup), ignore.case = TRUE)))) {
@@ -763,8 +794,12 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
       },
       error = function(e) {
         if (preserve_candidates) {
+          queue_retry("wqx_cas", valid_cas_values)
+        }
+        if (preserve_candidates) {
           result$lookup_status[result$is_valid %in% TRUE] <<- "unavailable"
         } else {
+          queue_retry(failure_label, valid_cas_values)
           record_search_failure(failure_label, length(valid_cas_values), e$message)
         }
         message(sprintf("  Warning: CAS DTXSID lookup failed: %s", e$message))
@@ -1228,7 +1263,13 @@ isotope_preferred_names <- function(ids, lookup_fn) {
   }
   missing <- which(is.na(result))
   if (length(missing)) {
-    details <- tryCatch(lookup_fn(wanted[missing]), error = function(e) e)
+    details <- tryCatch(
+      {
+        require_online()
+        lookup_fn(wanted[missing])
+      },
+      error = function(e) e
+    )
     result[missing] <- preferred(details, wanted[missing])
     if (anyNA(result)) {
       reason <- if (inherits(details, "error")) {
@@ -1237,6 +1278,7 @@ isotope_preferred_names <- function(ids, lookup_fn) {
         "Missing dtxsid or preferredName in the response"
       }
       message("[pipeline] Isotope name lookup failed, leaving names blank: ", reason)
+      queue_retry("isotope_names", wanted[is.na(result)])
       record_search_failure("isotope_names", sum(is.na(result)), reason)
     }
   }
@@ -1858,21 +1900,12 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
 
   message(sprintf("[enrich] Fetching details for %d unique DTXSIDs...", length(dtxsids_to_fetch)))
 
-  api_error <- NULL
-  raw <- tryCatch(
-    suppressMessages(ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(
-      dtxsids_to_fetch,
-      projection = projection
-    )),
-    error = function(e) {
-      message(sprintf("[enrich] API call failed: %s", conditionMessage(e)))
-      api_error <<- conditionMessage(e)
-      NULL
-    }
+  response <- enrichment_response(
+    dtxsids_to_fetch,
+    ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(dtxsids_to_fetch, projection = projection)
   )
-
-  # Handle API call failure (error thrown, not just empty result)
-  if (!is.null(api_error)) {
+  raw <- response$rows
+  if (inherits(raw, "error")) {
     combined <- existing_cache %||% empty_cache
     return(list(cache = combined, failed_dtxsids = dtxsids_to_fetch))
   }
@@ -1890,7 +1923,7 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
       isMarkush = NA
     )
     combined <- dplyr::bind_rows(existing_cache, empty_cache, missing_rows)
-    return(list(cache = combined, failed_dtxsids = character(0)))
+    return(list(cache = combined, failed_dtxsids = response$failed))
   }
 
   message(sprintf("[enrich] Got %d rows, %d columns: %s", nrow(raw), ncol(raw), paste(names(raw), collapse = ", ")))
@@ -1944,7 +1977,7 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
 
   list(
     cache = combined,
-    failed_dtxsids = character(0)
+    failed_dtxsids = response$failed
   )
 }
 
@@ -2053,8 +2086,12 @@ find_related_parent_candidates <- function(df, row_idx, dtxsid_cols, relationshi
   }
 
   raw_related <- tryCatch(
-    suppressMessages(ComptoxR::ct_related(candidate_dtxsids)),
+    {
+      require_online()
+      suppressMessages(ComptoxR::ct_related(candidate_dtxsids))
+    },
     error = function(e) {
+      queue_retry("related", candidate_dtxsids)
       message(sprintf("[related] Related-substance lookup failed: %s", conditionMessage(e)))
       NULL
     }
@@ -2215,18 +2252,12 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
 
   message(sprintf("[synonyms] Fetching synonyms for %d DTXSIDs...", length(dtxsids_to_fetch)))
 
-  api_error <- NULL
-  raw <- tryCatch(
-    suppressMessages(ComptoxR::ct_chemical_synonym_search_by_dtxsid_bulk(dtxsids_to_fetch)),
-    error = function(e) {
-      message(sprintf("[synonyms] API call failed: %s", conditionMessage(e)))
-      api_error <<- conditionMessage(e)
-      NULL
-    }
+  response <- enrichment_response(
+    dtxsids_to_fetch,
+    ComptoxR::ct_chemical_synonym_search_by_dtxsid_bulk(dtxsids_to_fetch)
   )
-
-  # Handle API call failure
-  if (!is.null(api_error)) {
+  raw <- response$rows
+  if (inherits(raw, "error")) {
     combined <- existing_cache %||% empty_cache
     if (!"synonyms" %in% names(combined)) {
       combined$synonyms <- NA_character_
@@ -2283,7 +2314,7 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
 
   list(
     cache = combined,
-    failed_dtxsids = character(0)
+    failed_dtxsids = response$failed
   )
 }
 
@@ -2336,7 +2367,13 @@ validate_manual_dtxsids <- function(dtxsids, batch_size = 20, delay_sec = 1,
   batches <- split(eligible, ceiling(seq_along(eligible) / batch_size))
   for (batch_idx in seq_along(batches)) {
     rows <- batches[[batch_idx]]
-    raw <- tryCatch(lookup_fn(ids[rows]), error = function(e) e)
+    raw <- tryCatch(
+      {
+        require_online()
+        lookup_fn(ids[rows])
+      },
+      error = function(e) e
+    )
     if (inherits(raw, "error") || is.null(raw) || !is.data.frame(raw)) {
       result$validation_status[rows] <- "unavailable"
     } else if (nrow(raw) == 0L) {

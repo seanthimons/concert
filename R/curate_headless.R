@@ -137,13 +137,18 @@
 #'   Set `options(concert.chemical_cache = FALSE)` to disable sharing or set
 #'   that option to a private cache root. Shared entries can contain sensitive
 #'   query text. Source rows and review decisions stay in the dataset.
+#' @param offline Use only cached and local chemical evidence. Unanswered searches remain retryable.
+#' @param strict Block export and completion on failed or unverified searches.
+#'   The resulting `concert_verification_error` carries a `recovery` table.
 #' @param refresh_cache Logical. If TRUE, discard active run caches under
 #'   `cache_dir` and bypass shared answers for this search. Successful responses
 #'   update the user cache without clearing unrelated entries.
 #' @param source_name Optional dataset identifier for ToxVal `source`. Defaults
 #'   to the input filename stem.
 #'
-#' @return Invisibly returns a list:
+#' @return Invisibly returns a list including `recovery`, the outstanding lookups.
+#'   When writing files, outstanding lookups are saved beside the output with
+#'   the suffix `.recovery.csv`. Other elements depend on harmonization.
 #'   \describe{
 #'     \item{When \code{harmonize=FALSE}:}{
 #'       \itemize{
@@ -214,8 +219,13 @@ curate_headless <- function(
   ignored_identifier_cols = character(),
   toxval_identity_mode = "lookup",
   cache_dir = NULL,
-  refresh_cache = FALSE
+  refresh_cache = FALSE,
+  offline = FALSE,
+  strict = FALSE
 ) {
+  previous <- options(concert.lookup_session = lookup_session(offline, strict))
+  on.exit(options(previous), add = TRUE)
+
   # skip_flags reserved for future use; isotope_match skip is handled internally by run_curation_pipeline()
 
   pipeline <- function() {
@@ -279,7 +289,10 @@ curate_headless <- function(
       media = media,
       source_name = source_name
     )
+    recovery <- recovery_queue(state)
+    verify_search(recovery, if (write_files) paste0(output_path, ".recovery.csv"))
     result <- stage_export(state, output_path = output_path, format = format, write_files = write_files)
+    result$recovery <- recovery
     result$tie_shadow <- state$tie_shadow
     invisible(result)
   }

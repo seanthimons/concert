@@ -15,7 +15,10 @@ pubchem_links <- function(by_name, synonyms_fn, local = FALSE) {
   failed <- character()
   batches <- split(ids %||% character(), ceiling(seq_along(ids) / 100L))
   pairs <- lapply(batches, function(batch) {
-    syns <- pubchem_response(synonyms_fn(as.integer(batch), tidy = TRUE))
+    syns <- pubchem_response({
+      require_online()
+      synonyms_fn(as.integer(batch), tidy = TRUE)
+    })
     if (inherits(syns, "error")) {
       failed <<- c(failed, batch)
       return(NULL)

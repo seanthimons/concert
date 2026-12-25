@@ -226,7 +226,7 @@ add_pubchem_candidates <- function(
   }
   live <- is.null(recorded) && identical(search_fn, pubchem_name_search)
   local <- if (live) pubchem_local_search(todo)
-  bulk <- if (live) pubchem_online_batch(todo, local)
+  bulk <- if (live && !offline_search()) pubchem_online_batch(todo, local)
   ready <- c(unlist(local$answers, use.names = TRUE), bulk$answers)
   verify <- c(local$verify, bulk$verify)
   if (length(ready)) {
@@ -246,6 +246,10 @@ add_pubchem_candidates <- function(
         statuses[query] <- if (is.null(evidence)) "pending" else evidence$status
         cid_results[query] <- list(evidence$cids)
         candidate_results[query] <- list(evidence$candidates)
+        next
+      }
+      if (offline_search()) {
+        statuses[query] <- "error"
         next
       }
       hits <- if (query %in% verify) {
@@ -287,6 +291,7 @@ add_pubchem_candidates <- function(
     }
   }
 
+  queue_retry("pubchem", queries[statuses %in% c("error", "synonyms_error")])
   # unresolved_name_queries supplies one original name per eligible row.
   rows <- info$rows[keep]
   keys <- match(info$names[keep], queries)
@@ -386,6 +391,9 @@ DESALT_WORKFLOWS <- c("qsar-ready", "ms-ready")
 # A single input can make Chemi reject a whole request. Follow a failing
 # half only when its sibling succeeded, so an outage cannot fan out.
 chunked_lookup <- function(items, lookup_fn) {
+  if (length(items) && lookup_paused("chemi")) {
+    return(list(results = list(), failed = items, failure = if (offline_search()) "offline" else "Chemi unavailable"))
+  }
   attempt <- function(chunk) tryCatch(lookup_fn(chunk), error = identity)
   rejected <- function(e) {
     inherits(e, "error") && grepl("(HTTP|status) (400|413|422|500)\\b", conditionMessage(e))
@@ -426,6 +434,7 @@ chunked_lookup <- function(items, lookup_fn) {
     failures[[i]] <- part$failed
     failure <- failure %||% part$failure
     consecutive <- if (length(part$results)) 0L else consecutive + 1L
+    service_response("chemi", !length(part$results) && !rejected(response))
     if (consecutive == 2L && i < length(chunks)) {
       message("[resolver] Two consecutive batches failed. Deferring remaining batches to the next run.")
       rest <- seq.int(i + 1L, length(chunks))
@@ -649,6 +658,7 @@ add_structure_parents <- function(
     structures <- do.call(rbind, looked$results)
     fresh <- structure_parent_rows(todo, structures, stdize_fn, batch_fn)
     confirmed <- fresh$parent_status != "error"
+    queue_retry("structure_parent", keys[pending][!confirmed])
     successful <- fresh[confirmed, ]
     successful$.query <- keys[pending][confirmed]
     checkpoint_chemicals(path, successful$.query, successful)
@@ -803,6 +813,7 @@ add_resolver_candidates <- function(
   local_answered <- ctx_answered <- character()
   local_rows <- ctx_rows <- NULL
   if (length(failed_queries)) {
+    queue_retry("resolver_service", failed_queries)
     record_search_failure("resolver_service", length(failed_queries), failure)
     message(sprintf(
       "[resolver] Lookup failed for %d of %d queries: %s",
@@ -843,7 +854,7 @@ add_resolver_candidates <- function(
       )
     }
     if (!is.null(ctx_rows)) {
-      ctx_answered <- setdiff(askable, ctx_failed)
+      ctx_answered <- setdiff(askable, union(ctx_failed, attr(ctx_rows, "failed")))
       message(sprintf(
         "[resolver] CTX answered %d of the %d failed queries left",
         length(ctx_answered),
@@ -892,6 +903,7 @@ add_resolver_candidates <- function(
   }
   statuses[failed_queries] <- "error"
   # Every hit at the best rank: both sources return ties, and none is chosen here.
+  queue_retry("resolver", queries[grepl("error|unverified", statuses) & !queries %in% c(local_answered, ctx_answered)])
   best_hits <- function(rows, answered, status) {
     # A CTX answer made only of misses has no rows and no columns.
     if (!NROW(rows)) {
@@ -986,7 +998,7 @@ add_resolver_candidates <- function(
 # Checking the upstream release can require a network request. Only do so
 # when this session may actually install or refresh the local database.
 ensure_dsstox <- function() {
-  allow <- isTRUE(getOption("concert.dsstox_install", FALSE))
+  allow <- !offline_search() && isTRUE(getOption("concert.dsstox_install", FALSE))
   if (allow && !isTRUE(.dsstox_checked$done)) {
     fresh <- suppressMessages(suppressWarnings(ComptoxR::dss_diag_freshness()))
     upstream_known <- !is.na(fresh$latest_upstream_version)

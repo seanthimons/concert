@@ -64,10 +64,19 @@ source_identifier_evidence <- function(df, tags, lookup_fn = source_identifier_l
   evidence$identity_status <- "identity_unconfirmed"
   valid <- !is.na(evidence$source_candidate_id) & grepl("^DTXSID[0-9]+$", evidence$source_candidate_id)
   ids <- unique(evidence$source_candidate_id[valid])
-  if (!length(ids)) return(evidence)
-  response <- tryCatch(lookup_fn(ids), error = function(e) e)
+  if (!length(ids)) {
+    return(evidence)
+  }
+  response <- tryCatch(
+    {
+      require_online()
+      lookup_fn(ids)
+    },
+    error = function(e) e
+  )
   unavailable <- inherits(response, "error") || !is.data.frame(response) || !"dtxsid" %in% names(response)
   if (unavailable) {
+    queue_retry("source_identifier", ids)
     evidence$validation_status[valid] <- "unavailable"
     evidence$validation_reason[valid] <- if (inherits(response, "error")) conditionMessage(response) else "Missing authoritative response schema"
     return(evidence)

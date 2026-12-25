@@ -43,13 +43,18 @@ ctx_single_post <- function(query) {
       stop(e)
     }
     if (is.null(e$status) || e$status %in% c(429, 500, 502, 503, 504)) {
+      service_response("search_equal_bulk", TRUE)
       Sys.sleep(1)
     }
     warning("API request to CTX failed: ", conditionMessage(e), call. = FALSE)
     tibble::tibble()
   }
   tryCatch(
-    ComptoxR::ct_chemical_search_equal_bulk(query),
+    {
+      rows <- ComptoxR::ct_chemical_search_equal_bulk(query)
+      service_response("search_equal_bulk", FALSE)
+      rows
+    },
     comptoxr_http_result_error = dropped,
     httr2_failure = dropped
   )
@@ -148,6 +153,7 @@ ctx_batch_post <- function(query, limit) {
       break
     }
     busy <- status %in% c(0, 429, 500, 502, 503, 504)
+    service_response("search_equal_bulk", all(busy))
     if (any(busy)) {
       delays <- vapply(
         responses[busy],

@@ -816,6 +816,10 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #' @param check_lock Logical. When `TRUE`, run nothing: compare the files and
 #'   versions the last run in `out_dir` recorded in `run_lock.json` with the
 #'   current ones and return what changed.
+#' @param offline Use only cached and local chemical evidence. Unanswered searches remain retryable.
+#' @param strict Block export and completion on failed or unverified searches.
+#'   The resulting `concert_verification_error` carries a `recovery` table.
+#'   Outstanding lookups are also written to `recovery.csv` in `out_dir`.
 #' @param group_review If TRUE, also write expandable `review_groups.html` and
 #'   `review_groups.csv`. Copy the final `review_group` key into a review pick
 #'   or row flag to limit it to rows with the same source and evidence.
@@ -858,7 +862,7 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #' `identity_status`, `decided_by` (`automatic`, `pick`,
 #' `accepted_suggestion`, `identity_decision` or `flag`), `row_flag` and
 #' `identity_blockers`.
-#' @return Invisibly, a list with `done`, `pending`, `identity_drift` and
+#' @return Invisibly, a list with `done`, `pending`, `recovery`, `identity_drift` and
 #'   `state`. `identity_drift` lists identity decisions that were skipped
 #'   because their recorded evidence fingerprint no longer matches the row;
 #'   each is also an `identity_drift` row in `pending.csv`. It is `NULL` when
@@ -874,8 +878,13 @@ curate_iterate <- function(
   check_lock = FALSE,
   defer_pubchem = FALSE,
   defer_parents = FALSE,
-  group_review = FALSE
+  group_review = FALSE,
+  offline = FALSE,
+  strict = FALSE
 ) {
+  previous <- options(concert.lookup_session = lookup_session(offline, strict))
+  on.exit(options(previous), add = TRUE)
+
   if (!file.exists(decisions_path)) {
     stop(sprintf("decisions file not found: %s. Run curate_decisions_template() first.", decisions_path), call. = FALSE)
   }
@@ -883,6 +892,15 @@ curate_iterate <- function(
   lock_path <- file.path(out_dir, "run_lock.json")
   # Hashed before the run, so a file that changes while it runs makes the lock stale, not wrong.
   lock <- run_lock(decisions_path, d)
+  if (offline) {
+    lock$versions$offline <- TRUE
+  }
+  if (strict) {
+    lock$versions$strict <- TRUE
+  }
+  if (group_review) {
+    lock$versions$group_review <- TRUE
+  }
   if (check_lock) {
     old <- if (file.exists(lock_path)) jsonlite::fromJSON(lock_path) else list()
     flat <- function(x) unlist(x[c("versions", "files")])
@@ -1007,6 +1025,10 @@ curate_iterate <- function(
   pending <- pending_rows(state, group_review)
   # A drifted decision blocks completion even if its row is somehow not in pending.
   done <- nrow(pending) == 0 && !NROW(state$identity_drift)
+  recovery <- recovery_queue(state)
+  if (strict && nrow(recovery)) {
+    done <- FALSE
+  }
   state$completion <- review_completion(state, pending)
   write_iteration_tables(state, pending, out_dir)
   # What the ledger recorder fingerprints against, valid only for these exact inputs.
@@ -1050,6 +1072,16 @@ curate_iterate <- function(
   writeLines(replay, file.path(out_dir, "replay.R"))
 
   write_status_md(status_path, state, pending, done, d)
+  if (nrow(recovery)) {
+    cat(
+      "\nSee `recovery.csv` for outstanding lookups. ",
+      if (strict) "Strict verification blocked export.",
+      "\n",
+      file = status_path,
+      append = TRUE
+    )
+  }
+  verify_search(recovery, file.path(out_dir, "recovery.csv"))
 
   if (done) {
     output_path <- d$output_path %||% file.path(out_dir, "curated.xlsx")
@@ -1073,8 +1105,10 @@ curate_iterate <- function(
       "none"
     }
   ))
-  invisible(c(list(done = done, pending = pending, identity_drift = state$identity_drift, state = state),
-    state$completion))
+  invisible(c(
+    list(done = done, recovery = recovery, pending = pending, identity_drift = state$identity_drift, state = state),
+    state$completion
+  ))
 }
 
 

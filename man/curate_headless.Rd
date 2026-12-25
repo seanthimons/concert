@@ -45,7 +45,9 @@ curate_headless(
   ignored_identifier_cols = character(),
   toxval_identity_mode = "lookup",
   cache_dir = NULL,
-  refresh_cache = FALSE
+  refresh_cache = FALSE,
+  offline = FALSE,
+  strict = FALSE
 )
 }
 \arguments{
@@ -225,9 +227,16 @@ query text. Source rows and review decisions stay in the dataset.}
 \item{refresh_cache}{Logical. If TRUE, discard active run caches under
 \code{cache_dir} and bypass shared answers for this search. Successful responses
 update the user cache without clearing unrelated entries.}
+
+\item{offline}{Use only cached and local chemical evidence. Unanswered searches remain retryable.}
+
+\item{strict}{Block export and completion on failed or unverified searches.
+The resulting \code{concert_verification_error} carries a \code{recovery} table.}
 }
 \value{
-Invisibly returns a list:
+Invisibly returns a list including \code{recovery}, the outstanding lookups.
+When writing files, outstanding lookups are saved beside the output with
+the suffix \code{.recovery.csv}. Other elements depend on harmonization.
 \describe{
 \item{When \code{harmonize=FALSE}:}{
 \itemize{
