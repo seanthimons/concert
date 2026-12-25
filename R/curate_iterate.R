@@ -747,6 +747,20 @@ decision_table_is_csv <- function(x) {
   NROW(x) > 0 && !any(vapply(x, is.list, logical(1))) && all(is_cas_shaped(cas))
 }
 
+write_iteration_tables <- function(state, pending, out_dir) {
+  readr::write_csv(state$review_reconciliation, file.path(out_dir, "review_reconciliation.csv"), na = "")
+  readr::write_csv(state$candidate_review, file.path(out_dir, "candidate_review.csv"), na = "")
+  readr::write_csv(
+    state$identifier_diagnostics %||% unused_source_identifier_diagnostics(data.frame()),
+    file.path(out_dir, "identifier_diagnostics.csv"),
+    na = ""
+  )
+  identity_report <- state$resolution_state
+  identity_report[names(state$accepted_identity_state)] <- state$accepted_identity_state
+  readr::write_csv(identity_report, file.path(out_dir, "identity_review.csv"), na = "")
+  readr::write_csv(pending, file.path(out_dir, "pending.csv"), na = "")
+}
+
 #' Run one iteration of the agent curation loop
 #'
 #' Sources `decisions.R`, runs the staged headless pipeline with a curation
@@ -768,6 +782,11 @@ decision_table_is_csv <- function(x) {
 #' @param check_lock Logical. When `TRUE`, run nothing: compare the files and
 #'   versions the last run in `out_dir` recorded in `run_lock.json` with the
 #'   current ones and return what changed.
+#' @param defer_pubchem Logical. If `TRUE` and the decisions file enables
+#'   PubChem, write the five preliminary review CSVs to `out_dir/early-review/`
+#'   before looking up PubChem evidence. The final pass uses the same cleaned
+#'   input and search cache. Only the final pass writes the run lock, replay
+#'   script, mapping and exports. Ignored when checking the lock.
 #' @section Run lock:
 #' A finished run records the concert, ComptoxR and local DSSTox versions
 #' in `run_lock.json` in `out_dir`. If a local CICHEM snapshot is enabled,
@@ -791,8 +810,14 @@ decision_table_is_csv <- function(x) {
 #'   `current` (nothing changed since the lock), `done` (that run was done)
 #'   and `changed` (what differs).
 #' @export
-curate_iterate <- function(decisions_path, out_dir = dirname(decisions_path), verbose = TRUE,
-                           output_path = NULL, check_lock = FALSE) {
+curate_iterate <- function(
+  decisions_path,
+  out_dir = dirname(decisions_path),
+  verbose = TRUE,
+  output_path = NULL,
+  check_lock = FALSE,
+  defer_pubchem = FALSE
+) {
   if (!file.exists(decisions_path)) {
     stop(sprintf("decisions file not found: %s. Run curate_decisions_template() first.", decisions_path), call. = FALSE)
   }
@@ -822,6 +847,29 @@ curate_iterate <- function(decisions_path, out_dir = dirname(decisions_path), ve
   identity_state_path <- file.path(cache_dir, "identity_state.rds")
   unlink(identity_state_path)
 
+  review <- function(state, pubchem) {
+    state <- stage_curate(
+      state,
+      wqx_threshold = d$wqx_threshold,
+      starts_with = d$starts_with,
+      pubchem = pubchem,
+      desalt = d$desalt,
+      desalt_workflows = d$desalt_workflows,
+      postprocess_candidates = TRUE,
+      cache_dir = cache_dir
+    )
+    stage_review(
+      state,
+      accept_suggestions = d$accept_suggestions,
+      review_picks = d$review_picks,
+      row_flags = d$row_flags,
+      review_decision_evidence = d$review_decision_evidence,
+      candidate_validation = d$candidate_validation,
+      identity_decisions = d$identity_decisions,
+      on_identity_drift = "report"
+    )
+  }
+
   run <- function() {
     state <- stage_ingest(
       input_path = d$input_path,
@@ -839,26 +887,15 @@ curate_iterate <- function(decisions_path, out_dir = dirname(decisions_path), ve
       value_corrections = d$value_corrections,
       cleaning_steps = d$cleaning_steps
     )
-    state <- stage_curate(
-      state,
-      wqx_threshold = d$wqx_threshold,
-      starts_with = d$starts_with,
-      pubchem = d$pubchem,
-      desalt = d$desalt,
-      desalt_workflows = d$desalt_workflows,
-      postprocess_candidates = TRUE,
-      cache_dir = cache_dir
-    )
-    state <- stage_review(
-      state,
-      accept_suggestions = d$accept_suggestions,
-      review_picks = d$review_picks,
-      row_flags = d$row_flags,
-      review_decision_evidence = d$review_decision_evidence,
-      candidate_validation = d$candidate_validation,
-      identity_decisions = d$identity_decisions,
-      on_identity_drift = "report"
-    )
+    if (isTRUE(defer_pubchem) && d$pubchem) {
+      early_dir <- file.path(out_dir, "early-review")
+      early <- review(state, pubchem = FALSE)
+      fs::dir_create(early_dir)
+      write_iteration_tables(early, pending_rows(early), early_dir)
+      message("[iterate] Early review available in ", early_dir)
+      rm(early)
+    }
+    state <- review(state, pubchem = d$pubchem)
     stage_harmonize(
       state,
       harmonize = d$harmonize,
@@ -883,14 +920,7 @@ curate_iterate <- function(decisions_path, out_dir = dirname(decisions_path), ve
   # A drifted decision blocks completion even if its row is somehow not in pending.
   done <- nrow(pending) == 0 && !NROW(state$identity_drift)
   state$completion <- review_completion(state, pending)
-  readr::write_csv(state$review_reconciliation, file.path(out_dir, "review_reconciliation.csv"), na = "")
-  readr::write_csv(state$candidate_review, file.path(out_dir, "candidate_review.csv"), na = "")
-  readr::write_csv(state$identifier_diagnostics %||% unused_source_identifier_diagnostics(data.frame()),
-    file.path(out_dir, "identifier_diagnostics.csv"), na = "")
-  identity_report <- state$resolution_state
-  identity_report[names(state$accepted_identity_state)] <- state$accepted_identity_state
-  readr::write_csv(identity_report, file.path(out_dir, "identity_review.csv"), na = "")
-  readr::write_csv(pending, file.path(out_dir, "pending.csv"), na = "")
+  write_iteration_tables(state, pending, out_dir)
   # What the ledger recorder fingerprints against, valid only for these exact inputs.
   fs::dir_create(cache_dir)
   saveRDS(list(resolution_state = state$identity_decision_input, tags = state$merged_chemical_tags,

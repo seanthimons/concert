@@ -193,11 +193,21 @@ directories. CONCERT reads and cleans the file each time. It recomputes the
 primary search when the cleaned or original input, tags, primary search
 settings, WQX dictionary, or package versions change.
 
-For a quick first pass, set `pubchem = FALSE`. To add PubChem candidates later,
-rerun with `pubchem = TRUE` and the same `cache_dir`. In a
-`curate_iterate()` batch, change `pubchem <- FALSE` to `pubchem <- TRUE`
-in that batch's decisions file. The primary matches remain available if
-PubChem is interrupted. PubChem checks unresolved names after the resolver.
+With `pubchem <- TRUE` in the decisions file, you can start reviewing
+while PubChem checks unresolved names after the resolver.
+
+```{r}
+concert::curate_iterate("output/loop/decisions.R", defer_pubchem = TRUE)
+```
+
+The first pass saves the review CSVs under `out_dir/early-review/`.
+The second uses the same cleaned input and search cache to write the final
+reports in `out_dir`. If interrupted, rerun the same call to resume from the
+cache. The preliminary tables have no run lock and cannot confirm completion.
+The default is one pass. Deferral has no effect when PubChem is disabled.
+
+With `curate_headless()`, run first with `pubchem = FALSE`, then rerun
+with `pubchem = TRUE` and the same `cache_dir`.
 Its candidates remain review evidence. Review changed evidence before
 accepting an identity.
 

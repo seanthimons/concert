@@ -9,7 +9,8 @@ curate_iterate(
   out_dir = dirname(decisions_path),
   verbose = TRUE,
   output_path = NULL,
-  check_lock = FALSE
+  check_lock = FALSE,
+  defer_pubchem = FALSE
 )
 }
 \arguments{
@@ -27,6 +28,12 @@ of the decisions file.}
 \item{check_lock}{Logical. When \code{TRUE}, run nothing: compare the files and
 versions the last run in \code{out_dir} recorded in \code{run_lock.json} with the
 current ones and return what changed.}
+
+\item{defer_pubchem}{Logical. If \code{TRUE} and the decisions file enables
+PubChem, write the five preliminary review CSVs to \verb{out_dir/early-review/}
+before looking up PubChem evidence. The final pass uses the same cleaned
+input and search cache. Only the final pass writes the run lock, replay
+script, mapping and exports. Ignored when checking the lock.}
 }
 \value{
 Invisibly, a list with \code{done}, \code{pending}, \code{identity_drift} and

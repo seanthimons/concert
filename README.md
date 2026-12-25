@@ -180,15 +180,13 @@ to recompute WQX scores and fetch fresh answers for the current input.
 PubChem searches send names containing `%` as form data. Confirmed misses
 are reusable and failed requests are retried on the next run.
 
-To review results sooner, use the [two-pass example](inst/examples/review-first.R)
-with a trusted decisions file containing `pubchem <- TRUE`. It runs the file
-twice, saves preliminary tables under `early-review/` and then
-[adds PubChem evidence](vignettes/headless-curation.Rmd#re-running-after-review-edits)
-in the normal output directory.
+For an early review, keep `pubchem <- TRUE` in the decisions file and opt in
+to two passes. CONCERT writes five preliminary CSVs under `early-review/`,
+then [adds PubChem evidence](vignettes/headless-curation.Rmd#re-running-after-review-edits)
+to the normal review. Only the final review gets a run lock.
 
 ```r
-source(system.file("examples/review-first.R", package = "concert"))
-review_first("output/loop/decisions.R")
+concert::curate_iterate("output/loop/decisions.R", defer_pubchem = TRUE)
 ```
 
 ### Replay scripts
