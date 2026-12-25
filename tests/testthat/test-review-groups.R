@@ -30,4 +30,20 @@ test_that("review groups preserve source scope and apply a decision only to equi
   second <- run()
   expect_identical(second$pending$row_index, 3L)
   expect_identical(second$state$resolution_state$row_flag, c("FOLLOW-UP", "FOLLOW-UP", NA_character_))
+  expect_true(any(grepl(groups$review_group[1], readLines(file.path(dir, "replay.R")), fixed = TRUE)))
+  replay <- function(key) {
+    curate_headless(
+      input,
+      tag_map = list(chemical = "Name"),
+      header_row = 1L,
+      write_files = FALSE,
+      postprocess_candidates = TRUE,
+      verbose = FALSE,
+      row_flags = data.frame(name = "Unmatchedname", review_group = key, flag = "FOLLOW-UP", reason = "Later")
+    )
+  }
+  expect_identical(replay(groups$review_group[1])$data$row_flag, second$state$resolution_state$row_flag)
+  expect_error(replay(""), "Missing review_group")
+  writeLines(c("chemical,id,datagroup_id", "Unmatchedname,1,C", "Unmatchedname,2,C", "Unmatchedname,3,B"), input)
+  expect_true(all(is.na(replay(groups$review_group[1])$data$row_flag)))
 })
