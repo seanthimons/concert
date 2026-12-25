@@ -148,10 +148,10 @@ pubchem_pass <- function(df, tags, original_data, desalt, evidence = NULL) {
 }
 
 pubchem_name_search <- function(query, type) {
-  if (!grepl("%", query, fixed = TRUE)) {
+  if (!grepl("[/%#?]", query)) {
     return(ComptoxR::pubchem_search(query, type = type, cache = FALSE))
   }
-  # Literal percentages in a URL path can produce an unstructured 404.
+  # Reserved characters in a URL path can cause false or unstructured misses.
   # Send the original name in a form, sharing ComptoxR's endpoint and throttle.
   response <- httr2::request(ComptoxR::pubchem_server(url_only = TRUE)) |>
     httr2::req_url_path_append("compound/name/cids/JSON") |>
@@ -208,6 +208,10 @@ add_pubchem_candidates <- function(
   path <- if (is.null(recorded)) chemical_cache_path("pubchem")
   cached <- read_chemical_cache(path, queries)$rows
   if (NROW(cached)) {
+    # Recheck only negatives that could have come from an unsafe URL path.
+    legacy <- is.na(cached[["form_safe"]] %||% NA)
+    stale <- legacy & cached$status == "no_hit" & grepl("[/%#?]", cached$.query)
+    cached <- cached[!stale, , drop = FALSE]
     statuses[cached$.query] <- cached$status
     cid_results[cached$.query] <- cached$cids
     candidate_results[cached$.query] <- cached$candidates
@@ -258,6 +262,7 @@ add_pubchem_candidates <- function(
         answered,
         tibble::tibble(
           .query = answered,
+          form_safe = TRUE,
           status = unname(statuses[answered]),
           cids = unname(cid_results[answered]),
           candidates = unname(candidate_results[answered])

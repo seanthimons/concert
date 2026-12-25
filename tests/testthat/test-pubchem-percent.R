@@ -1,4 +1,4 @@
-test_that("percent names use form data and cache only confirmed PubChem answers", {
+test_that("percent and slash names use form data and cache only confirmed PubChem answers", {
   withr::local_options(
     concert.chemical_cache = withr::local_tempdir(),
     ComptoxR.pubchem_burl = "https://example.org/pug/"
@@ -9,7 +9,7 @@ test_that("percent names use form data and cache only confirmed PubChem answers"
     pubchem_synonyms = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID123"),
     .package = "ComptoxR"
   )
-  names <- c("2% test", "50% sample", "10% retry", "2% test")
+  names <- c("2% test", "ethylene/propylene", "10% retry", "2% test")
   asked <- character()
   mock <- function(req) {
     if (req$url != "https://example.org/pug/compound/name/cids/JSON") {
@@ -33,6 +33,12 @@ test_that("percent names use form data and cache only confirmed PubChem answers"
       run_curation_pipeline(tibble::tibble(term = names), list(term = "Name"), pubchem = TRUE)$results
     })
   }
+  # A previous release cached a path-based 404 for this name.
+  root <- file.path(getOption("concert.chemical_cache"), "chemicals-v1")
+  dir.create(root)
+  key <- digest::digest(getOption("ComptoxR.pubchem_burl"))
+  old <- tibble::tibble(.query = names[2], status = "no_hit", cids = list(NULL), candidates = list(NULL))
+  saveRDS(list(queried = old$.query, rows = old), file.path(root, paste0("pubchem-", key, ".rds")))
   first <- run()
   expect_identical(first$pubchem_lookup_status, c("no_hit", "hit", "error", "no_hit"))
   expect_identical(first$pubchem_query, names)
