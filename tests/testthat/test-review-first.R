@@ -94,7 +94,7 @@ test_that("the default and a disabled PubChem search both skip the early pass", 
     },
     pubchem = FALSE
   )
-  curate_iterate(file, defer_pubchem = TRUE)
+  curate_iterate(file, defer_pubchem = TRUE, defer_parents = TRUE)
   expect_identical(calls, 0L)
   expect_false(dir.exists(file.path(dir, "early-review")))
   cat("pubchem <- TRUE\n", file = file, append = TRUE)
@@ -103,7 +103,7 @@ test_that("the default and a disabled PubChem search both skip the early pass", 
   expect_false(dir.exists(file.path(dir, "early-review")))
 })
 
-test_that("curate_iterate publishes pending rows and salt-name evidence before standardizing structures", {
+test_that("parent deferral opts into early review without changing final salt evidence", {
   dir <- withr::local_tempdir()
   file <- file.path(dir, "decisions.R")
   input <- file.path(dir, "input.csv")
@@ -113,7 +113,8 @@ test_that("curate_iterate publishes pending rows and salt-name evidence before s
       sprintf("input_path <- %s", deparse(input)),
       'tag_map <- list(chemical = "Name")',
       "header_row <- 1L",
-      "desalt <- TRUE"
+      "desalt <- TRUE",
+      "pubchem <- TRUE"
     ),
     file
   )
@@ -128,6 +129,8 @@ test_that("curate_iterate publishes pending rows and salt-name evidence before s
       tibble::tibble(dtxsid = ids, preferredName = "Knowncompound")
     },
     ct_chemical_synonym_search_by_dtxsid_bulk = function(ids) tibble::tibble(dtxsid = ids),
+    pubchem_search = function(...) tibble::tibble(cid = 10L),
+    pubchem_synonyms = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID123"),
     dss_connect = function(...) NULL,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       if ("DTXSID11" %in% ids) {
@@ -138,12 +141,33 @@ test_that("curate_iterate publishes pending rows and salt-name evidence before s
     },
     .package = "ComptoxR"
   )
-  run <- curate_iterate(file, verbose = FALSE)
+  default_dir <- file.path(dir, "default")
+  default <- curate_iterate(file, out_dir = default_dir, verbose = FALSE)
+  expect_false(dir.exists(file.path(default_dir, "early-review")))
+  run <- curate_iterate(file, verbose = FALSE, defer_parents = TRUE)
+  expect_identical(run$pending, default$pending)
+  expect_identical(run$state$resolution_state, default$state$resolution_state)
   expect_true(ready)
   expect_identical(run$pending$parent_dtxsid_candidates, "DTXSID22")
+  expect_identical(run$pending$pubchem_lookup_status, "hit")
   expect_identical(readLines(file.path(early, "pending.csv")), readLines(file.path(dir, "pending.csv")))
   expect_false("parent_status_qsar_ready" %in% names(utils::read.csv(file.path(early, "identity_review.csv"))))
   expect_identical(run$state$resolution_state$parent_status_qsar_ready[1], "self")
   expect_false(file.exists(file.path(early, "run_lock.json")))
   expect_true(curate_iterate(file, check_lock = TRUE)$current)
+
+  for (defer in c(FALSE, TRUE)) {
+    out <- file.path(dir, if (defer) "both" else "pubchem")
+    final <- curate_iterate(file, out_dir = out, verbose = FALSE, defer_pubchem = TRUE, defer_parents = defer)
+    preview <- utils::read.csv(file.path(out, "early-review", "identity_review.csv"))
+    expect_identical("parent_status_qsar_ready" %in% names(preview), !defer)
+    if (!defer) {
+      expect_identical(preview$parent_status_qsar_ready[1], "self")
+    }
+    pending <- utils::read.csv(file.path(out, "early-review", "pending.csv"))
+    expect_true(is.na(pending$pubchem_lookup_status))
+    expect_identical(pending$parent_dtxsid_candidates, "DTXSID22")
+    expect_identical(final$pending, default$pending)
+    expect_identical(final$state$resolution_state, default$state$resolution_state)
+  }
 })

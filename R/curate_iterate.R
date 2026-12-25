@@ -808,15 +808,19 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #'   versions the last run in `out_dir` recorded in `run_lock.json` with the
 #'   current ones and return what changed.
 #' @param defer_pubchem Logical. If `TRUE` and the decisions file enables
-#'   PubChem, write the five preliminary review CSVs to `out_dir/early-review/`
+#'   PubChem, write preliminary review CSVs to `out_dir/early-review/`
 #'   before looking up PubChem evidence. The final pass uses the same cleaned
 #'   input and search cache. Only the final pass writes the run lock, replay
 #'   script, mapping and exports. Ignored when checking the lock.
+#' @param defer_parents Logical. If `TRUE` and the decisions file enables
+#'   `desalt`, write preliminary review CSVs before structure-parent lookups.
+#'   The preliminary review retains salt-name candidates. Ignored when
+#'   checking the lock.
 #' @section Early review:
-#' With `desalt = TRUE`, the preliminary CSVs in `out_dir/early-review/`
-#' include salt-name candidates but omit the structure-parent columns.
-#' With `defer_pubchem = TRUE`, the same preliminary review also precedes
-#' PubChem. Use the main output directory for final evidence and completion.
+#' By default, only the final review is written. Enable either deferral
+#' independently or both together for one preliminary review in
+#' `out_dir/early-review/`. Only deferred evidence is omitted. Use the
+#' main output directory for final evidence and completion.
 #' @section Shadow mode:
 #' Set `options(concert.local_name_ties = "shadow")` before running to
 #' compare the local shortcut with individual CompTox checks. Each review
@@ -853,7 +857,8 @@ curate_iterate <- function(
   verbose = TRUE,
   output_path = NULL,
   check_lock = FALSE,
-  defer_pubchem = FALSE
+  defer_pubchem = FALSE,
+  defer_parents = FALSE
 ) {
   if (!file.exists(decisions_path)) {
     stop(sprintf("decisions file not found: %s. Run curate_decisions_template() first.", decisions_path), call. = FALSE)
@@ -887,6 +892,7 @@ curate_iterate <- function(
   identity_state_path <- file.path(cache_dir, "identity_state.rds")
   unlink(identity_state_path)
 
+  wait_for_parents <- isTRUE(defer_parents) && d$desalt
   review <- function(state, pubchem) {
     state <- stage_curate(
       state,
@@ -898,9 +904,10 @@ curate_iterate <- function(
       postprocess_candidates = TRUE,
       cache_dir = cache_dir
     )
-    # Keep the salt-name search above. Only structure enrichment waits
-    # until the review tables and final identity decisions are available.
-    state$desalt <- FALSE
+    # Keep the salt-name search above even when deferring structure lookups.
+    if (wait_for_parents) {
+      state$desalt <- FALSE
+    }
     stage_review(
       state,
       accept_suggestions = d$accept_suggestions,
@@ -932,7 +939,7 @@ curate_iterate <- function(
     )
     wait_for_pubchem <- isTRUE(defer_pubchem) && d$pubchem
     reviewed <- review(state, pubchem = d$pubchem && !wait_for_pubchem)
-    if (wait_for_pubchem || d$desalt) {
+    if (wait_for_pubchem || wait_for_parents) {
       early_dir <- file.path(out_dir, "early-review")
       fs::dir_create(early_dir)
       write_iteration_tables(reviewed, pending_rows(reviewed), early_dir)
@@ -942,8 +949,8 @@ curate_iterate <- function(
       reviewed <- review(state, pubchem = TRUE)
     }
     state <- reviewed
-    state$desalt <- d$desalt
-    if (d$desalt) {
+    if (wait_for_parents) {
+      state$desalt <- TRUE
       state <- review_structure_parents(state)
     }
     stage_harmonize(

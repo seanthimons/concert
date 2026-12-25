@@ -204,7 +204,17 @@ The first pass saves the review CSVs under `out_dir/early-review/`.
 The second uses the same cleaned input and search cache to write the final
 reports in `out_dir`. If interrupted, rerun the same call to resume from the
 cache. The preliminary tables have no run lock and cannot confirm completion.
-The default is one pass. Deferral has no effect when PubChem is disabled.
+PubChem deferral has no effect when PubChem is disabled.
+
+With `desalt <- TRUE`, use `defer_parents = TRUE` to publish the early
+review before structure-parent lookups. Salt-name candidates remain in the
+queue. You can defer either lookup independently or both in the same call.
+Both flags default to `FALSE`. Each flag requires its corresponding lookup
+to be enabled in the decisions file.
+
+```{r}
+concert::curate_iterate("output/loop/decisions.R", defer_parents = TRUE, defer_pubchem = TRUE)
+```
 
 With `curate_headless()`, run first with `pubchem = FALSE`, then rerun
 with `pubchem = TRUE` and the same `cache_dir`.

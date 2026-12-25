@@ -228,18 +228,19 @@ Failed requests are retried on the next run.
 
 ### Early review
 
-With `desalt <- TRUE` in the decisions file, `curate_iterate()` automatically
-writes preliminary CSVs to `early-review/` before structure lookups. You can
-start with `pending.csv` and its salt-name candidates. Use the main output
-directory for the structure-parent columns and the final run lock.
-
-To start reviewing before [PubChem evidence](vignettes/headless-curation.Rmd#re-running-after-review-edits)
-is available, set `pubchem <- TRUE` in the decisions file and opt in to two
-passes. This works with or without `desalt`.
+By default, `curate_iterate()` writes only the final review. With
+`desalt <- TRUE` in the decisions file, set `defer_parents = TRUE` to start
+reviewing `early-review/pending.csv` while structure lookups run. Salt-name
+candidates are already available.
 
 ```r
-concert::curate_iterate("output/loop/decisions.R", defer_pubchem = TRUE)
+concert::curate_iterate("output/loop/decisions.R", defer_parents = TRUE)
 ```
+
+With `pubchem <- TRUE`, you can also set `defer_pubchem = TRUE` to
+[defer PubChem evidence](vignettes/headless-curation.Rmd#re-running-after-review-edits).
+Use either flag alone or both together for one preliminary review. The
+main output directory contains the final evidence and run lock.
 
 ### Replay scripts
 

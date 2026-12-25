@@ -10,7 +10,8 @@ curate_iterate(
   verbose = TRUE,
   output_path = NULL,
   check_lock = FALSE,
-  defer_pubchem = FALSE
+  defer_pubchem = FALSE,
+  defer_parents = FALSE
 )
 }
 \arguments{
@@ -30,10 +31,15 @@ versions the last run in \code{out_dir} recorded in \code{run_lock.json} with th
 current ones and return what changed.}
 
 \item{defer_pubchem}{Logical. If \code{TRUE} and the decisions file enables
-PubChem, write the five preliminary review CSVs to \verb{out_dir/early-review/}
+PubChem, write preliminary review CSVs to \verb{out_dir/early-review/}
 before looking up PubChem evidence. The final pass uses the same cleaned
 input and search cache. Only the final pass writes the run lock, replay
 script, mapping and exports. Ignored when checking the lock.}
+
+\item{defer_parents}{Logical. If \code{TRUE} and the decisions file enables
+\code{desalt}, write preliminary review CSVs before structure-parent lookups.
+The preliminary review retains salt-name candidates. Ignored when
+checking the lock.}
 }
 \value{
 Invisibly, a list with \code{done}, \code{pending}, \code{identity_drift} and
@@ -56,10 +62,10 @@ files when \code{harmonize} is set). Re-run after editing \code{decisions.R} unt
 }
 \section{Early review}{
 
-With \code{desalt = TRUE}, the preliminary CSVs in \verb{out_dir/early-review/}
-include salt-name candidates but omit the structure-parent columns.
-With \code{defer_pubchem = TRUE}, the same preliminary review also precedes
-PubChem. Use the main output directory for final evidence and completion.
+By default, only the final review is written. Enable either deferral
+independently or both together for one preliminary review in
+\verb{out_dir/early-review/}. Only deferred evidence is omitted. Use the
+main output directory for final evidence and completion.
 }
 
 \section{Shadow mode}{
