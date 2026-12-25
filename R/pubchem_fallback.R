@@ -240,20 +240,13 @@ add_pubchem_candidates <- function(
         next
       }
       cid_results[[query]] <- cids
-      syns <- pubchem_response(synonyms_fn(as.integer(cids), tidy = TRUE))
-      if (inherits(syns, "error")) {
-        statuses[query] <- "synonyms_error"
-        next
-      }
-      if (all(c("cid", "synonym") %in% names(syns))) {
-        cid <- as.character(syns$cid)
-        synonym <- as.character(syns$synonym)
-        if (length(cid) == length(synonym)) {
-          matches <- !is.na(cid) & grepl("^[1-9][0-9]*$", cid) & !is.na(synonym) & grepl("^DTXSID[0-9]+$", synonym)
-          if (any(matches)) candidate_results[[query]] <- unique(paste0(cid[matches], ":", synonym[matches]))
-        }
-      }
       statuses[query] <- "hit"
+    }
+    if (is.null(recorded)) {
+      hits <- chunk[statuses[chunk] == "hit"]
+      enriched <- pubchem_links(cid_results[hits], synonyms_fn)
+      candidate_results[hits] <- enriched$links
+      statuses[enriched$errors] <- "synonyms_error"
     }
     if (!is.null(path)) {
       answered <- chunk[statuses[chunk] %in% c("hit", "no_hit")]
