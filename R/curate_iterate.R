@@ -789,6 +789,7 @@ write_iteration_tables <- function(state, pending, out_dir) {
       pending$review_group <- character()
     }
     write_review_groups(pending, out_dir)
+    readr::write_csv(name_advisories(state), file.path(out_dir, "name_advisories.csv"), na = "")
     pending$review_group <- NULL
   }
   readr::write_csv(pending, file.path(out_dir, "pending.csv"), na = "")
