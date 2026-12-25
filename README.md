@@ -44,9 +44,10 @@ highest downloaded article version in this directory. To select an existing
 file, set `options(concert.cichem_path = "/path/to/cichem.duckdb")`.
 Set `options(concert.cichem_path = FALSE)` to skip local search.
 
-A local hit requires one chemical with one active DTXSID. Conflicts with
-cached CompTox results enter the usual tie review. If the database is absent
-or a query is ambiguous or unmatched, CONCERT uses its CompTox search.
+A local hit requires one chemical with one active DTXSID. CONCERT checks
+these hits against CompTox even on a first run. Conflicts enter tie review.
+If the database is absent or a query is ambiguous or unmatched, CONCERT
+uses its CompTox search.
 Enrichment and other fallback services can still require network access.
 
 ### CompTox API key
@@ -176,8 +177,19 @@ and keeps the salt’s identity unchanged.
 Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
 private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`
 to recompute WQX scores and fetch fresh answers for the current input.
-For a faster initial review, you can
-[add PubChem evidence in a second pass](vignettes/headless-curation.Rmd#re-running-after-review-edits).
+PubChem searches send names containing `%` as form data. Confirmed misses
+are reusable and failed requests are retried on the next run.
+
+To review results sooner, use the [two-pass example](inst/examples/review-first.R)
+with a trusted decisions file containing `pubchem <- TRUE`. It runs the file
+twice, saves preliminary tables under `early-review/` and then
+[adds PubChem evidence](vignettes/headless-curation.Rmd#re-running-after-review-edits)
+in the normal output directory.
+
+```r
+source(system.file("examples/review-first.R", package = "concert"))
+review_first("output/loop/decisions.R")
+```
 
 ### Replay scripts
 
