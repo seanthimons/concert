@@ -147,12 +147,45 @@ pubchem_pass <- function(df, tags, original_data, desalt, evidence = NULL) {
   df
 }
 
+pubchem_name_search <- function(query, type) {
+  if (!grepl("%", query, fixed = TRUE)) {
+    return(ComptoxR::pubchem_search(query, type = type, cache = FALSE))
+  }
+  # Literal percentages in a URL path can produce an unstructured 404.
+  # Send the original name in a form, sharing ComptoxR's endpoint and throttle.
+  response <- httr2::request(ComptoxR::pubchem_server(url_only = TRUE)) |>
+    httr2::req_url_path_append("compound/name/cids/JSON") |>
+    httr2::req_body_form(name = query) |>
+    httr2::req_throttle(capacity = 4L, fill_time_s = 1) |>
+    httr2::req_retry(max_tries = 4L, is_transient = function(resp) {
+      httr2::resp_status(resp) %in% c(429, 500, 503, 504)
+    }) |>
+    httr2::req_error(is_error = function(resp) httr2::resp_status(resp) >= 400L && httr2::resp_status(resp) != 404L) |>
+    httr2::req_perform()
+  body <- httr2::resp_body_json(response, simplifyVector = TRUE)
+  if (identical(body$Fault$Code, "PUGREST.NotFound")) {
+    return(tibble::tibble(cid = integer()))
+  }
+  ids <- body$IdentifierList$CID
+  if (
+    httr2::resp_status(response) != 200L ||
+      !is.null(body$Fault) ||
+      !length(ids) ||
+      !is.integer(ids) ||
+      anyNA(ids) ||
+      any(ids <= 0L)
+  ) {
+    stop("Unexpected PubChem name response.")
+  }
+  tibble::tibble(cid = ids)
+}
+
 # PubChem is a source of review candidates, not a source of accepted DTXSIDs.
 add_pubchem_candidates <- function(
   df,
   name_cols,
   original_data = NULL,
-  search_fn = function(...) ComptoxR::pubchem_search(..., cache = FALSE),
+  search_fn = pubchem_name_search,
   synonyms_fn = function(...) ComptoxR::pubchem_synonyms(..., cache = FALSE),
   recorded = getOption("concert.pubchem_evidence")
 ) {

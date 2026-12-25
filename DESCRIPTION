@@ -28,6 +28,7 @@ Imports:
     fs,
     htmltools,
     htmlwidgets,
+    httr2 (>= 1.3.0),
     janitor,
     jsonlite,
     lubridate,
