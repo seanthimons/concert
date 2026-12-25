@@ -11,7 +11,8 @@ curate_iterate(
   output_path = NULL,
   check_lock = FALSE,
   defer_pubchem = FALSE,
-  defer_parents = FALSE
+  defer_parents = FALSE,
+  group_review = FALSE
 )
 }
 \arguments{
@@ -41,6 +42,10 @@ script, mapping and exports. Ignored when checking the lock.}
 \code{desalt}, write preliminary review CSVs before structure-parent lookups.
 The preliminary review retains salt-name candidates. Ignored when
 checking the lock.}
+
+\item{group_review}{If TRUE, also write expandable \code{review_groups.html} and
+\code{review_groups.csv}. Copy the final \code{review_group} key into a review pick
+or row flag to limit it to rows with the same source and evidence.}
 }
 \value{
 Invisibly, a list with \code{done}, \code{pending}, \code{identity_drift} and

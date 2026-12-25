@@ -244,7 +244,7 @@ pending_option_text <- function(df, rows, dtxsid_cols) {
   text
 }
 
-pending_rows <- function(state) {
+pending_rows <- function(state, group_review = FALSE) {
   rs <- state$resolution_state
   n <- nrow(rs)
   if (n == 0) {
@@ -347,6 +347,7 @@ pending_rows <- function(state) {
 
   tibble::tibble(
     row_index = if ("original_row_id" %in% names(rs)) as.integer(rs$original_row_id[idx]) else idx,
+    review_group = if (group_review) review_group_ids(state, idx),
     pending_type = pending_type,
     name = name_vals,
     casrn = cas_vals,
@@ -783,6 +784,13 @@ write_iteration_tables <- function(state, pending, out_dir) {
   identity_report <- state$resolution_state
   identity_report[names(state$accepted_identity_state)] <- state$accepted_identity_state
   readr::write_csv(identity_report, file.path(out_dir, "identity_review.csv"), na = "")
+  if (isTRUE(state$group_review)) {
+    if (!nrow(pending)) {
+      pending$review_group <- character()
+    }
+    write_review_groups(pending, out_dir)
+    pending$review_group <- NULL
+  }
   readr::write_csv(pending, file.path(out_dir, "pending.csv"), na = "")
 }
 
@@ -807,6 +815,9 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #' @param check_lock Logical. When `TRUE`, run nothing: compare the files and
 #'   versions the last run in `out_dir` recorded in `run_lock.json` with the
 #'   current ones and return what changed.
+#' @param group_review If TRUE, also write expandable `review_groups.html` and
+#'   `review_groups.csv`. Copy the final `review_group` key into a review pick
+#'   or row flag to limit it to rows with the same source and evidence.
 #' @param defer_pubchem Logical. If `TRUE` and the decisions file enables
 #'   PubChem, write preliminary review CSVs to `out_dir/early-review/`
 #'   before looking up PubChem evidence. Both reviews share one primary
@@ -861,7 +872,8 @@ curate_iterate <- function(
   output_path = NULL,
   check_lock = FALSE,
   defer_pubchem = FALSE,
-  defer_parents = FALSE
+  defer_parents = FALSE,
+  group_review = FALSE
 ) {
   if (!file.exists(decisions_path)) {
     stop(sprintf("decisions file not found: %s. Run curate_decisions_template() first.", decisions_path), call. = FALSE)
@@ -941,11 +953,14 @@ curate_iterate <- function(
       postprocess_candidates = TRUE,
       cache_dir = cache_dir
     )
+    if (isTRUE(group_review)) {
+      state$group_review <- TRUE
+    }
     reviewed <- review(state)
     if (wait_for_pubchem || wait_for_parents) {
       early_dir <- file.path(out_dir, "early-review")
       fs::dir_create(early_dir)
-      write_iteration_tables(reviewed, pending_rows(reviewed), early_dir)
+      write_iteration_tables(reviewed, pending_rows(reviewed, group_review), early_dir)
       message("[iterate] Early review available in ", early_dir)
     }
     finish_pubchem <- function() {
@@ -988,7 +1003,7 @@ curate_iterate <- function(
     }
   )
 
-  pending <- pending_rows(state)
+  pending <- pending_rows(state, group_review)
   # A drifted decision blocks completion even if its row is somehow not in pending.
   done <- nrow(pending) == 0 && !NROW(state$identity_drift)
   state$completion <- review_completion(state, pending)

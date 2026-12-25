@@ -524,6 +524,15 @@ stage_review <- function(
   name_col <- first_tag_col(state$merged_chemical_tags, "Name")
   cas_col <- first_tag_col(state$merged_chemical_tags, "CASRN")
   scope_cols <- review_scope_columns(state, rs)
+  grouped <- "review_group" %in% c(names(review_picks), names(row_flags))
+  if (grouped) {
+    if ("review_group" %in% names(rs)) {
+      stop("The source already contains a review_group column.")
+    }
+    group_ids <- review_group_ids(state, seq_len(nrow(rs)))
+    rs$review_group <- group_ids
+    scope_cols <- c(scope_cols, "review_group")
+  }
 
   if (!is.null(review_picks) && NROW(review_picks) > 0) {
     picks <- tibble::as_tibble(review_picks)
@@ -633,6 +642,9 @@ stage_review <- function(
     changed <- TRUE
   }
 
+  if (grouped) {
+    rs$review_group <- NULL
+  }
   state$resolution_state <- rs
   # The frame decisions are fingerprinted against; the ledger recorder reads it back.
   state$identity_decision_input <- rs
@@ -672,7 +684,13 @@ stage_review <- function(
   state$review_decision_evidence <- validate_review_evidence(review_decision_evidence)
   state$candidate_validation <- normalize_review_validation(candidate_validation)
   state$identity_decisions <- strip_ledger_fields(identity_decisions)
-  if (!is.na(name_col)) row_flags <- effective_review_flags(rs, name_col, cas_col, row_flags, scope_cols)
+  if (!is.na(name_col)) {
+    flags_input <- rs
+    if (grouped) {
+      flags_input$review_group <- group_ids
+    }
+    row_flags <- effective_review_flags(flags_input, name_col, cas_col, row_flags, scope_cols)
+  }
   state$review_row_flags <- row_flags
   state$review_automated_state <- automated
   cols <- review_scope_columns(state, automated)
