@@ -1,12 +1,12 @@
 # Only fold ordinary ASCII names. In particular CTX interprets exactly 14
 # uppercase letters as an InChIKey skeleton before looking for an exact name.
-ctx_exact_names <- function(query) {
+ctx_exact_names <- function(query, fetch) {
   protected <- grepl("[^ -~]|^[A-Za-z]{14}$|^[0-9-]+$|^[A-Za-z]{14}-[A-Za-z]{10}-[A-Za-z]$|^[[:alnum:]]{1,3}$", query)
   keys <- query
   keys[!protected] <- chartr("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", query[!protected])
   first <- match(keys, keys)
   requested <- query[!duplicated(keys)]
-  raw <- ComptoxR::ct_chemical_search_equal_bulk(requested)
+  raw <- fetch(requested)
   if (length(requested) == length(query) || !NROW(raw)) {
     return(raw)
   }
@@ -19,4 +19,126 @@ ctx_exact_names <- function(query) {
   expanded <- dplyr::inner_join(copies, raw, by = c(.representative = echo), relationship = "many-to-many")
   expanded[[echo]] <- expanded$.original
   expanded[names(raw)]
+}
+
+# Keep the same transport on retry even when only one item was omitted.
+ctx_cached_names <- function(values, label) {
+  limit <- min(200, suppressWarnings(as.numeric(Sys.getenv("batch_limit", "200"))))
+  if (!is.finite(limit) || limit < 1 || limit != floor(limit)) {
+    stop("Invalid CTX batch limit.")
+  }
+  fetch <- if (length(values) > limit) {
+    function(query) ctx_batch_post(query, limit)
+  } else {
+    ComptoxR::ct_chemical_search_equal_bulk
+  }
+  cached_lookup("search_equal_bulk", values, function(query) ctx_exact_names(query, fetch), label)
+}
+
+# Extract just the fields consumed by exact search. An echoed null DTXSID
+# is a miss. Absent, duplicate and malformed answers need another request.
+ctx_batch_rows <- function(response, queries) {
+  if (!inherits(response, "httr2_response") || httr2::resp_status(response) != 200L) {
+    return(NULL)
+  }
+  rows <- tryCatch(httr2::resp_body_json(response), error = function(e) NULL)
+  if (!is.list(rows) || !length(rows) || !is.null(names(rows))) {
+    return(NULL)
+  }
+  field <- function(key) {
+    vapply(
+      rows,
+      function(row) {
+        value <- if (is.list(row)) row[[key]]
+        if (is.character(value) && length(value) == 1L) value else NA_character_
+      },
+      character(1)
+    )
+  }
+  echo <- field("searchValue")
+  id <- field("dtxsid")
+  rank <- vapply(
+    rows,
+    function(row) {
+      r <- if (is.list(row)) row[["rank"]]
+      if (is.numeric(r) && length(r) == 1L && is.finite(r) && r >= 0 && r < .Machine$integer.max && floor(r) == r) {
+        as.integer(r)
+      } else {
+        NA_integer_
+      }
+    },
+    integer(1)
+  )
+  miss <- vapply(
+    rows,
+    function(row) is.list(row) && "dtxsid" %in% names(row) && is.null(row$dtxsid) && is.null(row$rank),
+    logical(1)
+  )
+  valid <- echo %in%
+    queries &
+    !duplicated(echo) &
+    !duplicated(echo, fromLast = TRUE) &
+    (miss | (grepl("^DTXSID[0-9]+$", id) & !is.na(rank)))
+  tibble::tibble(
+    searchValue = echo,
+    dtxsid = id,
+    preferredName = field("preferredName"),
+    searchName = field("searchName"),
+    rank = rank
+  )[valid, ]
+}
+
+ctx_batch_post <- function(query, limit) {
+  if (any(grepl("[\r\n]", query))) {
+    stop("CTX bulk names must each fit on one line.")
+  }
+  width <- getOption("concert.ctx_concurrency", 2L)
+  if (length(width) != 1L || !width %in% c(1L, 2L, 4L)) {
+    stop("Use 1, 2 or 4 concurrent CTX requests.")
+  }
+  template <- httr2::request(ComptoxR::ctx_server(url_only = TRUE)) |>
+    httr2::req_url_path_append("chemical/search/equal/") |>
+    httr2::req_headers("x-api-key" = ComptoxR::api_token("ctx"), Accept = "application/json", .redact = "x-api-key") |>
+    httr2::req_options(followlocation = FALSE) |>
+    httr2::req_error(is_error = function(resp) FALSE) |>
+    httr2::req_timeout(60) |>
+    httr2::req_throttle(capacity = 4L, fill_time_s = 1, realm = "concert-ctx-exact")
+  chunks <- split(query, ceiling(seq_along(query) / limit))
+  results <- vector("list", length(chunks))
+  # httr2 1.3.0 can exceed max_active by one. Bound each submission too.
+  for (window in split(seq_along(chunks), ceiling(seq_along(chunks) / width))) {
+    requests <- lapply(chunks[window], function(x) {
+      httr2::req_body_raw(template, charToRaw(enc2utf8(paste(x, collapse = "\n"))), type = "text/plain")
+    })
+    responses <- httr2::req_perform_parallel(requests, max_active = width, on_error = "continue", progress = FALSE)
+    if (length(responses) != length(window) || any(vapply(responses, is.null, logical(1)))) {
+      stop("Interrupted CTX batch.")
+    }
+    status <- vapply(
+      responses,
+      function(r) if (inherits(r, "httr2_response")) as.integer(httr2::resp_status(r)) else 0L,
+      integer(1)
+    )
+    if (any(status %in% c(401, 403))) {
+      stop("CompTox rejected the exact search credentials.")
+    }
+    results[window] <- Map(ctx_batch_rows, responses, chunks[window])
+    busy <- status %in% c(0, 429, 500, 502, 503, 504)
+    if (any(busy)) {
+      delays <- vapply(
+        responses[busy],
+        function(r) if (inherits(r, "httr2_response")) httr2::resp_retry_after(r) %||% 1 else 1,
+        numeric(1)
+      )
+      Sys.sleep(max(1, delays, na.rm = TRUE))
+      if (all(busy)) break
+    }
+  }
+  rows <- dplyr::bind_rows(results)
+  # cached_lookup retries exactly the missing echoes once, then checkpoints
+  # only returned values and records any remaining failures for the next run.
+  if (length(setdiff(query, rows[["searchValue"]]))) {
+    warning("API request to CTX failed to answer all exact names", call. = FALSE)
+  }
+  rows
 }

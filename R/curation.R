@@ -190,7 +190,7 @@ search_exact <- function(unique_names) {
 
   message(sprintf("Exact search: %d unique names...", length(unique_names)))
 
-  raw <- cached_lookup("search_equal_bulk", unique_names, ctx_exact_names, "exact_name")
+  raw <- ctx_cached_names(unique_names, "exact_name")
 
   if (is.null(raw) || nrow(raw) == 0) {
     return(empty_result)

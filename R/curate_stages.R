@@ -295,7 +295,10 @@ stage_curate <- function(
         any(grepl("(^|; )error(; |$)", pipeline_result$results[["resolver_lookup_status"]]))
       other_failures <- setdiff(failed, c("resolver", "resolver_ctx", "resolver_service"))
       if (
-        any(failed %in% c("source_identifier", "cichem", "cichem_conflict", "name_ties", "desalt", "isotope_names")) ||
+        any(
+          failed %in%
+            c("source_identifier", "exact_name", "cichem", "cichem_conflict", "name_ties", "desalt", "isotope_names")
+        ) ||
           (!is.null(chemical_cache_path("resolver")) && length(other_failures))
       ) {
         pipeline_result <- NULL

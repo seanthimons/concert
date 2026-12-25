@@ -17,3 +17,47 @@ test_that("case variants share one search without changing the spelling of sensi
   expect_identical(run()$dtxsid, out$dtxsid)
   expect_length(asked, 7)
 })
+
+test_that("large exact searches bound the POSTs, recover missing answers and preserve ordered values", {
+  dir <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = dir, ComptoxR.ctx_burl = "https://example.org/ctx-api/")
+  withr::local_envvar(ctx_api_key = "fixture", batch_limit = "200")
+  terms <- sprintf("Compound %04d", 1:405)
+  df <- tibble::tibble(term = c(terms, "compound 0001"))
+  state <- list(cleaning_result = list(cleaned_data = df), clean_data = df, merged_chemical_tags = list(term = "Name"))
+  sizes <- integer()
+  mock <- function(req) {
+    stopifnot(identical(req$url, "https://example.org/ctx-api/chemical/search/equal/"))
+    values <- strsplit(rawToChar(req$body$data), "\n", fixed = TRUE)[[1]]
+    sizes <<- c(sizes, length(values))
+    reply <- function(status, s) {
+      httr2::response(status, headers = list("Content-Type" = "application/json"), body = charToRaw(s))
+    }
+    if (length(sizes) == 1) {
+      values <- values[-1]
+    }
+    if (length(sizes) == 3) {
+      return(reply(503L, "{}"))
+    }
+    rows <- data.frame(
+      searchValue = rev(values),
+      preferredName = rev(values),
+      searchName = "Approved Name",
+      rank = 9L,
+      dtxsid = paste0("DTXSID", match(rev(values), terms)),
+      suggestions = "ignored"
+    )
+    if (length(sizes) == 2) {
+      rows$dtxsid[1] <- "invalid"
+    }
+    reply(200, jsonlite::toJSON(rows))
+  }
+  run <- function() httr2::with_mocked_responses(mock, stage_curate(state)$resolution_state)
+  out <- suppressWarnings(run())
+  expect_identical(out$dtxsid, paste0("DTXSID", c(1:405, 1)))
+  expect_identical(out$preferredName, c(terms, terms[1]))
+  expect_true(all(sizes <= 200))
+  expect_equal(sum(sizes), 412)
+  expect_identical(run()$dtxsid, out$dtxsid)
+  expect_equal(sum(sizes), 412)
+})

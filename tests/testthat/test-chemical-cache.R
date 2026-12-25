@@ -207,11 +207,14 @@ test_that("curate_headless can add PubChem later and recover failed evidence wit
 
 test_that("repeated resolver outages stop further chunks and leave skipped queries retryable", {
   withr::local_options(concert.chemical_cache = withr::local_tempdir())
-  local_mocked_bindings(load_wqx_dictionary = empty_dictionary, dsstox_name_hits = function(...) NULL)
+  local_mocked_bindings(
+    load_wqx_dictionary = empty_dictionary,
+    dsstox_name_hits = function(...) NULL,
+    ctx_batch_post = function(...) tibble::tibble()
+  )
   attempts <- 0L
   online <- FALSE
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
     chemi_resolver_lookup_bulk = function(ids, ...) {
       attempts <<- attempts + 1L
       if (!online) {
@@ -418,9 +421,12 @@ test_that("resolver isolates an HTTP 500 input and reuses answers from both side
 
 test_that("resolver bounds split requests when every Chemi batch returns HTTP 500", {
   calls <- 0L
-  local_mocked_bindings(load_wqx_dictionary = empty_dictionary, dsstox_name_hits = function(...) NULL)
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    load_wqx_dictionary = empty_dictionary,
+    dsstox_name_hits = function(...) NULL,
+    ctx_batch_post = function(...) tibble::tibble()
+  )
+  local_mocked_bindings(
     chemi_resolver_lookup_bulk = function(...) {
       calls <<- calls + 1L
       stop("HTTP 500")
