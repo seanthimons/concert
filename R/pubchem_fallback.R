@@ -481,22 +481,62 @@ empty_parent_cache <- function() {
 # (may combine with isotope_parent), mixture, no_parent, not_registered,
 # markush (CXSMILES with variable attachment, e.g. Xylenes; not standardized),
 # no_structure, error.
-# `rec` is the structure lookup row, or NULL when the lookup failed.
-structure_parent <- function(dtxsid, rec, workflow, stdize_fn) {
-  row <- function(status, parent = NA_character_, name = NA_character_, casrn = NA_character_) {
-    tibble::tibble(dtxsid = dtxsid, workflow = workflow, parent_dtxsid = parent,
-                   parent_name = name, parent_casrn = casrn, parent_status = status)
+structure_parent_rows <- function(todo, structures, stdize_fn) {
+  i <- match(todo$dtxsid, structures$dtxsid)
+  field <- function(col) as.character(structures[[col]])[i]
+  smiles <- field("smiles")
+  status <- rep("self", nrow(todo))
+  status[grepl("*", smiles, fixed = TRUE)] <- "markush"
+  status[is.na(smiles) | !nzchar(smiles)] <- "no_structure"
+  status[is.na(i)] <- "error"
+  self <- status == "self"
+  rows <- tibble::tibble(
+    dtxsid = todo$dtxsid,
+    workflow = todo$workflow,
+    parent_dtxsid = ifelse(self, todo$dtxsid, NA_character_),
+    parent_name = ifelse(self, field("name"), NA_character_),
+    parent_casrn = ifelse(self, field("casrn"), NA_character_),
+    parent_status = status
+  )
+  labelled <- grepl("\\[[0-9]+[A-Z]", smiles)
+  idx <- which(self & (grepl(".", smiles, fixed = TRUE) | labelled))
+  if (!length(idx)) {
+    return(rows)
   }
-  if (is.null(rec)) return(row("error"))
-  smiles <- rec$smiles
-  if (is.na(smiles) || !nzchar(smiles)) return(row("no_structure"))
-  if (grepl("*", smiles, fixed = TRUE)) return(row("markush"))
-  isotope <- "\\[[0-9]+[A-Z]"
-  labelled <- grepl(isotope, smiles)
-  if (!grepl(".", smiles, fixed = TRUE) && !labelled) return(row("self", dtxsid, rec$name, rec$casrn))
-  res <- tryCatch(stdize_fn(smiles, workflow), error = function(e) e)
-  if (inherits(res, "error")) return(row("error"))
-  if (!length(res)) return(row("no_parent"))
+
+  # Reuse only the transformation. A returned ID can be self for one
+  # source and a parent for another with the same SMILES.
+  keys <- paste(todo$workflow[idx], smiles[idx])
+  unique_idx <- idx[!duplicated(keys)]
+  replies <- lapply(unique_idx, function(k) tryCatch(stdize_fn(smiles[k], todo$workflow[k]), error = identity))
+  answers <- replies[match(keys, unique(keys))]
+  rows[idx, ] <- dplyr::bind_rows(Map(
+    function(k, res) {
+      standardized_parent(rows[k, ], smiles[k], labelled[k], res)
+    },
+    idx,
+    answers
+  ))
+  rows
+}
+
+standardized_parent <- function(source, smiles, labelled, res) {
+  row <- function(status, parent = NA_character_, name = NA_character_, casrn = NA_character_) {
+    tibble::tibble(
+      dtxsid = source$dtxsid,
+      workflow = source$workflow,
+      parent_dtxsid = parent,
+      parent_name = name,
+      parent_casrn = casrn,
+      parent_status = status
+    )
+  }
+  if (inherits(res, "error")) {
+    return(row("error"))
+  }
+  if (!length(res)) {
+    return(row("no_parent"))
+  }
   field <- function(f) vapply(res, function(x) x[[f]] %||% NA_character_, character(1))
   keep <- !duplicated(field("sid"))
   ids <- field("sid")[keep]
@@ -506,12 +546,16 @@ structure_parent <- function(dtxsid, rec, workflow, stdize_fn) {
     join <- function(x) paste(ifelse(is.na(x), "?", x), collapse = "; ")
     return(row("mixture", join(ids), join(names), join(cas)))
   }
-  if (is.na(ids)) return(row("not_registered"))
-  if (ids == dtxsid) return(row("self", dtxsid, rec$name, rec$casrn))
+  if (is.na(ids)) {
+    return(row("not_registered"))
+  }
+  if (ids == source$dtxsid) {
+    return(source)
+  }
   out_smiles <- res[[1]]$smiles %||% ""
   stereo <- "[@/\\\\]"
   flags <- c(
-    if (labelled && !grepl(isotope, out_smiles)) "isotope_parent",
+    if (labelled && !grepl("\\[[0-9]+[A-Z]", out_smiles)) "isotope_parent",
     if (grepl(stereo, smiles) && !grepl(stereo, out_smiles)) "stereo_lost"
   )
   row(if (length(flags)) paste(flags, collapse = "; ") else "parent", ids, names, cas)
@@ -597,12 +641,7 @@ add_structure_parents <- function(
       ))
     }
     structures <- do.call(rbind, looked$results)
-    found <- match(todo$dtxsid, structures$dtxsid)
-    fresh <- dplyr::bind_rows(lapply(seq_along(found), function(k) {
-      # A failed batch and an omitted ID both have no response row.
-      rec <- if (!is.na(found[k])) as.list(structures[found[k], ])
-      structure_parent(todo$dtxsid[k], rec, todo$workflow[k], stdize_fn)
-    }))
+    fresh <- structure_parent_rows(todo, structures, stdize_fn)
     confirmed <- fresh$parent_status != "error"
     successful <- fresh[confirmed, ]
     successful$.query <- keys[pending][confirmed]

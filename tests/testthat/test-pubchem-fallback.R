@@ -263,12 +263,6 @@ test_that("isotope-labelled records point to the unlabelled parent only where th
   expect_equal(out$consensus_dtxsid, "DTXSID801539501")
 })
 
-test_that("Markush structures are not sent to the standardizer", {
-  rec <- list(smiles = "C*.CC1=CC=CC=C1 |m:1:4.5.6|", name = "Xylenes", casrn = "1330-20-7")
-  out <- structure_parent("DTXSID2021446", rec, "qsar-ready", function(...) stop("called"))
-  expect_equal(out$parent_status, "markush")
-})
-
 test_that("resolver fallback flags hits missing from the public CTX API", {
   df <- tibble::tibble(
     raw_name = c("Prochloraz-d4", "Atrazine", "Resolved", "Nothing", "Atrazine"),

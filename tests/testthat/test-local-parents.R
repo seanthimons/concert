@@ -99,6 +99,7 @@ test_that("headless review uses rebuilt DSSTox properties and sends only ambiguo
     "CREATE TABLE dsstox_properties AS SELECT DTXSID,
     'CC(O)=O' QSAR_READY_SMILES, 'CC(=O)O' MS_READY_SMILES FROM dsstox WHERE DTXSID LIKE 'DTXSID1%'"
   )
+  originals <- DBI::dbGetQuery(db, "SELECT DTXSID, d.values AS smiles FROM dsstox d WHERE parent_col = 'SMILES'")
   remote <- workflows <- character()
   names <- paste("Compound", letters[1:5])
   local_mocked_bindings(
@@ -114,7 +115,11 @@ test_that("headless review uses rebuilt DSSTox properties and sends only ambiguo
     chemi_resolver_lookup_bulk = function(ids, ...) {
       remote <<- c(remote, ids)
       lapply(ids, function(id) {
-        list(query = id, result = "FOUND", chemical = list(sid = id, smiles = "[Na+].CC([O-])=O"))
+        list(
+          query = id,
+          result = "FOUND",
+          chemical = list(sid = id, smiles = originals$smiles[match(id, originals$DTXSID)])
+        )
       })
     },
     chemi_stdizer = function(workflow, ...) {
@@ -146,4 +151,48 @@ test_that("headless review uses rebuilt DSSTox properties and sends only ambiguo
   expect_length(remote, 5)
   DBI::dbExecute(db, "DROP TABLE dsstox_properties")
   expect_identical(run()$parent_dtxsid_qsar_ready, rep("DTXSID99", 5))
+})
+
+test_that("headless review shares transformations but classifies each original salt separately", {
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "inputs.csv")
+  terms <- paste("Compound", letters[1:6])
+  readr::write_csv(tibble::tibble(chemical = terms, result = seq_along(terms)), input)
+  ids <- paste0("DTXSID", 1:6)
+  asked <- character()
+  local_mocked_bindings(
+    dss_connect = function(...) NULL,
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = ids[match(query, terms)], preferredName = query, rank = 9L)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      smiles <- c("Cl.CCN", "Cl.CCN", "CCO", "C*.CC1=CC=CC=C1 |m:1:4.5.6|", NA_character_)
+      lapply(rev(seq_along(smiles)), function(i) {
+        list(result = "FOUND", chemical = list(sid = paste0("DTXSID", i), name = terms[i], smiles = smiles[i]))
+      })
+    },
+    chemi_stdizer = function(workflow, smiles) {
+      asked <<- c(asked, workflow)
+      list(list(sid = "DTXSID1", name = "Standardized", smiles = "CCN"))
+    },
+    .package = "ComptoxR"
+  )
+  expect_warning(
+    result <- curate_headless(
+      input,
+      NULL,
+      list(chemical = "Name"),
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      desalt = TRUE
+    ),
+    "failed for 1 rows"
+  )
+  df <- result$data
+  expect_identical(df$consensus_dtxsid, ids)
+  expect_identical(df$parent_status_qsar_ready, c("self", "parent", "self", "markush", "no_structure", "error"))
+  expect_identical(df$parent_status_ms_ready, df$parent_status_qsar_ready)
+  expect_identical(df$parent_name_ms_ready[1:3], c(terms[1], "Standardized", terms[3]))
+  expect_identical(sort(asked), c("ms-ready", "qsar-ready"))
 })
