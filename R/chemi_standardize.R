@@ -13,7 +13,10 @@ chemi_standardizations <- function(
   # validated reply allows a worker to publish without a shared writer lock.
   unanswered <- simpleError("Unanswered Chemi standardization")
   answers <- rep(list(unanswered), length(smiles))
-  if (length(files) && !refresh) {
+  if (length(files) && refresh) {
+    # A failed refresh must not resurrect an earlier transformation on retry.
+    unlink(files, expand = FALSE)
+  } else if (length(files)) {
     for (i in which(file.exists(files))) {
       answers[[i]] <- tryCatch(parse_components(readRDS(files[i])), error = identity)
     }

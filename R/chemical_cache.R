@@ -15,12 +15,12 @@ chemical_cache_path <- function(source, context = NULL) {
   file.path(root, "chemicals-v1", paste0(source, "-", digest::digest(context), ".rds"))
 }
 
-read_chemical_cache <- function(path, queries = NULL) {
+read_chemical_cache <- function(path, queries = NULL, refresh = .lookup_cache$refresh) {
   empty <- list(queried = character(), rows = NULL)
   if (is.null(path) || (!is.null(queries) && !length(queries)) || !file.exists(path)) {
     return(empty)
   }
-  if (!is.null(queries) && isTRUE(.lookup_cache$refresh)) {
+  if (!is.null(queries) && isTRUE(refresh)) {
     # Invalidate only requested keys before dispatch, including interrupted refreshes.
     checkpoint_chemicals(path, character(), NULL, invalidate = queries)
     return(empty)

@@ -634,7 +634,7 @@ add_structure_parents <- function(
   local_keys <- paste(cache$dtxsid, cache$workflow)
   pending <- !keys %in% local_keys[cache$parent_status != "error"]
   path <- chemical_cache_path("structure_parents")
-  shared <- if (!isTRUE(refresh_cache)) read_chemical_cache(path, keys[pending])$rows
+  shared <- read_chemical_cache(path, keys[pending], refresh = refresh_cache)$rows
   if (NROW(shared)) {
     pending <- pending & !keys %in% shared$.query
     cache <- rbind(cache[!local_keys %in% shared$.query, ], shared[names(cache)])

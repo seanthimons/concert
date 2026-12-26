@@ -652,3 +652,27 @@ test_that("two rejected resolver names in separate halves leave other candidates
   result <- suppressWarnings(stage_curate(chemical_state(terms)))
   expect_identical(which(result$resolution_state$resolver_lookup_status == "error"), bad)
 })
+
+test_that("failed parent refresh retries both the parent and its SMILES transformation", {
+  root <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = root)
+  reply <- "DTXSID456"
+  local_mocked_bindings(
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      list(list(query = ids, result = "FOUND", chemical = list(sid = ids, smiles = "CCO.Cl")))
+    },
+    chemi_stdizer = function(workflow, smiles) {
+      if (is.null(reply)) {
+        stop("temporarily unavailable")
+      }
+      list(list(sid = reply, smiles = "CCO"))
+    },
+    .package = "ComptoxR"
+  )
+  run <- function(...) parent_run(root, "qsar-ready", ...)$parent_dtxsid_qsar_ready
+  expect_identical(run(), "DTXSID456")
+  reply <- NULL
+  expect_warning(run(refresh_cache = TRUE), "failed for 1 rows")
+  reply <- "DTXSID789"
+  expect_identical(run(), "DTXSID789")
+})
