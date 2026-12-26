@@ -1,17 +1,18 @@
 # The records POST removes components shared by different salts. Keep
-# individual GETs, reusing two connections across small windows of work.
+# individual GETs, reusing one pool across bounded windows of work.
 chemi_standardizations <- function(
   smiles,
   workflows,
   endpoint = ComptoxR::chemi_server(url_only = TRUE),
   parse_components = chemi_components
 ) {
-  pool <- curl::new_pool(total_con = 2L, host_con = 2L, multiplex = FALSE)
+  width <- 2L
+  pool <- curl::new_pool(total_con = width, host_con = width, multiplex = FALSE)
   req <- httr2::request(endpoint) |>
     httr2::req_url_path("/api/stdizer")
   unanswered <- simpleError("Unanswered Chemi standardization")
   answers <- rep(list(unanswered), length(smiles))
-  throttled <- FALSE
+  pause <- 0
   queue <- function(i) {
     force(i)
     url <- httr2::req_url_query(req, workflow = workflows[i], smiles = smiles[i])$url
@@ -23,7 +24,10 @@ chemi_standardizations <- function(
       fail = function(message) NULL,
       done = function(response) {
         if (response$status_code == 429L) {
-          throttled <<- TRUE
+          # A long or date-based Retry-After defers remaining requests to the next run.
+          delay <- if (length(response$headers)) curl::parse_headers_list(response$headers)[["retry-after"]]
+          seconds <- suppressWarnings(as.numeric(if (is.null(delay)) 1 else delay))
+          pause <<- if (is.finite(seconds)) max(pause, seconds, 1) else Inf
         }
         if (response$status_code != 200L) {
           return(NULL)
@@ -35,7 +39,19 @@ chemi_standardizations <- function(
   for (window in split(seq_along(smiles), ceiling(seq_along(smiles) / 16L))) {
     lapply(window, queue)
     curl::multi_run(pool = pool)
-    if (throttled || all(vapply(answers[window], inherits, logical(1), "error"))) break
+    failed <- vapply(answers[window], inherits, logical(1), "error")
+    if (all(failed) || pause > 5 || max(window) == length(smiles)) {
+      break
+    }
+    if (pause > 0) {
+      Sys.sleep(pause)
+      pause <- 0
+    }
+    next_width <- if (any(failed)) max(1L, width %/% 2L) else min(4L, width * 2L)
+    if (next_width != width) {
+      width <- next_width
+      curl::multi_set(total_con = width, host_con = width, multiplex = FALSE, pool = pool)
+    }
   }
   answers
 }
