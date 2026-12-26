@@ -517,7 +517,10 @@ structure_parent_rows <- function(todo, structures, stdize_fn, batch_fn = chemi_
   # source and a parent for another with the same SMILES.
   keys <- paste(todo$workflow[idx], smiles[idx])
   unique_idx <- idx[!duplicated(keys)]
-  replies <- if (length(unique_idx) >= 16L && identical(stdize_fn, desalt_standardize)) {
+  replies <- if (
+    identical(stdize_fn, desalt_standardize) &&
+      (length(unique_idx) >= 16L || !identical(batch_fn, chemi_standardizations))
+  ) {
     batch_fn(smiles[unique_idx], todo$workflow[unique_idx])
   } else {
     lapply(unique_idx, function(k) tryCatch(stdize_fn(smiles[k], todo$workflow[k]), error = identity))

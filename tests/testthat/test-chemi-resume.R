@@ -60,3 +60,52 @@ test_that("headless Chemi requests ramp up after success and slow down after ser
   expect_equal(sum(result$data$parent_status_qsar_ready == "error"), 2)
   expect_true(all(result$data$parent_status_ms_ready == "parent"))
 })
+
+test_that("an interrupted Chemi run resumes completed transformations and retries malformed answers", {
+  dir <- withr::local_tempdir()
+  run <- chemi_review_fixture(dir, 18L)
+  calls <- 0L
+  local_mocked_bindings(
+    multi_add = function(handle, done, ...) {
+      calls <<- calls + 1L
+      if (calls == 17L) {
+        stop("interrupted at second window")
+      }
+      body <- if (calls == 1L) {
+        "{}"
+      } else if (calls == 2L) {
+        "[]"
+      } else {
+        '[{"sid":"DTXSID1","smiles":"CO"}]'
+      }
+      done(list(status_code = 200L, content = charToRaw(body)))
+    },
+    multi_run = function(...) NULL,
+    .package = "curl"
+  )
+  expect_error(run(), "interrupted at second window")
+  calls <- 100L
+  resumed <- run()
+  expect_equal(calls - 100L, 21L)
+  expect_identical(resumed$data$parent_status_ms_ready[1], "no_parent")
+  expect_identical(resumed$data$parent_status_qsar_ready[1], "self")
+  expect_true(all(resumed$data$parent_status_qsar_ready[-1] == "parent"))
+  expect_equal(nrow(resumed$recovery), 0L)
+})
+
+test_that("small Chemi calls checkpoint only complete components and distinguish empty arrays", {
+  run <- chemi_review_fixture(withr::local_tempdir(), 2L)
+  calls <- 0L
+  local_mocked_bindings(
+    chemi_stdizer = function(...) {
+      calls <<- calls + 1L
+      switch(as.character(calls), "1" = list(list(name = "Incomplete")), "2" = list(), list(list(sid = "DTXSID77")))
+    },
+    .package = "ComptoxR"
+  )
+  expect_warning(first <- run(), "failed for 1 rows")
+  expect_identical(first$data$parent_status_qsar_ready, c("error", "parent"))
+  expect_identical(first$data$parent_status_ms_ready, c("no_parent", "parent"))
+  expect_identical(run()$data$parent_dtxsid_qsar_ready, rep("DTXSID77", 2L))
+  expect_equal(calls, 5)
+})

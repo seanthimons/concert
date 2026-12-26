@@ -4,14 +4,49 @@ chemi_standardizations <- function(
   smiles,
   workflows,
   endpoint = ComptoxR::chemi_server(url_only = TRUE),
-  parse_components = chemi_components
+  parse_components = chemi_components,
+  files = NULL,
+  refresh = FALSE,
+  single = NULL
 ) {
+  # Keep transformations independent of the input DTXSID. One file per
+  # validated reply allows a worker to publish without a shared writer lock.
+  unanswered <- simpleError("Unanswered Chemi standardization")
+  answers <- rep(list(unanswered), length(smiles))
+  if (length(files) && !refresh) {
+    for (i in which(file.exists(files))) {
+      answers[[i]] <- tryCatch(parse_components(readRDS(files[i])), error = identity)
+    }
+  }
+  pending <- which(vapply(answers, inherits, logical(1), "error"))
+  if (!length(pending)) {
+    return(answers)
+  }
+  save_answer <- function(i) {
+    if (!length(files) || inherits(answers[[i]], "error")) {
+      return(invisible(NULL))
+    }
+    tmp <- tempfile(tmpdir = dirname(files[i]))
+    on.exit(unlink(tmp))
+    tryCatch(
+      {
+        saveRDS(answers[[i]], tmp, compress = FALSE)
+        fs::file_move(tmp, files[i])
+      },
+      error = function(e) message("[desalt] Checkpoint skipped: ", conditionMessage(e))
+    )
+  }
+  if (!is.null(single)) {
+    for (i in pending) {
+      answers[[i]] <- tryCatch(parse_components(single(smiles[i], workflows[i])), error = identity)
+      save_answer(i)
+    }
+    return(answers)
+  }
   width <- 2L
   pool <- curl::new_pool(total_con = width, host_con = width, multiplex = FALSE)
   req <- httr2::request(endpoint) |>
     httr2::req_url_path("/api/stdizer")
-  unanswered <- simpleError("Unanswered Chemi standardization")
-  answers <- rep(list(unanswered), length(smiles))
   pause <- 0
   queue <- function(i) {
     force(i)
@@ -36,11 +71,14 @@ chemi_standardizations <- function(
       }
     )
   }
-  for (window in split(seq_along(smiles), ceiling(seq_along(smiles) / 16L))) {
+  for (window in split(pending, ceiling(seq_along(pending) / 16L))) {
     lapply(window, queue)
     curl::multi_run(pool = pool)
     failed <- vapply(answers[window], inherits, logical(1), "error")
-    if (all(failed) || pause > 5 || max(window) == length(smiles)) {
+    if (length(files)) {
+      lapply(window[!failed], save_answer)
+    }
+    if (all(failed) || pause > 5 || window[length(window)] == pending[length(pending)]) {
       break
     }
     if (pause > 0) {
@@ -56,15 +94,15 @@ chemi_standardizations <- function(
   answers
 }
 
-# The worker receives only the HTTP inputs and parser. Keep DuckDB handles,
-# cache writes and review decisions in the main session.
-concurrent_chemi <- function(smiles, workflows, review) {
+# Only the worker's own completed transformations are published by the worker.
+# Database handles, parent classification and review stay in the main process.
+concurrent_chemi <- function(smiles, workflows, review, files = NULL, refresh = FALSE) {
   parser <- chemi_components
   environment(parser) <- baseenv()
   worker <- tryCatch(
     callr::r_bg(
       chemi_standardizations,
-      args = list(smiles, workflows, ComptoxR::chemi_server(url_only = TRUE), parser),
+      args = list(smiles, workflows, ComptoxR::chemi_server(url_only = TRUE), parser, files, refresh),
       user_profile = FALSE,
       supervise = TRUE
     ),
@@ -80,13 +118,13 @@ concurrent_chemi <- function(smiles, workflows, review) {
   }
   force(review)
   message("[desalt] Background standardization unavailable, continuing sequentially")
-  chemi_standardizations(smiles, workflows)
+  chemi_standardizations(smiles, workflows, files = files, refresh = refresh)
 }
 
 # Only an explicit empty array means no parent. Do not cache error
 # objects, partial component records or non-JSON responses as negatives.
 chemi_components <- function(content) {
-  components <- jsonlite::parse_json(rawToChar(content), simplifyVector = FALSE)
+  components <- if (is.raw(content)) jsonlite::parse_json(rawToChar(content), simplifyVector = FALSE) else content
   valid <- function(x) {
     if (!is.list(x) || is.null(names(x))) {
       return(FALSE)
@@ -100,4 +138,28 @@ chemi_components <- function(content) {
     stop("Invalid Chemi standardization response.")
   }
   components
+}
+
+# Private run cache when sharing is disabled. Hash the full input including
+# workflow, since the same structure can have two different parents.
+chemi_checkpoints <- function(smiles, workflows, run_path) {
+  shared <- chemical_cache_path("structure_parents")
+  if (is.null(shared) && is.null(run_path)) {
+    return(NULL)
+  }
+  root <- file.path(dirname(shared %||% run_path), "chemi-transforms-v1")
+  if (
+    !dir.exists(root) && !dir.create(root, recursive = TRUE, mode = "0700", showWarnings = FALSE) && !dir.exists(root)
+  ) {
+    return(NULL)
+  }
+  endpoint <- ComptoxR::chemi_server(url_only = TRUE)
+  key <- vapply(
+    seq_along(smiles),
+    function(i) {
+      digest::digest(list(endpoint, workflows[[i]], smiles[[i]]), algo = "sha256")
+    },
+    character(1)
+  )
+  file.path(root, paste0(key, ".rds"))
 }

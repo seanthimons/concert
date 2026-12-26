@@ -715,14 +715,23 @@ stage_review <- function(
 }
 
 # When both lookups are deferred, final_review is a lazy expression. Evaluate
-# it once while the worker is busy, or here after a cached or small batch.
+# it while the worker is busy, before serial requests or after a cache hit.
 review_structure_parents <- function(state, final_review = state) {
-  batch <- chemi_standardizations
-  if (!missing(final_review) && requireNamespace("callr", quietly = TRUE)) {
-    batch <- function(smiles, workflows) concurrent_chemi(smiles, workflows, final_review)
-  }
   rs <- state$resolution_state
   path <- state$parent_cache_path
+  deferred <- !missing(final_review)
+  refresh <- isTRUE(state$refresh_parent_cache)
+  batch <- function(smiles, workflows) {
+    files <- chemi_checkpoints(smiles, workflows, path)
+    large <- length(smiles) >= 16L
+    if (deferred && large && requireNamespace("callr", quietly = TRUE)) {
+      return(concurrent_chemi(smiles, workflows, final_review, files, refresh))
+    }
+    if (deferred) {
+      force(final_review)
+    }
+    chemi_standardizations(smiles, workflows, files = files, refresh = refresh, single = if (!large) desalt_standardize)
+  }
   cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
   parents <- add_structure_parents(
     rs,
