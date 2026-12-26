@@ -590,3 +590,46 @@ test_that("Na uses case-sensitive local evidence and skips old folded matches ac
   expect_identical(again$resolution_state$resolver_dtxsid_candidate, c(NA, "DTXSID123", "DTXSID999"))
   expect_identical(stage_curate(data)$resolution_state$resolver_dtxsid_candidate, c(NA, "DTXSID123", "DTXSID999"))
 })
+
+test_that("a failed refresh leaves the chemical retryable instead of reviving an old answer", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  answer <- "DTXSID1"
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      if (is.na(answer)) {
+        warning("API request to CTX failed: HTTP 503")
+        return(tibble::tibble())
+      }
+      tibble::tibble(searchValue = query, dtxsid = answer, preferredName = query, rank = 9L)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  run <- function(...) stage_curate(chemical_state("Newcompound"), ...)$resolution_state$dtxsid
+  expect_identical(run(), "DTXSID1")
+  answer <- NA_character_
+  expect_true(is.na(suppressWarnings(run(refresh_cache = TRUE))))
+  answer <- "DTXSID2"
+  expect_identical(run(), "DTXSID2")
+})
+
+test_that("a long-abandoned cache writer does not disable new checkpoints", {
+  root <- withr::local_tempdir()
+  withr::local_options(concert.chemical_cache = root)
+  asked <- character()
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      asked <<- c(asked, query)
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID1", preferredName = query, rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function(name) stage_curate(chemical_state(name))
+  run("Water")
+  lock <- paste0(list.files(root, "^search_equal_bulk-.*[.]rds$", recursive = TRUE, full.names = TRUE), ".lock")
+  dir.create(lock)
+  Sys.setFileTime(lock, Sys.time() - 86400)
+  run("Arsenic")
+  run("Arsenic")
+  expect_identical(asked, c("Water", "Arsenic"))
+})

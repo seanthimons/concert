@@ -2,6 +2,9 @@
 # local WQX distances by their dictionary and distance algorithm.
 chemical_cache_path <- function(source, context = NULL) {
   root <- getOption("concert.chemical_cache", tools::R_user_dir("concert", "cache"))
+  if (isTRUE(root)) {
+    root <- tools::R_user_dir("concert", "cache")
+  }
   if (identical(root, FALSE)) {
     return(NULL)
   }
@@ -18,6 +21,8 @@ read_chemical_cache <- function(path, queries = NULL) {
     return(empty)
   }
   if (!is.null(queries) && isTRUE(.lookup_cache$refresh)) {
+    # Invalidate only requested keys before dispatch, including interrupted refreshes.
+    checkpoint_chemicals(path, character(), NULL, invalidate = queries)
     return(empty)
   }
   stored <- tryCatch(readRDS(path), error = function(e) NULL)
@@ -33,8 +38,8 @@ read_chemical_cache <- function(path, queries = NULL) {
 
 # Merge just this response under a short writer lock. A busy or read-only
 # cache must never prevent a search. Readers see only completed checkpoints.
-checkpoint_chemicals <- function(path, queried, rows) {
-  if (is.null(path) || !length(queried)) {
+checkpoint_chemicals <- function(path, queried, rows, invalidate = character()) {
+  if (is.null(path) || (!length(queried) && !length(invalidate))) {
     return(invisible(NULL))
   }
   tryCatch(
@@ -44,15 +49,29 @@ checkpoint_chemicals <- function(path, queried, rows) {
         dir.create(dir, recursive = TRUE, mode = "0700", showWarnings = FALSE)
       }
       lock <- paste0(path, ".lock")
+      # Only a local read/merge/rename holds this directory. A crash can
+      # leave it behind. Retire old empty locks without removing a new owner.
+      if (dir.exists(lock) && isTRUE(file.mtime(lock) < Sys.time() - 3600)) {
+        stale <- tempfile("abandoned-", tmpdir = dir)
+        if (!length(list.files(lock, all.files = TRUE, no.. = TRUE)) && file.rename(lock, stale)) {
+          unlink(stale, recursive = TRUE)
+        }
+      }
       if (!dir.create(lock, showWarnings = FALSE)) {
         message("[chemical cache] Cannot acquire writer lock. Skipping checkpoint.")
         return(invisible(NULL))
       }
       on.exit(unlink(lock, recursive = TRUE), add = TRUE)
       old <- read_chemical_cache(path)
+      if (length(invalidate)) {
+        if (!any(old$queried %in% invalidate)) {
+          return(invisible(NULL))
+        }
+        old$queried <- setdiff(old$queried, invalidate)
+      }
       keep <- old$rows
       if (!is.null(keep)) {
-        keep <- keep[!keep$.query %in% queried, , drop = FALSE]
+        keep <- keep[!keep$.query %in% c(queried, invalidate), , drop = FALSE]
       }
       if (!is.null(rows)) {
         rows <- rows[rows$.query %in% queried, , drop = FALSE]
