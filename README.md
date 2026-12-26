@@ -78,6 +78,9 @@ marks names that qualify on a cold run and `would_skip` excludes cached GETs.
 alternative can flag `missed_conflict`. A blank means the name was ineligible
 or lacked a ranked GET result. The report contains query text and IDs.
 
+By default, CAS lookup accepts a single block of digits with or without
+hyphens and never joins separate numbers in a chemical name.
+
 CAS shadow mode counts each CAS number once per identity. It excludes
 ambiguous codes and numbers assembled from unrelated parts of a name
 from the comparison. Live decisions and exports stay unchanged.
