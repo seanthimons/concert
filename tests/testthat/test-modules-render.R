@@ -497,3 +497,120 @@ test_that("column tags and selection persist across a detection-mode switch that
   expect_match(html, '<option value="Name" selected>', fixed = TRUE)
   expect_match(html, '<option value="Result" selected>', fixed = TRUE)
 })
+
+# Clean/audit tables run in server mode so only the visible page reaches the
+# browser. Before this change the whole cleaned table (19.6 MB at 50k rows)
+# was sent to the client.
+clean_table_store <- function(n) {
+  store <- create_test_store()
+  store$cleaned_data <- tibble::tibble(
+    row_id = seq_len(n),
+    name = sprintf("Chem %06d", seq_len(n)),
+    cleaning_flag = ifelse(seq_len(n) %% 4 == 0, "BLOCK: x",
+      ifelse(seq_len(n) %% 4 == 1, "WARN: y", NA_character_)
+    ),
+    original_row_id = seq_len(n)
+  )
+  store$cleaning_audit <- tibble::tibble(
+    row_id = seq_len(n), field = "name", step = "trim",
+    original_value = " a ", new_value = "a", reason = "whitespace"
+  )
+  store
+}
+
+test_that("cleaned and audit tables are server mode and ship one page of rows", {
+  # TRUE would pick the V8 backend, whose memory grows with every table opened
+  backends <- character()
+  pick <- utils::getFromNamespace("getServerBackend", "reactable")
+  testthat::local_mocked_bindings(
+    getServerBackend = function(backend = NULL) {
+      backends <<- c(backends, if (is.character(backend)) backend else "default")
+      pick(backend)
+    },
+    .package = "reactable"
+  )
+  json_at <- function(n) {
+    out <- NULL
+    shiny::testServer(mod_clean_data_server, args = list(
+      data_store = clean_table_store(n), on_cleaning_complete = NULL
+    ), {
+      session$flushReact()
+      out <<- list(
+        cleaned = jsonlite::fromJSON(output$cleaned_table, simplifyVector = FALSE),
+        audit = jsonlite::fromJSON(output$audit_table, simplifyVector = FALSE)
+      )
+    })
+    out
+  }
+  for (n in 0:1) {
+    expect_equal(json_at(n)$cleaned$x$tag$attribs$serverRowCount, n)
+  }
+  small <- json_at(2000)
+  big <- json_at(20000)
+
+  attribs <- big$cleaned$x$tag$attribs
+  expect_equal(attribs$serverRowCount, 20000)
+  expect_equal(length(attribs$data[[1]]), 25)
+  # Payload is bounded by the page, not the row count: 10x the rows, same-ish size
+  expect_lt(nchar(jsonlite::toJSON(big$cleaned)), 1.5 * nchar(jsonlite::toJSON(small$cleaned)))
+
+  expect_setequal(backends, "df")
+
+  audit_attribs <- big$audit$x$tag$attribs
+  expect_equal(audit_attribs$serverRowCount, 20000)
+  expect_equal(length(audit_attribs$data[[1]]), 25)
+  expect_true(isTRUE(audit_attribs$filterable))
+  expect_equal(audit_attribs$defaultSorted[[1]]$id, "row_id")
+  expect_false(audit_attribs$defaultSorted[[1]]$desc)
+})
+
+test_that("cleaned table row colors match the R style for every flag, via JS", {
+  js <- NULL
+  shiny::testServer(mod_clean_data_server, args = list(
+    data_store = clean_table_store(8), on_cleaning_complete = NULL
+  ), {
+    session$flushReact()
+    js <<- jsonlite::fromJSON(output$cleaned_table, simplifyVector = FALSE)$x$tag$attribs$rowStyle
+  })
+  expect_match(js, "rowInfo.values.cleaning_flag", fixed = TRUE)
+
+  # Reference: the per-row R style this replaced
+  old_style <- function(flag) {
+    if (!is.na(flag) && is.character(flag)) {
+      if (startsWith(flag, "BLOCK:")) return(list(backgroundColor = "#ffcccc"))
+      if (startsWith(flag, "WARN:")) return(list(backgroundColor = "#fff3cd"))
+    }
+    NULL
+  }
+  ctx <- V8::v8()
+  js_style <- function(flag) {
+    arg <- jsonlite::toJSON(list(values = list(cleaning_flag = flag)), auto_unbox = TRUE, null = "null")
+    out <- ctx$eval(sprintf("(function(r) { return JSON.stringify(r === undefined ? null : r); })((%s)(%s))", js, arg))
+    jsonlite::fromJSON(out, simplifyVector = FALSE)
+  }
+  flags <- list(NA_character_, "BLOCK: bad", "WARN: check", "", "OK", "block: lower", "WARN")
+  for (flag in flags) {
+    expect_equal(js_style(flag), old_style(flag), info = paste("flag:", format(flag)))
+  }
+})
+
+test_that("the pinned reactable's df backend pages, sorts and filters odd tables", {
+  # reactable falls back to V8 silently when it does not know a backend name
+  backend <- utils::getFromNamespace("getServerBackend", "reactable")("df")
+  expect_s3_class(backend, "reactable_serverDf")
+
+  query <- function(data, ...) {
+    utils::getFromNamespace("reactableServerData.reactable_serverDf", "reactable")(
+      backend, data = data, pageIndex = 0, pageSize = 25, ...
+    )
+  }
+  df <- tibble::tibble(row_id = 1:4, name = c("b", NA, "caf\u00e9 [x]", "a"), empty = NA)
+
+  expect_equal(query(df, sortBy = list(list(id = "name", desc = FALSE)))$data$row_id, c(4, 1, 3, 2))
+  expect_equal(query(df, sortBy = list(list(id = "empty", desc = TRUE)))$data$row_id, 1:4)
+  # Regex characters are literal, case is ignored
+  expect_equal(query(df, filters = list(list(id = "name", value = "\u00c9 [X")))$data$row_id, 3)
+  expect_equal(query(df, filters = list(list(id = "name", value = "zzz")))$rowCount, 0)
+  expect_equal(query(df[0, ])$rowCount, 0)
+  expect_equal(nrow(query(df[1, ])$data), 1)
+})
