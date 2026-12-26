@@ -1,7 +1,7 @@
 test_that("curation requests distinct CIDs together and keeps evidence under the original name", {
   requests <- list()
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
     pubchem_search = function(query, ...) tibble::tibble(cid = if (query == "First") c(1L, 2L) else 2L),
     pubchem_synonyms = function(cid, ...) {
@@ -24,7 +24,7 @@ test_that("curate_headless retries omitted synonym answers without losing succes
   writeLines(c("chemical,result", "Unmatchedone,1", "Unmatchedtwo,2"), input)
   calls <- list()
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
     pubchem_search = function(query, ...) tibble::tibble(cid = if (query == "Unmatchedone") 11L else 12L),
     pubchem_synonyms = function(cid, ...) {

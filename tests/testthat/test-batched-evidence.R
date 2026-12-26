@@ -7,7 +7,7 @@ test_that("large unresolved batches preserve original row evidence and tied cand
     dsstox_public_ids = function(ids) ids[1]
   )
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       list(
         list(query = ids[1], result = "DUPLICATE", resolvedBy = "Name", chemical = list(sid = "DTXSID1")),

@@ -603,7 +603,7 @@ test_that("shared WQX distances cover only unchanged keys and never freeze accep
 test_that("stage_curate refreshes fuzzy scores only when requested", {
   withr::local_options(concert.chemical_cache = withr::local_tempdir())
   local_mocked_bindings(load_wqx_dictionary = function(...) mock_dict)
-  local_mocked_bindings(ct_chemical_search_equal_bulk = function(...) tibble::tibble(), .package = "ComptoxR")
+  local_mocked_bindings(ct_chemical_search_equal_bulk = bulk_no_hits, .package = "ComptoxR")
   distance <- stringdist::stringdist
   scored <- 0L
   local_mocked_bindings(

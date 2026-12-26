@@ -121,7 +121,7 @@ test_that("PubChem follows the resolver and retries only failed names across run
   asked <- character()
   local_mocked_bindings(load_wqx_dictionary = empty_dictionary)
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(query) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       asked <<- c(asked, "resolver")
       lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
@@ -170,7 +170,7 @@ test_that("curate_headless can add PubChem later and recover failed evidence wit
     empty_dictionary()
   })
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
     pubchem_search = function(query, ...) {
       calls <<- c(calls, query)
@@ -210,7 +210,7 @@ test_that("repeated resolver outages stop further chunks and leave skipped queri
   local_mocked_bindings(
     load_wqx_dictionary = empty_dictionary,
     dsstox_name_hits = function(...) NULL,
-    ctx_batch_post = function(...) tibble::tibble()
+    ctx_batch_post = bulk_no_hits
   )
   attempts <- 0L
   online <- FALSE
@@ -356,7 +356,7 @@ test_that("resolver skips zero placeholders without dropping rows or other numer
   asked <- character()
   local_mocked_bindings(load_wqx_dictionary = empty_dictionary)
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       asked <<- c(asked, ids)
       lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
@@ -375,7 +375,7 @@ test_that("resolver caches completed conversions as evidence without assigning a
   asked <- character()
   local_mocked_bindings(load_wqx_dictionary = empty_dictionary)
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       asked <<- c(asked, ids)
       lapply(ids, function(id) list(query = id, result = "CONVERTED", chemical = list(smiles = "CC")))
@@ -399,7 +399,7 @@ test_that("resolver isolates an HTTP 500 input and reuses answers from both side
   online <- FALSE
   local_mocked_bindings(load_wqx_dictionary = empty_dictionary, dsstox_name_hits = function(...) NULL)
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       asked <<- c(asked, ids)
       if (!online && "bad/query" %in% ids) {
@@ -424,7 +424,7 @@ test_that("resolver bounds split requests when every Chemi batch returns HTTP 50
   local_mocked_bindings(
     load_wqx_dictionary = empty_dictionary,
     dsstox_name_hits = function(...) NULL,
-    ctx_batch_post = function(...) tibble::tibble()
+    ctx_batch_post = bulk_no_hits
   )
   local_mocked_bindings(
     chemi_resolver_lookup_bulk = function(...) {
@@ -452,7 +452,7 @@ test_that("resolver retains local and CTX evidence when Chemi recovers, includin
     }
   )
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     ct_chemical_search_equal = function(query) {
       tibble::tibble(searchValue = query, preferredName = "Exact", dtxsid = "DTXSID2", rank = 1L)
     },
@@ -502,7 +502,7 @@ test_that("resolver preserves a legacy group of tied names containing semicolons
     }
   )
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       if (!online) {
         stop("connection failed")
@@ -527,7 +527,7 @@ test_that("literal NA stays for review without name queries or losing an indepen
     ct_chemical_search_equal_bulk = function(query, ...) {
       asked <<- c(asked, query)
       if (!"67-64-1" %in% query) {
-        return(tibble::tibble())
+        return(bulk_no_hits(query))
       }
       tibble::tibble(searchValue = "67-64-1", dtxsid = "DTXSID8021482", preferredName = "Acetone", rank = 1L)
     },
@@ -552,7 +552,7 @@ test_that("Na uses case-sensitive local evidence and skips old folded matches ac
   online <- FALSE
   local_mocked_bindings(load_wqx_dictionary = empty_dictionary, ensure_dsstox = function() invisible(NULL))
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       if (!online) {
         stop("offline")

@@ -26,7 +26,7 @@ test_that("curate_iterate uses local evidence before the network and retries pun
   path <- pubchem_fixture(dir)
   withr::local_options(concert.pubchem_path = path, concert.chemical_cache = file.path(dir, "shared"))
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
     pubchem_search = function(...) stop("Unexpected remote lookup"),
     pubchem_synonyms = function(...) stop("Unexpected remote synonyms"),
@@ -62,7 +62,7 @@ test_that("stage_curate batches unresolved names and verifies ambiguous or omitt
   dir <- withr::local_tempdir()
   withr::local_options(concert.pubchem_path = pubchem_fixture(dir), concert.chemical_cache = dir)
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
     pubchem_search = function(...) stop("unexpected name lookup"),
     pubchem_synonyms = function(...) stop("unexpected synonyms"),

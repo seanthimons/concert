@@ -9,7 +9,7 @@ test_that("the pipeline checks public membership locally without freshness reque
   })
   hit <- function(q, sid) list(query = q, result = "FOUND", resolvedBy = "Name", chemical = list(sid = sid))
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) {
       list(hit("First", "DTXSID1"), hit("Second", "DTXSID2"), hit("Tied", "DTXSID1"), hit("Tied", "DTXSID2"))
     },

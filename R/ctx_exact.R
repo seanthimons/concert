@@ -32,7 +32,7 @@ ctx_cached_names <- function(values, label) {
   } else {
     ctx_single_post
   }
-  cached_lookup("search_equal_bulk", values, function(query) ctx_exact_names(query, fetch), label)
+  cached_lookup("search_equal_bulk", values, function(query) ctx_exact_names(query, fetch), label, require_echo = TRUE)
 }
 
 # ComptoxR throws on a failed single POST but warns for a dropped batch.

@@ -98,7 +98,7 @@ test_that("curate_iterate checks the snapshot used to resolve a batch", {
   dir <- withr::local_tempdir()
   withr::local_options(concert.cichem_path = cichem_fixture(dir))
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     ct_chemical_detail_search_by_dtxsid_bulk = function(ids, ...) {
       tibble::tibble(dtxsid = ids, preferredName = "Bisphenol A")
     },

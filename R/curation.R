@@ -449,7 +449,7 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
       warning = function(w) if (is_dropped_chunk_warning(w)) failure <<- failure %||% conditionMessage(w)
     )
     if (require_echo && length(setdiff(v, answered(raw, v)))) {
-      failure <<- failure %||% "missing or invalid parent search answer"
+      failure <<- failure %||% "missing or invalid exact search answer"
     }
     raw
   }
@@ -470,7 +470,7 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
     if (length(v) && lookup_paused(lookup)) {
       failure <<- if (offline_search()) "offline" else "temporarily unavailable"
       queue_retry(failure_label, v)
-      if (!require_echo && failure_label != "wqx_cas") {
+      if (!failure_label %in% c("desalt", "wqx_cas")) {
         record_search_failure(failure_label, length(v), failure)
       }
       return(structure(tibble::tibble(), failed = v))
@@ -514,7 +514,7 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
       ))
       queue_retry(failure_label, attr(raw, "failed") %||% setdiff(v, got))
       # Salt failures are already counted by parent_lookup_status.
-      if (!require_echo && failure_label != "wqx_cas") record_search_failure(failure_label, n_failed, failure)
+      if (!failure_label %in% c("desalt", "wqx_cas")) record_search_failure(failure_label, n_failed, failure)
     }
     raw
   }

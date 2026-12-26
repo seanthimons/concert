@@ -8,7 +8,7 @@ test_that("review groups preserve source scope and apply a decision only to equi
     file
   )
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
     .package = "ComptoxR"
   )

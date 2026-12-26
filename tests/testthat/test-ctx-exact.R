@@ -157,3 +157,28 @@ test_that("a single CompTox POST can fail twice without aborting or caching a mi
   expect_identical(run()$resolution_state$dtxsid, "DTXSID12")
   expect_equal(attempts, 3L)
 })
+
+test_that("a partial small POST retries omitted names without replaying explicit misses", {
+  asked <- list()
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      asked[[length(asked) + 1L]] <<- query
+      if (length(asked) == 1L) {
+        query <- query[1:2]
+      }
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(query == "Missing", NA_character_, "DTXSID1"),
+        rank = ifelse(query == "Missing", NA_integer_, 9L),
+        preferredName = query
+      )
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  terms <- c("Water", "Missing", "Omitted")
+  data <- tibble::tibble(term = terms)
+  result <- suppressWarnings(run_curation_pipeline(data, list(term = "Name")))
+  expect_identical(asked, list(terms, "Omitted"))
+  expect_identical(result$results$dtxsid[3], "DTXSID1")
+})

@@ -188,7 +188,7 @@ test_that("appended rows search only their new values and match a fresh run (#15
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
       queried <<- c(queried, query)
-      known[known$searchValue %in% query, ]
+      dplyr::left_join(tibble::tibble(searchValue = query), known, by = "searchValue")
     },
     .package = "ComptoxR"
   )
@@ -308,7 +308,7 @@ test_that("raw lookups survive a concert upgrade but not a ComptoxR upgrade", {
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
       queried <<- c(queried, query)
-      known[known$searchValue %in% query, ]
+      dplyr::left_join(tibble::tibble(searchValue = query), known, by = "searchValue")
     },
     .package = "ComptoxR"
   )

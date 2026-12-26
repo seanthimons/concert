@@ -4,7 +4,7 @@ test_that("percent and slash names use form data and cache only confirmed PubChe
     ComptoxR.pubchem_burl = "https://example.org/pug/"
   )
   local_mocked_bindings(
-    ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
+    ct_chemical_search_equal_bulk = bulk_no_hits,
     chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
     pubchem_synonyms = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID123"),
     .package = "ComptoxR"
