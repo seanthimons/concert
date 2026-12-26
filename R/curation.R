@@ -1434,6 +1434,10 @@ run_curation_pipeline <- function(
   }
   validate_source_identifier_config(clean_data, column_tags, ignored_identifier_cols)
   .search_failures$rows <- list()
+  if (is.null(getOption("concert.lookup_session"))) {
+    old <- options(concert.lookup_session = lookup_session(FALSE, FALSE))
+    on.exit(options(old), add = TRUE)
+  }
   source_tags <- column_tags
   identifier_diagnostics <- unused_source_identifier_diagnostics(clean_data, column_tags, ignored_identifier_cols)
   if (nrow(identifier_diagnostics)) warning("Unused source identifier columns: ",
@@ -1725,6 +1729,7 @@ run_curation_pipeline <- function(
   held <- !is.na(conflicts)
   resolved_df$.resolution_reason[held] <- conflicts[held]
   resolved_df <- assess_identity_quality(resolved_df, column_tags)
+  resolved_df <- primary_verification(resolved_df, dedup_result)
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
   elapsed("mapping and consensus")

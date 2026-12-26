@@ -55,3 +55,31 @@ test_that("whole registered names keep the cleaning warning without a spurious s
   expect_identical(rs$split_suppression_reason[1], "registered_name_and_cas")
   expect_identical(out$state$accepted_identity_state$identity_eligible, c(TRUE, FALSE, FALSE, FALSE))
 })
+
+test_that("failed CAS verification and inconsistent assignments stay provisional on replay", {
+  dir <- withr::local_tempdir()
+  rows <- tibble::tibble(
+    chemical = c("PLA", "Lactide", "Amylase", "Unknownsample"),
+    cas = c("615-95-2", "0615-95-2", "9014-71-5", NA),
+    id = 1:4
+  )
+  lookup <- function(query) {
+    if (any(grepl("^[0-9]", query))) {
+      stop("unavailable")
+    }
+    quality_answer(
+      query,
+      query,
+      c("DTXSID7031903", "DTXSID7041253", "DTXSID3", NA_character_)[match(query, rows$chemical)]
+    )
+  }
+  run <- function() suppressWarnings(quality_run(rows, lookup, dir))
+  first <- run()
+  expect_identical(
+    first$pending$verification_status,
+    c("conflicting_identity", "conflicting_identity", "lookup_failed", "verified_no_match")
+  )
+  expect_false(any(first$state$accepted_identity_state$identity_eligible))
+  expect_true(all(first$state$resolution_state$cas_lookup_failed[1:3]))
+  expect_identical(run()$pending$verification_status, first$pending$verification_status)
+})

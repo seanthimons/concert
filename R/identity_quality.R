@@ -47,11 +47,62 @@ assess_identity_quality <- function(df, tags) {
     risk[hit & generic_description(value)] <- "generic_description"
   }
   df$verification_reason <- risk
-  df$verification_status <- ifelse(!is.na(risk), "insufficient_evidence", NA_character_)
   df
 }
 
 quality_review_rows <- function(df) {
-  held <- identity_col(df, "verification_status") %in% "insufficient_evidence"
+  held <- identity_col(df, "verification_reason") %in%
+    c(
+      "generic_description",
+      "ambiguous_abbreviation",
+      "inconsistent_cas_identity",
+      "cas_lookup_failed"
+    ) &
+    !is.na(identity_col(df, "consensus_dtxsid"))
   held & !identity_col(df, "consensus_status") %in% "manual" & !identity_decision_current_rows(df)
+}
+
+# Map primary lookup failures through the same keys used by search, including
+# synonym components. A failed conflict check is visible even on a local hit.
+primary_verification <- function(df, dedup) {
+  retry <- getOption("concert.lookup_session")$retry
+  keys <- dedup$dedup_key_map
+  keys <- keys[!is.na(keys$dedup_key) & nzchar(keys$dedup_key) & !keys$row_idx %in% dedup$skipped_rows, ]
+  cas <- keys[keys$tag_type == "CASRN", ]
+  names <- keys[keys$tag_type != "CASRN" & keys$dedup_key %in% dedup$unique_names, ]
+  cas_key <- as_cas(cas$dedup_key)
+  row <- seq_len(nrow(df))
+  df$cas_lookup_failed <- row %in% cas$row_idx[cas_key %in% retry$cas]
+  name_failed <- names$dedup_key %in% c(retry$exact_name, retry$name_ties, retry$starts_with, retry$cichem_conflict)
+  if (length(retry$cas_from_names)) {
+    name_failed <- name_failed | as_cas(names$dedup_key) %in% retry$cas_from_names
+  }
+  df$name_lookup_failed <- row %in%
+    names$row_idx[name_failed] |
+    row %in% cas$row_idx[cas_key %in% retry$cichem_conflict]
+
+  # Group distinct CAS/identity pairs, never a self-join on repeated rows.
+  id <- df$consensus_dtxsid[cas$row_idx]
+  pairs <- unique(data.frame(cas = cas_key, id = id))
+  pairs <- pairs[!is.na(pairs$cas) & !is.na(pairs$id), ]
+  conflict <- row %in% cas$row_idx[cas_key %in% pairs$cas[duplicated(pairs$cas)]]
+  attempted <- row %in% c(names$row_idx, cas$row_idx[!is.na(cas_key)])
+  reason <- df$verification_reason
+  df$verification_status <- dplyr::case_when(
+    conflict | df$consensus_status %in% "disagree" ~ "conflicting_identity",
+    df$cas_lookup_failed ~ "lookup_failed",
+    !is.na(reason) ~ "insufficient_evidence",
+    df$name_lookup_failed ~ "lookup_failed",
+    df$consensus_status %in% "error" & attempted ~ "verified_no_match",
+    is.na(df$consensus_dtxsid) ~ "insufficient_evidence",
+    TRUE ~ NA_character_
+  )
+  df$verification_reason <- dplyr::case_when(
+    conflict ~ "inconsistent_cas_identity",
+    df$cas_lookup_failed ~ "cas_lookup_failed",
+    !is.na(reason) ~ reason,
+    df$name_lookup_failed ~ "name_check_failed",
+    TRUE ~ NA_character_
+  )
+  df
 }
