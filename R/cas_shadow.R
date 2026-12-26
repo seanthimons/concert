@@ -129,12 +129,24 @@ cas_shadow_report <- function(state) {
         next
       }
       trial[[field]][index] <- NA_character_
+      # Removed votes are not missing checks in the QC denominator.
+      registry <- paste0(";", trial$lookup_evidence_columns[index], ";")
+      registry <- gsub(paste0(";", field, ";"), ";", registry, fixed = TRUE)
+      trial$lookup_evidence_columns[index] <- gsub("^;|;$", "", registry)
       for (label in c("source_tier", "tied_dtxsids")) {
         col <- source_field_column(field, label)
         if (col %in% names(trial)) trial[[col]][index] <- NA_character_
       }
     }
     trial <- classify_consensus(trial, fields)
+    # Recheck name specificity and split protection with only surviving CAS
+    # support. Retain the live conflict and service-failure safeguards.
+    active <- unique(evidence$lookup_column)
+    suffixes <- lookup_suffixes(active, names(state$cleaning_result$cleaned_data))
+    quality <- assess_identity_quality(trial, state$merged_chemical_tags, suffixes)
+    trial$split_suppression_reason <- quality$split_suppression_reason
+    keep <- trial$verification_reason %in% c("cas_lookup_failed", "inconsistent_cas_identity")
+    trial$verification_reason[!keep] <- quality$verification_reason[!keep]
     status[affected] <- trial$consensus_status
     proposed[affected] <- identity_review_state(trial)$accepted_dtxsid
   }

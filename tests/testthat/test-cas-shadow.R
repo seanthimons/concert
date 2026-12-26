@@ -76,3 +76,41 @@ test_that("duplicate CAS routes count once and unsafe digits cannot support a sh
   expect_true(all(is.na(audit$shadow_accepted_dtxsid[c(1, 6)])))
   expect_equal(sum(run$state$cas_evidence$duplicate_cas), 3)
 })
+
+test_that("headless shadow does not penalize independent agreement or corroborate a generic alias with a code", {
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "input.csv")
+  rows <- tibble::tibble(
+    chemical = c("Water (7732-18-5)", "Fragrance", "Water", "FDP-S1047-12"),
+    registry = c("7732-18-5", "FDP-S1047-12", "CAS 7732-18-5", "FDP-S1047-12")
+  )
+  readr::write_csv(rows, input)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(query == "FDP-S1047-12", NA_character_, "DTXSID1"),
+        preferredName = "Water",
+        rank = 9L
+      )
+    },
+    .package = "ComptoxR"
+  )
+  withr::local_options(concert.cas_evidence = "shadow")
+  out <- curate_headless(
+    input,
+    tag_map = list(chemical = "Name", registry = "CASRN"),
+    header_row = 1L,
+    row_flags = data.frame(name = "FDP-S1047-12", casrn = "104-71-2", flag = "FOLLOW-UP", reason = "check code"),
+    write_files = FALSE,
+    verbose = FALSE
+  )
+  expect_identical(out$cas_shadow$shadow_status[1:3], c("agree", "single", "agree"))
+  expect_identical(out$cas_shadow$independent_hits[1:3], c(2L, 1L, 2L))
+  expect_identical(out$cas_shadow$would_hold, c(FALSE, TRUE, FALSE, FALSE))
+  expect_true(out$cas_shadow$protected[4])
+  expect_identical(
+    out$cas_evidence$casrn[out$cas_evidence$duplicate_cas & out$cas_evidence$row_index == 1],
+    "7732-18-5"
+  )
+})

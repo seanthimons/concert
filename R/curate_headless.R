@@ -294,6 +294,8 @@ curate_headless <- function(
     result <- stage_export(state, output_path = output_path, format = format, write_files = write_files)
     result$recovery <- recovery
     result$tie_shadow <- state$tie_shadow
+    result$cas_evidence <- state$cas_evidence
+    result$cas_shadow <- state$cas_shadow
     invisible(result)
   }
 
