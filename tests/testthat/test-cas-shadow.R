@@ -217,3 +217,60 @@ test_that("cleaning keeps CAS field repairs separate from numbers scattered thro
   expect_identical(clean$registry, c(rep(NA_character_, 3), rep("7732-18-5", 5)))
   expect_identical(clean$cas_extract_chemical[1:2], c(NA_character_, "7732-18-5"))
 })
+
+test_that("repeating one CAS in any number of fields cannot raise live consensus confidence", {
+  withr::local_options(concert.cas_evidence = FALSE)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID1", preferredName = "Water", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  for (count in c(1L, 2L, 16L)) {
+    fields <- paste0("registry_", seq_len(count))
+    rows <- tibble::as_tibble(stats::setNames(rep(list(c("7732-18-5", "7732185")), count), fields))
+    tags <- stats::setNames(rep(list("CASRN"), count), fields)
+    result <- run_curation_pipeline(rows, tags)
+    rs <- result$results
+    expect_identical(rs$consensus_status, c("single", "single"))
+    expect_identical(rs$qc_tier, c(1L, 1L))
+    expect_identical(rs$consensus_dtxsid, c("DTXSID1", "DTXSID1"))
+    expect_length(find_dtxsid_cols(rs), count)
+    expect_true(all(unlist(rs[find_dtxsid_cols(rs)]) == "DTXSID1"))
+  }
+})
+
+test_that("a CAS returned as a synonym part cannot corroborate the same registered number", {
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID1", preferredName = "Water", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  rows <- tibble::tibble(registry = "7732-18-5", aliases = c("7732-18-5; 7732185", "Water; Aqua"))
+  result <- run_curation_pipeline(rows, list(registry = "CASRN", aliases = "Synonym"))
+  expect_identical(result$results$consensus_status, c("single", "agree"))
+  expect_identical(result$results$dtxsid_aliases, rep("DTXSID1", 2))
+})
+
+test_that("CAS vote suppression retains conflicting identities and independent name evidence", {
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(query == "7732185", "DTXSID2", "DTXSID1"),
+        preferredName = "Water",
+        rank = 9L
+      )
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  rows <- tibble::tibble(chemical = c("Water", "7732185"), registry = "7732-18-5", backup = "7732-18-5")
+  tags <- list(chemical = "Name", registry = "CASRN", backup = "CASRN")
+  result <- run_curation_pipeline(rows, tags)$results
+  expect_identical(result$consensus_status, c("agree", "disagree"))
+  expect_identical(result$qc_tier, c(1L, 3L))
+  expect_identical(result$dtxsid_backup, result$dtxsid_registry)
+  expect_identical(result$dtxsid_chemical, c("DTXSID1", "DTXSID2"))
+})

@@ -1118,6 +1118,7 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
   tag_cols <- unique(dedup_key_map$column_name)
   base_cols <- tag_cols[!startsWith(as.character(tag_cols), "cas_extract_")]
   suffixes <- lookup_suffixes(tag_cols, names(df))
+  synonym_queries <- list()
   registry <- character(input_rows)
   df$lookup_evidence_columns <- registry
 
@@ -1138,12 +1139,19 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
     tier_vec <- rep(NA_character_, input_rows)
     wqx_conf_vec <- rep(NA_real_, input_rows)
     tied_vec <- rep(NA_character_, input_rows)
+    synonym <- nrow(col_keys) > 0L && "tag_type" %in% names(col_keys) && all(col_keys$tag_type == "Synonym")
+    if (synonym) {
+      selected_query <- rep(NA_character_, input_rows)
+    }
     wqx_vectors <- lapply(wqx_fields, function(field) {
       if (is.numeric(lookup_deduped[[field]])) rep(NA_real_, input_rows) else rep(NA_character_, input_rows)
     })
     names(wqx_vectors) <- wqx_fields
 
     assign_hit <- function(ridx, match_pos) {
+      if (synonym) {
+        selected_query[ridx] <<- lookup_deduped$searchValue[match_pos]
+      }
       dtxsid_vec[ridx] <<- lookup_deduped$dtxsid[match_pos]
       pref_vec[ridx] <<- lookup_deduped$preferredName[match_pos]
       search_vec[ridx] <<- lookup_deduped$searchName[match_pos]
@@ -1158,7 +1166,7 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       }
     }
 
-    if ("tag_type" %in% names(col_keys) && nrow(col_keys) > 0L && all(col_keys$tag_type == "Synonym")) {
+    if (synonym) {
       # Several parts per row: pick one piece of evidence, never overwrite in turn.
       pairs <- dplyr::distinct(tibble::tibble(row = col_keys$row_idx, pos = unname(lookup_idx[col_keys$dedup_key])))
       pairs <- pairs[!is.na(pairs$pos), , drop = FALSE]
@@ -1216,6 +1224,9 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       tier_vec[idx] <- picks$source_tier
     }
 
+    if (synonym) {
+      synonym_queries[[col]] <- selected_query
+    }
     for (field in wqx_fields) {
       df[[paste0(field, suffix)]] <- wqx_vectors[[field]]
     }
@@ -1231,6 +1242,9 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
   }
 
   df$lookup_evidence_columns <- registry
+  if (length(synonym_queries)) {
+    attr(df, "synonym_queries") <- synonym_queries
+  }
 
   message(sprintf("[map_results_to_rows] Output: %d rows (no joins used)", nrow(df)))
   df
@@ -1389,6 +1403,11 @@ search_failure_message <- function(summary, hint) {
 #' `NA` for ineligible names or when no ranked GET result was available
 #' (`get_verified = FALSE`). A matching result measures agreement with the
 #' full search and does not establish the correct chemical identity.
+#'
+#' Each normalized CAS number and DTXSID pair counts once per row in
+#' consensus and QC, even when supplied, extracted or found through a name.
+#' All mapped lookup fields remain available for audit. A separate name
+#' match still corroborates a CAS hit and conflicting DTXSIDs still disagree.
 #'
 #' @param clean_data The cleaned data frame (data_store$clean)
 #' @param column_tags Named list (col_name -> "Name"|"CASRN"|"Other"|"Synonym").
@@ -1709,7 +1728,15 @@ run_curation_pipeline <- function(
 
   # Stage 4: Consensus classification
   dtxsid_cols <- find_dtxsid_cols(mapped_df)
-  classified_df <- classify_consensus(mapped_df, dtxsid_cols)
+  synonym_queries <- attr(mapped_df, "synonym_queries")
+  attr(mapped_df, "synonym_queries") <- NULL
+  inputs <- list(
+    cleaning_result = list(cleaned_data = clean_data),
+    merged_chemical_tags = column_tags,
+    clean_data = original_data %||% clean_data,
+    synonym_queries = synonym_queries
+  )
+  classified_df <- classify_lookup_consensus(mapped_df, dtxsid_cols, inputs)
 
   # Compute consensus summary
   n_agree <- sum(classified_df$consensus_status == "agree", na.rm = TRUE)
@@ -1792,6 +1819,9 @@ run_curation_pipeline <- function(
   )
   if (shadow_name_ties()) {
     result$tie_shadow <- local$tie_shadow %||% tie_shadow_report()
+  }
+  if (length(synonym_queries)) {
+    attr(result, "synonym_queries") <- synonym_queries
   }
   result
 }

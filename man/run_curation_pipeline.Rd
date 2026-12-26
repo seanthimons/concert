@@ -100,4 +100,9 @@ a best-ranked GET alternative, even when replaying saved evidence. It is
 \code{NA} for ineligible names or when no ranked GET result was available
 (\code{get_verified = FALSE}). A matching result measures agreement with the
 full search and does not establish the correct chemical identity.
+
+Each normalized CAS number and DTXSID pair counts once per row in
+consensus and QC, even when supplied, extracted or found through a name.
+All mapped lookup fields remain available for audit. A separate name
+match still corroborates a CAS hit and conflicting DTXSIDs still disagree.
 }

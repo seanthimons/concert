@@ -174,6 +174,10 @@ compute_qc_tier <- function(status, n_matched, n_total) {
 #'         consensus_source, qc_tier
 #' @export
 classify_consensus <- function(df, dtxsid_cols) {
+  classify_lookup_consensus(df, dtxsid_cols, NULL)
+}
+
+classify_lookup_consensus <- function(df, dtxsid_cols, inputs) {
   row_k <- rep.int(length(dtxsid_cols), nrow(df))
   if ("lookup_evidence_columns" %in% names(df)) {
     registry <- as.character(df$lookup_evidence_columns)
@@ -215,8 +219,17 @@ classify_consensus <- function(df, dtxsid_cols) {
     }
   }
 
-  # Compare each source to the first ID on its row. Ties have already been
-  # settled, so they contribute exactly like the other resolved sources.
+  # Resolve ties before grouping CAS hits. Keep all original fields available
+  # for review, including the competing IDs when one CAS maps inconsistently.
+  duplicates <- list()
+  if (!is.null(inputs) && length(dtxsid_cols) > 1L) {
+    evidence <- cas_evidence(inputs, df)
+    repeat_hits <- evidence[evidence$duplicate_cas, ]
+    duplicates <- split(repeat_hits$position, repeat_hits$evidence_column)
+    row_k <- row_k - tabulate(repeat_hits$position, nbins = nrow(df))
+  }
+
+  # Compare each independent source to the first ID on its row.
   n <- nrow(df)
   present <- integer(n)
   conflict <- rep(FALSE, n)
@@ -224,6 +237,7 @@ classify_consensus <- function(df, dtxsid_cols) {
   wqx_source <- rep(NA_character_, n)
   for (col in dtxsid_cols) {
     hit <- !is.na(df[[col]])
+    hit[duplicates[[col]]] <- FALSE
     id <- as.character(df[[col]])
     first <- hit & present == 0L
     conflict <- conflict | (hit & present > 0L & id != consensus_dtxsid)

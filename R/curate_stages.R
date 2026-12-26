@@ -268,6 +268,7 @@ stage_curate <- function(
       "resolver-structure-match-v1",
       "row-local-cas-evidence-v1",
       "cas-block-boundaries-v1",
+      "independent-cas-hits-v1",
       "qualifier-fallback-v1",
       "exact-name-cas-hold-v1",
       identity_policy_version(),
@@ -394,7 +395,7 @@ stage_curate <- function(
   warn_degraded_search(state$search_failures, reused && !retry_resolver)
   resolution_state <- pipeline_result$results
   if (shadow_cas()) {
-    state$cas_evidence <- cas_evidence(state, resolution_state)
+    state$cas_evidence <- cas_evidence(state, resolution_state, attr(pipeline_result, "synonym_queries"))
   }
   state$source_identifier_evidence <- pipeline_result$source_identifier_evidence
   state$identifier_diagnostics <- pipeline_result$identifier_diagnostics

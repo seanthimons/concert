@@ -36,13 +36,13 @@ cas_confidence <- function(raw, cas, supplied) {
 
 # Derive evidence after loading the primary result, including cache hits.
 # Keep it out of the resolution data, fingerprints, and review group keys.
-cas_evidence <- function(state, rs) {
+cas_evidence <- function(state, rs, synonym_queries = state$synonym_queries) {
   clean <- state$cleaning_result$cleaned_data
   tags <- state$merged_chemical_tags
   cols <- names(tags)[unlist(tags) %in% c("Name", "Other", "Synonym", "CASRN")]
   used <- cols[vapply(cols, function(col) any(!is_blank_text(clean[[col]])), logical(1))]
   suffixes <- lookup_suffixes(used, names(clean))
-  original <- rs$original_row_id %||% seq_len(nrow(rs))
+  original <- rs[["original_row_id"]] %||% seq_len(nrow(rs))
   raw <- state$clean_data
   input <- if ("original_row_id" %in% names(raw)) match(original, raw$original_row_id) else original
   parts <- lapply(used, function(col) {
@@ -64,6 +64,11 @@ cas_evidence <- function(state, rs) {
       "name"
     }
     idx <- which(!is_blank_text(value) | !is.na(rs[[field]]))
+    # A synonym list contributes the selected query, not the entire cell.
+    query <- synonym_queries[[col]]
+    if (!is.null(query)) {
+      value[!is.na(query)] <- query[!is.na(query)]
+    }
     fallback <- !supplied & tier[idx] %in% c("cas", "cas_no_match")
     number <- rep(NA_character_, length(idx))
     # CompTox may answer a bare CAS on the exact-name route before fallback.
@@ -126,7 +131,7 @@ cas_shadow_report <- function(state) {
   evidence <- state$cas_evidence
   n <- nrow(rs)
   pos <- seq_len(n)
-  original <- rs$original_row_id %||% pos
+  original <- rs[["original_row_id"]] %||% pos
   current <- state$accepted_identity_state$accepted_dtxsid
   weak <- evidence$confidence %in% c("ambiguous", "rejected")
   excluded <- weak | evidence$duplicate_cas
@@ -135,7 +140,8 @@ cas_shadow_report <- function(state) {
     !is.na(rs$row_flag) |
     rs$consensus_status %in% "manual" |
     identity_decision_current_rows(rs)
-  affected <- which(pos %in% evidence$position[excluded] & !protected)
+  # Duplicate-only rows already use independent hits in live consensus.
+  affected <- which(pos %in% evidence$position[weak] & !protected)
   proposed <- current
   status <- rs$consensus_status
   if (length(affected)) {

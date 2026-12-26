@@ -81,9 +81,13 @@ or lacked a ranked GET result. The report contains query text and IDs.
 By default, CAS lookup accepts a single block of digits with or without
 hyphens and never joins separate numbers in a chemical name.
 
-CAS shadow mode counts each CAS number once per identity. It excludes
-ambiguous codes and numbers assembled from unrelated parts of a name
-from the comparison. Live decisions and exports stay unchanged.
+Consensus counts each CAS number and DTXSID pair once per row, even when
+the same number appears in several fields. All lookups remain available
+for review. An independent name match still counts, and conflicting
+DTXSIDs still go to review.
+
+CAS shadow mode shows what would happen if ambiguous codes also stopped
+counting as evidence. The comparison leaves live decisions and exports unchanged.
 
 ```r
 previous <- options(concert.cas_evidence = "shadow")
