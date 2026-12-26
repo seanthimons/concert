@@ -1,4 +1,4 @@
-review_first_fixture <- function(dir, search, pubchem = TRUE, bulk = function(...) tibble::tibble()) {
+review_first_fixture <- function(dir, search, pubchem = TRUE, bulk = bulk_no_hits) {
   file <- file.path(dir, "decisions.R")
   input <- file.path(dir, "input.csv")
   writeLines(c("chemical,result", "Unmatchedname,5"), input)
@@ -35,7 +35,7 @@ test_that("curate_iterate can publish an early review while PubChem completes fr
     },
     bulk = function(...) {
       searches <<- searches + 1L
-      tibble::tibble()
+      bulk_no_hits(...)
     }
   )
   decisions <- readLines(file)
@@ -183,7 +183,7 @@ test_that("a degraded primary search stays fixed during deferred review and retr
       if (attempts <= 2L) {
         stop(errorCondition("HTTP 503 response", status = 503L, class = "comptoxr_http_result_error"))
       }
-      tibble::tibble()
+      bulk_no_hits(...)
     }
   )
   run <- function() suppressWarnings(curate_iterate(file, verbose = FALSE, defer_pubchem = TRUE))
