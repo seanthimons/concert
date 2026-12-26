@@ -52,11 +52,20 @@ dsstox_source_forms <- function(con, ids) {
   DBI::dbGetQuery(
     con,
     "
-    SELECT DISTINCT p.DTXSID AS dtxsid, d.values AS smiles,
-      p.QSAR_READY_SMILES AS qsarReadySmiles, p.MS_READY_SMILES AS msReadySmiles
-    FROM dsstox_properties p
-    SEMI JOIN unnest($1::VARCHAR[]) AS t(id) ON t.id = p.DTXSID
-    JOIN dsstox d ON d.DTXSID = p.DTXSID AND d.parent_col = 'SMILES'",
+    WITH properties AS (
+      SELECT * FROM dsstox_properties p
+      SEMI JOIN unnest($1::VARCHAR[]) AS t(id) ON t.id = p.DTXSID
+      UNION ALL BY NAME
+      SELECT NULL::VARCHAR AS QSAR_READY_SMILES, NULL::VARCHAR AS MS_READY_SMILES WHERE false
+    )
+    SELECT p.DTXSID AS dtxsid, min(d.values) AS smiles,
+      CASE WHEN count(DISTINCT p.QSAR_READY_SMILES) = 1
+        THEN min(p.QSAR_READY_SMILES) END AS qsarReadySmiles,
+      CASE WHEN count(DISTINCT p.MS_READY_SMILES) = 1
+        THEN min(p.MS_READY_SMILES) END AS msReadySmiles
+    FROM properties p JOIN dsstox d ON d.DTXSID = p.DTXSID AND d.parent_col = 'SMILES'
+    GROUP BY p.DTXSID
+    HAVING count(DISTINCT d.values) = 1 AND (qsarReadySmiles IS NOT NULL OR msReadySmiles IS NOT NULL)",
     params = list(list(unname(ids)))
   )
 }
@@ -71,8 +80,10 @@ dsstox_parent_hits <- function(con, targets) {
       WHERE parent_col = 'SMILES'
     )
     SELECT c.smiles, c.DTXSID AS parent_dtxsid,
-      max(d.values) FILTER (WHERE parent_col = 'PREFERRED_NAME') AS parent_name,
-      max(d.values) FILTER (WHERE parent_col = 'CASRN') AS parent_casrn
+      CASE WHEN count(DISTINCT d.values) FILTER (WHERE parent_col = 'PREFERRED_NAME') = 1
+        THEN min(d.values) FILTER (WHERE parent_col = 'PREFERRED_NAME') END AS parent_name,
+      CASE WHEN count(DISTINCT d.values) FILTER (WHERE parent_col = 'CASRN') = 1
+        THEN min(d.values) FILTER (WHERE parent_col = 'CASRN') END AS parent_casrn
     FROM candidates c LEFT JOIN dsstox d ON c.DTXSID = d.DTXSID AND parent_col IN ('PREFERRED_NAME','CASRN')
     GROUP BY c.smiles, c.DTXSID",
     params = list(list(unname(targets)))
@@ -125,7 +136,6 @@ local_structure_parents <- function(
       use <- which(
         missing &
           !is.na(j) &
-          !duplicated(forms$dtxsid, fromLast = TRUE)[j] &
           (is.na(source) | source == forms$smiles[j])
       )
       source[use] <- forms$smiles[j[use]]

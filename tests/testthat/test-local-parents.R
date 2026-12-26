@@ -149,6 +149,13 @@ test_that("headless review uses rebuilt DSSTox properties and sends only ambiguo
   expect_equal(sum(workflows == "qsar-ready"), 4)
   expect_equal(sum(workflows == "ms-ready"), 5)
   expect_length(remote, 5)
+  # The two transformations can have independent coverage and ambiguity.
+  DBI::dbExecute(db, "INSERT INTO dsstox_properties VALUES ('DTXSID11','CC(O)=O','different')")
+  expect_identical(run()$parent_dtxsid_qsar_ready[1], "DTXSID21")
+  DBI::dbExecute(db, "ALTER TABLE dsstox_properties DROP COLUMN MS_READY_SMILES")
+  partial <- run()
+  expect_identical(partial$parent_dtxsid_qsar_ready[1], "DTXSID21")
+  expect_identical(partial$parent_dtxsid_ms_ready[1], "DTXSID99")
   DBI::dbExecute(db, "DROP TABLE dsstox_properties")
   expect_identical(run()$parent_dtxsid_qsar_ready, rep("DTXSID99", 5))
   # Some builds store standardized forms in the long lookup table.
@@ -162,6 +169,8 @@ test_that("headless review uses rebuilt DSSTox properties and sends only ambiguo
   long <- run()
   expect_identical(long$parent_dtxsid_qsar_ready[1], "DTXSID21")
   expect_identical(long$parent_dtxsid_ms_ready[1], "DTXSID99")
+  DBI::dbExecute(db, "INSERT INTO dsstox VALUES ('DTXSID21','CASRN','conflicting label')")
+  expect_identical(run()$parent_dtxsid_qsar_ready[1], "DTXSID99")
 })
 
 test_that("headless review shares transformations but classifies each original salt separately", {
