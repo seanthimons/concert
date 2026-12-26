@@ -53,8 +53,8 @@ Enrichment and other fallback services can still require network access.
 CONCERT sends large exact-name searches to CompTox in batches of up to 200
 names, with two requests in flight by default. It backs off when the service
 is busy and retries unanswered names once. This also applies when a single
-batch gets HTTP 503. If the retry fails, CONCERT records the failure and
-leaves those names uncached for the next run.
+batch gets HTTP 503. If CompTox omits a name or requests a wait longer
+than five seconds, outstanding queries remain retryable on the next run.
 
 By default, CONCERT checks eligible CICHEM hits for equally ranked alternatives
 using individual CompTox results. Set `options(concert.local_name_ties = TRUE)`
@@ -169,8 +169,9 @@ concert::curate_headless(
 )
 ```
 
-Cleaning keeps carbon chain lengths such as `C-12-16` and `C12 fatty alcohol`
-as written. Standalone isotope codes such as `C14` and explicit labels such
+Cleaning preserves carbon chain lengths and distributions such as `C-12-16`
+and `C12 fatty alcohol`, including truncated ranges before chain descriptors.
+Standalone isotope codes such as `C14` and explicit labels such
 as `C14-labelled` expand to `Carbon-14` and `Carbon-14-labelled`.
 
 CONCERT keeps the literal name `NA` in the review data and skips it as a
@@ -214,7 +215,9 @@ checks the current threshold, chemical identity and CAS evidence.
 CONCERT splits rejected Chemi requests to isolate failed queries and retries
 unanswered batches on later runs. It caches `CONVERTED` responses without
 assigning an identity and keeps earlier DSSTox and CTX candidates alongside
-new Chemi results for review.
+new Chemi results for review. Chemi results are scoped to the endpoint.
+After a failed refresh, CONCERT retries the requested names, parents and
+structure transformations on the next run.
 
 CONCERT reuses isotope names from batch and shared enrichment caches and
 retries missing names on the next run.
@@ -299,15 +302,19 @@ numbers. `review_groups.csv` lists counts and decision keys. The usual
 pick or flag to one group, include its final `review_group` key alongside
 `name` and, when applicable, `casrn` in `review_picks` or `row_flags`. Supply
 a key on every row of a table that uses this column. Keys depend on the
-source context and automated evidence. Check unmatched decisions after a
-refresh. Preliminary keys may change when deferred evidence arrives.
+source context and automated evidence. Harmonization preserves group keys.
+Deferred evidence can change preliminary keys. An unmatched grouped pick
+or flag blocks completion and export until you reconcile it.
 
 `name_advisories.csv` flags formula-like names, explicit mixture wording,
 generic descriptions and parenthetical hazard warnings in the original
-Name columns. CONCERT retains candidates for generic labels and short
-uppercase aliases (2–5 letters differing from the preferred name) but
-requires matching CAS evidence or explicit review to accept them. For
-recognized registered names such as “Terpenes and Terpenoids, sweet Orange-oil”,
+Name columns. CONCERT checks generic labels and short aliases (2–5 letters
+that differ from the preferred name regardless of case) in Name, Synonym
+and Other columns. It checks the matched synonym and rechecks automatic
+picks. Candidates stay visible and require matching CAS evidence or
+explicit review for acceptance.
+
+For registered names such as “Terpenes and Terpenoids, sweet Orange-oil”,
 an exact preferred name and matching CAS can suppress the proposed split.
 The cleaning warning and `split_suppression_reason` remain in `identity_review.csv`.
 
