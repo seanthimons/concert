@@ -525,7 +525,9 @@ run_lock <- function(decisions_path, d) {
   )
   lock$versions$cichem <- cichem_version()
   lock$versions$ctx_endpoint <- ctx_endpoint_key()
-  lock$versions$chemi_endpoint <- chemi_endpoint_key()
+  if (nzchar(getOption("ComptoxR.chemi_burl", Sys.getenv("chemi_burl")))) {
+    lock$versions$chemi_endpoint <- chemi_endpoint_key()
+  }
   lock$versions$local_name_ties <- local_tie_version()
   lock
 }

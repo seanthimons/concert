@@ -707,6 +707,9 @@ test_that("curate_iterate writes a run lock and mapping, checks the lock and tak
   expect_true(file.exists(committed))
   check <- suppressMessages(curate_iterate(decisions, check_lock = TRUE))
   expect_true(check$current && check$done)
+  withr::with_options(list(ComptoxR.chemi_burl = "https://example.org/"), {
+    expect_false(suppressMessages(curate_iterate(decisions, check_lock = TRUE))$current)
+  })
 
   mapping <- readr::read_csv(file.path(fx$dir, "mapping.csv"), show_col_types = FALSE)
   expect_equal(mapping$original_row_id, 1:3)
