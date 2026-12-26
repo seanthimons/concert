@@ -35,23 +35,27 @@ test_that("curate_headless can run harmonized output fully in memory", {
     verbose = FALSE
   )
 
-  expect_named(result, c(
-    "data",
-    "audit_trail",
-    "harmonize_audit",
-    "harmonize_results",
-    "media_results",
-    "method_results",
-    "duration_results",
-    "date_results",
-    "detection",
-    "detection_results",
-    "row_data",
-    "identity_state",
-    "review_reconciliation",
-    "candidate_review",
-    "review_decision_evidence"
-  ))
+  expect_named(
+    result,
+    c(
+      "data",
+      "audit_trail",
+      "harmonize_audit",
+      "harmonize_results",
+      "media_results",
+      "method_results",
+      "duration_results",
+      "date_results",
+      "detection",
+      "detection_results",
+      "row_data",
+      "identity_state",
+      "review_reconciliation",
+      "candidate_review",
+      "review_decision_evidence",
+      "recovery"
+    )
+  )
   expect_s3_class(result$data, "tbl_df")
   expect_equal(result$data$source, "EPA SSWQS")
   expect_s3_class(result$detection, "tbl_df")

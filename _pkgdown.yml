@@ -88,6 +88,8 @@ reference:
       - format_synonyms
       - extract_cas
       - extract_formulas
+      - is_formula_name
+      - extract_hazard_warnings
       - extract_mixture
       - as_cas
       - is_cas
@@ -119,6 +121,8 @@ reference:
     desc: CompTox and WQX matching, consensus, and review.
     contents:
       - match_wqx
+      - install_pubchem_synonyms
+      - lookup_pubchem_synonyms
       - classify_consensus
       - classify_auto_resolve
       - compute_similarity_scores
