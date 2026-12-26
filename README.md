@@ -201,8 +201,16 @@ or a local DSSTox build that includes them, then matches each form against
 original structures in CICHEM and DSSTox. Complex or unresolved cases use
 individual Chemi standardization requests because a batch can lose the link
 between two salts and their shared parent. CONCERT caches confirmed Chemi
-results by DTXSID and workflow and retries unanswered lookups on the next
-run. The salt keeps its original identity.
+results by DTXSID and workflow. Large batches start with two connections,
+increase to four after successful requests, and slow down on errors. Each
+completed window saves valid transformations by endpoint, workflow and
+original SMILES. Rerun with the same cache to resume after interruption.
+The salt keeps its original identity.
+
+Local DSSTox matching requires original SMILES and a unique
+`QSAR_READY_SMILES` or `MS_READY_SMILES` for the requested workflow.
+CONCERT checks each independently in `dsstox_properties` or the long-form
+lookup table. Missing or ambiguous matches fall back to Chemi.
 
 Set `options(concert.chemical_cache = FALSE)` to disable sharing or set it to a
 private directory to change the cache root. Use `curate_headless(refresh_cache = TRUE)`
@@ -243,6 +251,9 @@ Use either flag alone or both together for one preliminary review. With
 both deferrals enabled and `callr` installed, CONCERT can run large Chemi
 structure standardization batches alongside PubChem lookups. If the
 background worker is unavailable, the lookups run sequentially.
+With both deferrals enabled, `pubchem-review/pending.csv` adds PubChem
+evidence as soon as that review is ready. The final directory includes
+structure parents and remains the only location for exports and the run lock.
 
 The preliminary and final reviews share one primary search. If any lookups
 still fail after automatic retries, CONCERT lists them in `status.md`.
