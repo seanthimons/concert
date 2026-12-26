@@ -307,24 +307,22 @@ generate_source_hash <- function(result_tibble) {
   # Exclude source_hash column from hash computation
   cols_to_hash <- setdiff(names(result_tibble), "source_hash")
 
-  vapply(
-    seq_len(nrow(result_tibble)),
-    function(i) {
-      # Concatenate all values for this row
-      row_values <- vapply(
-        cols_to_hash,
-        function(col) {
-          val <- result_tibble[[col]][i]
-          if (is.na(val)) "NA" else as.character(val)
-        },
-        character(1)
-      )
+  # Convert each column once. The NA mask comes from the original column,
+  # so NaN hashes as "NA" as before.
+  parts <- lapply(cols_to_hash, function(col) {
+    val <- result_tibble[[col]]
+    # Whole-vector as.character() of date-times depends on the other elements; use per-element text
+    chr <- if (inherits(val, "POSIXt")) {
+      vapply(seq_along(val), function(i) as.character(val[i]), character(1))
+    } else {
+      as.character(val)
+    }
+    chr[is.na(val)] <- "NA"
+    chr
+  })
+  row_strings <- do.call(paste, c(unname(parts), sep = "|"))
 
-      paste_string <- paste(row_values, collapse = "|")
-      digest::digest(paste_string, algo = "sha256")
-    },
-    character(1)
-  )
+  vapply(row_strings, digest::digest, character(1), algo = "sha256", USE.NAMES = FALSE)
 }
 
 #' Refresh ToxVal identifiers from the current resolution state
