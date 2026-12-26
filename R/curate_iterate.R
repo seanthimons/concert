@@ -536,14 +536,26 @@ run_lock <- function(decisions_path, d) {
 low_similarity_rows <- function(state, threshold = 0.5) {
   rs <- state$resolution_state
   name_col <- first_tag_col(state$merged_chemical_tags, "Name")
-  empty <- tibble::tibble(row_index = integer(), name = character(), dtxsid = character(), preferred_name = character())
+  empty <- tibble::tibble(
+    position = integer(),
+    row_index = integer(),
+    name = character(),
+    dtxsid = character(),
+    preferred_name = character()
+  )
   if (NROW(rs) == 0 || is.na(name_col) || !"consensus_dtxsid" %in% names(rs)) {
     return(empty)
   }
   rs <- init_resolution_state(rs)
   pref <- preferred_names(rs)
   name <- as.character(rs[[name_col]])
-  ok <- !is.na(rs$consensus_dtxsid) & !is.na(pref) & !is.na(name) & is.na(rs$row_flag) & !(rs$.pinned %in% TRUE)
+  eligible <- state$accepted_identity_state$identity_eligible %||% identity_review_state(rs)$identity_eligible
+  ok <- eligible &
+    !is.na(rs$consensus_dtxsid) &
+    !is.na(pref) &
+    !is.na(name) &
+    is.na(rs$row_flag) &
+    !(rs$.pinned %in% TRUE)
   if (!any(ok)) {
     return(empty)
   }
@@ -551,6 +563,7 @@ low_similarity_rows <- function(state, threshold = 0.5) {
   sim[ok] <- name_token_similarity(name[ok], pref[ok])
   idx <- which(ok & sim < threshold)
   tibble::tibble(
+    position = idx,
     row_index = if ("original_row_id" %in% names(rs)) as.integer(rs$original_row_id[idx]) else idx,
     name = name[idx],
     dtxsid = as.character(rs$consensus_dtxsid[idx]),
@@ -797,7 +810,7 @@ write_iteration_tables <- function(state, pending, out_dir) {
     if (!nrow(pending)) {
       pending$review_group <- character()
     }
-    write_review_groups(pending, out_dir)
+    write_review_groups(pending, out_dir, state)
     readr::write_csv(name_advisories(state), file.path(out_dir, "name_advisories.csv"), na = "")
     pending$review_group <- NULL
   }
@@ -830,7 +843,8 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #'   The resulting `concert_verification_error` carries a `recovery` table.
 #'   Outstanding lookups are also written to `recovery.csv` in `out_dir`.
 #' @param group_review If TRUE, also write expandable `review_groups.html` and
-#'   `review_groups.csv`. Copy the final `review_group` key into a review pick
+#'   `review_groups.csv`, plus accepted low-similarity matches in
+#'   `similarity_groups.csv`. Copy the final `review_group` key into a review pick
 #'   or row flag to limit it to rows with the same source and evidence.
 #' @param defer_pubchem Logical. If `TRUE` and the decisions file enables
 #'   PubChem, write preliminary review CSVs to `out_dir/early-review/`

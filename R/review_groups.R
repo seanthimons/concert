@@ -25,22 +25,42 @@ review_group_ids <- function(state, idx) {
   hashes[groups]
 }
 
-write_review_groups <- function(pending, out_dir) {
+summarize_review_groups <- function(pending) {
   ids <- pending$review_group
   first <- which(!duplicated(ids))
   members <- split(pending$row_index, factor(ids, levels = ids[first]))
   rows <- vapply(members, paste, character(1), collapse = "; ", USE.NAMES = FALSE)
-  summary <- pending[first, c("review_group", "pending_type", "name", "casrn", "candidates", "identity_blockers")]
+  summary <- pending[first, setdiff(names(pending), "row_index"), drop = FALSE]
   summary$n_rows <- unname(lengths(members))
   summary$source_rows <- rows
-  summary <- summary[order(-summary$n_rows), ]
-  readr::write_csv(summary, file.path(out_dir, "review_groups.csv"), na = "")
+  priority <- match(summary$priority, c("critical", "high", "medium", "low"))
+  summary[order(priority, -summary$n_rows), ]
+}
+
+similarity_groups <- function(state) {
+  low <- low_similarity_rows(state)
+  idx <- low$position
+  rs <- state$resolution_state
+  cas <- first_tag_col(state$merged_chemical_tags, "CASRN")
+  low$casrn <- if (is.na(cas)) rep(NA_character_, length(idx)) else as.character(rs[[cas]][idx])
+  low$review_group <- review_group_ids(state, idx)
+  low$position <- NULL
+  # This is a ranking hint only. Never split registry names or confirm a match here.
+  parts <- strsplit(tolower(low$name), ";|,[[:space:]]+")
+  alias <- vapply(seq_along(parts), function(i) tolower(low$preferred_name[i]) %in% trimws(parts[[i]]), logical(1))
+  low$priority <- ifelse(alias, "low", "medium")
+  summarize_review_groups(low)
+}
+
+review_details <- function(summary) {
   esc <- function(x) htmltools::htmlEscape(dplyr::coalesce(as.character(x), ""))
-  entries <- if (nrow(summary)) {
+  if (nrow(summary)) {
     with(
       summary,
       paste0(
         "<details><summary>",
+        esc(priority),
+        " &middot; ",
         n_rows,
         " &times; ",
         esc(name),
@@ -52,6 +72,10 @@ write_review_groups <- function(pending, out_dir) {
         esc(candidates),
         "</p><p>",
         esc(identity_blockers),
+        " ",
+        esc(verification_status),
+        " ",
+        esc(verification_reason),
         "</p><p>Source rows ",
         source_rows,
         "</p><code>",
@@ -60,6 +84,30 @@ write_review_groups <- function(pending, out_dir) {
       )
     )
   }
+}
+
+write_review_groups <- function(pending, out_dir, state) {
+  fields <- c(
+    "review_group",
+    "pending_type",
+    "name",
+    "casrn",
+    "candidates",
+    "identity_blockers",
+    "verification_status",
+    "verification_reason"
+  )
+  pending$priority <- dplyr::case_when(
+    pending$verification_reason %in% "generic_description" ~ "critical",
+    pending$verification_reason %in%
+      "cas_lookup_failed" |
+      pending$verification_status %in% "conflicting_identity" ~ "high",
+    TRUE ~ "medium"
+  )
+  summary <- summarize_review_groups(pending[c("row_index", fields, "priority")])
+  low <- similarity_groups(state)
+  readr::write_csv(summary, file.path(out_dir, "review_groups.csv"), na = "")
+  readr::write_csv(low, file.path(out_dir, "similarity_groups.csv"), na = "")
   writeLines(
     c(
       '<!doctype html><meta charset="utf-8"><title>Grouped chemical review</title>',
@@ -71,7 +119,18 @@ write_review_groups <- function(pending, out_dir) {
         nrow(pending),
         nrow(summary)
       ),
-      entries
+      review_details(summary),
+      sprintf("<h2>Accepted low-similarity matches (%d groups)</h2>", nrow(low)),
+      if (nrow(low)) {
+        review_details(dplyr::mutate(
+          low,
+          pending_type = "low_similarity",
+          candidates = paste(dtxsid, preferred_name),
+          identity_blockers = "",
+          verification_status = "",
+          verification_reason = ""
+        ))
+      }
     ),
     file.path(out_dir, "review_groups.html"),
     useBytes = TRUE

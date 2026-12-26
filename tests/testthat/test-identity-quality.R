@@ -105,3 +105,28 @@ test_that("name-only headless runs separate failed queries from unsupported syno
   expect_identical(run(FALSE)$data$verification_reason[1], "generic_description")
   expect_identical(run(TRUE)$data$verification_status, rep("lookup_failed", 2))
 })
+
+test_that("grouped warnings retain equivalent rows and separate held identities from accepted matches", {
+  dir <- withr::local_tempdir()
+  rows <- tibble::tibble(
+    chemical = c("Aliaslabel", "Aliaslabel", "Aliaslabel", "Fragrance", "Acetone; dimethyl ketone"),
+    cas = c(NA, NA, NA, NA, "67-64-1"),
+    id = 1:5,
+    source = c("A", "A", "B", "A", "A")
+  )
+  lookup <- function(query) {
+    quality_answer(
+      query,
+      ifelse(query == "67-64-1", "Acetone", "Citronellal"),
+      ifelse(query == "Acetone; dimethyl ketone", NA_character_, "DTXSID3041790")
+    )
+  }
+  out <- quality_run(rows, lookup, dir)
+  pending <- utils::read.csv(file.path(dir, "review_groups.csv"))
+  expect_identical(pending$priority, "critical")
+  warnings <- utils::read.csv(file.path(dir, "similarity_groups.csv"))
+  expect_equal(warnings$n_rows, c(2, 1, 1))
+  expect_identical(warnings$source_rows, c("1; 2", "3", "5"))
+  expect_identical(warnings$priority, c("medium", "medium", "low"))
+  expect_true(any(grepl(warnings$review_group[1], readLines(file.path(dir, "review_groups.html")), fixed = TRUE)))
+})

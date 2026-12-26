@@ -46,7 +46,8 @@ The preliminary review retains salt-name candidates. Ignored when
 checking the lock.}
 
 \item{group_review}{If TRUE, also write expandable \code{review_groups.html} and
-\code{review_groups.csv}. Copy the final \code{review_group} key into a review pick
+\code{review_groups.csv}, plus accepted low-similarity matches in
+\code{similarity_groups.csv}. Copy the final \code{review_group} key into a review pick
 or row flag to limit it to rows with the same source and evidence.}
 
 \item{offline}{Use only cached and local chemical evidence. Unanswered searches remain retryable.}
