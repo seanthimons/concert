@@ -390,6 +390,9 @@ stage_curate <- function(
   state$search_failures <- search_failure_summary(pipeline_result)
   warn_degraded_search(state$search_failures, reused && !retry_resolver)
   resolution_state <- pipeline_result$results
+  if (shadow_cas()) {
+    state$cas_evidence <- cas_evidence(state, resolution_state)
+  }
   state$source_identifier_evidence <- pipeline_result$source_identifier_evidence
   state$identifier_diagnostics <- pipeline_result$identifier_diagnostics
   consensus_summary <- pipeline_result$consensus_summary
