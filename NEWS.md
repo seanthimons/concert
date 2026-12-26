@@ -1,6 +1,23 @@
 
 
 
+## concert 0.7.4 (2026-12-26)
+
+#### Performance
+
+- check embedded numbers with one lookup per candidate
+  ([219e980](https://github.com/seanthimons/concert/tree/219e980c040df6b1d712196c60ecb965d31c5847))
+- screen fallback terms before matching and resolve each once
+  ([df4c62a](https://github.com/seanthimons/concert/tree/df4c62acf509fec87897ed9d365cbda9606e784b))
+
+#### Other changes
+
+- bump version to 0.7.4 \[skip ci\]
+  ([f9f1863](https://github.com/seanthimons/concert/tree/f9f18630d9a1ce0fb03522fdd11195ec04dd182f))
+
+Full set of changes:
+[`v0.7.3...v0.7.4`](https://github.com/seanthimons/concert/compare/v0.7.3...v0.7.4)
+
 ## concert 0.7.3 (2026-12-21)
 
 #### Bug fixes
@@ -27,6 +44,8 @@
 
 #### Docs
 
+- update NEWS.md for v0.7.3 \[skip ci\]
+  ([2680ef7](https://github.com/seanthimons/concert/tree/2680ef7340dc08f4921beeecd2ac29f31796beaa))
 - distinguish identity mappings from review evidence and decision
   history
   ([4a4f99c](https://github.com/seanthimons/concert/tree/4a4f99c4c3b9bee43911d27539510d7ca829f2a0))
