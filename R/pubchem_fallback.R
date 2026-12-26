@@ -388,8 +388,8 @@ add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
 
 DESALT_WORKFLOWS <- c("qsar-ready", "ms-ready")
 
-# A single input can make Chemi reject a whole request. Follow a failing
-# half only when its sibling succeeded, so an outage cannot fan out.
+# Three disjoint probes leave at least one successful sibling with two
+# bad inputs. After a wholly failed batch, try the next batch intact only.
 chunked_lookup <- function(items, lookup_fn) {
   if (length(items) && lookup_paused("chemi")) {
     return(list(results = list(), failed = items, failure = if (offline_search()) "offline" else "Chemi unavailable"))
@@ -402,16 +402,15 @@ chunked_lookup <- function(items, lookup_fn) {
     if (!inherits(response, "error")) {
       return(list(results = list(response), failed = character(), failure = NULL))
     }
-    if (length(chunk) > 1L && rejected(response)) {
-      mid <- length(chunk) %/% 2L
-      halves <- list(chunk[seq_len(mid)], chunk[-seq_len(mid)])
-      replies <- lapply(halves, attempt)
+    if (length(chunk) > 1L && rejected(response) && !consecutive) {
+      probes <- unname(split(chunk, ceiling(seq_along(chunk) * 3 / length(chunk))))
+      replies <- lapply(probes, attempt)
       if (!all(vapply(replies, inherits, logical(1), "error"))) {
-        parts <- Map(collect, halves, replies)
+        parts <- Map(collect, probes, replies)
         return(list(
-          results = c(parts[[1]]$results, parts[[2]]$results),
-          failed = c(parts[[1]]$failed, parts[[2]]$failed),
-          failure = parts[[1]]$failure %||% parts[[2]]$failure
+          results = do.call(c, lapply(parts, `[[`, "results")),
+          failed = unlist(lapply(parts, `[[`, "failed"), use.names = FALSE),
+          failure = unlist(lapply(parts, `[[`, "failure"), use.names = FALSE)[1]
         ))
       }
     }

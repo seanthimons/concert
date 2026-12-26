@@ -633,3 +633,22 @@ test_that("a long-abandoned cache writer does not disable new checkpoints", {
   run("Arsenic")
   expect_identical(asked, c("Water", "Arsenic"))
 })
+
+test_that("two rejected resolver names in separate halves leave other candidates available", {
+  terms <- paste0("sample/", 1:12)
+  bad <- c(2L, 11L)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = NA_character_, preferredName = NA_character_, rank = NA_integer_)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      if (any(ids %in% terms[bad])) {
+        stop("HTTP 500")
+      }
+      lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
+    },
+    .package = "ComptoxR"
+  )
+  result <- suppressWarnings(stage_curate(chemical_state(terms)))
+  expect_identical(which(result$resolution_state$resolver_lookup_status == "error"), bad)
+})
