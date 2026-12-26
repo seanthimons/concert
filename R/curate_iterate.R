@@ -839,7 +839,9 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #' `out_dir/early-review/`. Only deferred evidence is omitted. Use the
 #' main output directory for final evidence and completion. With both
 #' deferrals and `callr` installed, large Chemi standardization batches can
-#' run alongside PubChem. Parent results follow the final reviewed IDs.
+#' run alongside PubChem. With both deferrals, `out_dir/pubchem-review/`
+#' contains the review with PubChem evidence before parent results are
+#' attached. Parent results follow the final reviewed IDs.
 #' @section Shadow mode:
 #' Set `options(concert.local_name_ties = "shadow")` before running to
 #' compare the local shortcut with individual CompTox checks. Each review
@@ -976,11 +978,14 @@ curate_iterate <- function(
       state$group_review <- TRUE
     }
     reviewed <- review(state)
+    publish_review <- function(snapshot, folder) {
+      path <- file.path(out_dir, folder)
+      fs::dir_create(path)
+      write_iteration_tables(snapshot, pending_rows(snapshot, group_review), path)
+      message("[iterate] Review available in ", path)
+    }
     if (wait_for_pubchem || wait_for_parents) {
-      early_dir <- file.path(out_dir, "early-review")
-      fs::dir_create(early_dir)
-      write_iteration_tables(reviewed, pending_rows(reviewed, group_review), early_dir)
-      message("[iterate] Early review available in ", early_dir)
+      publish_review(reviewed, "early-review")
     }
     finish_pubchem <- function() {
       # Keep the same automated decisions even when an upstream search failed.
@@ -990,7 +995,11 @@ curate_iterate <- function(
       failures <- search_failure_summary(list(results = rs[pubchem_fields]))
       warn_degraded_search(failures)
       state$search_failures <- dplyr::bind_rows(state$search_failures, failures)
-      review(state)
+      snapshot <- review(state)
+      if (wait_for_parents) {
+        publish_review(snapshot, "pubchem-review")
+      }
+      snapshot
     }
     if (wait_for_parents && wait_for_pubchem) {
       reviewed <- review_structure_parents(reviewed, finish_pubchem())

@@ -62,6 +62,7 @@ concurrent_chemi <- function(smiles, workflows, review) {
     results <- tryCatch(worker$get_result(), error = function(e) NULL)
     if (length(results) == length(smiles)) return(results)
   }
+  force(review)
   message("[desalt] Background standardization unavailable, continuing sequentially")
   chemi_standardizations(smiles, workflows)
 }

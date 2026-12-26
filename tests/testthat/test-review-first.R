@@ -201,7 +201,7 @@ test_that("deferred PubChem runs while independent structure requests are in fli
   dir <- withr::local_tempdir()
   compounds <- paste("Compound", letters[1:8])
   ids <- paste0("DTXSID", seq_along(compounds))
-  in_flight <- overlap <- interrupt <- unavailable <- FALSE
+  in_flight <- overlap <- interrupt <- unavailable <- enriched <- FALSE
   file <- review_first_fixture(
     dir,
     search = function(...) {
@@ -246,7 +246,11 @@ test_that("deferred PubChem runs while independent structure requests are in fli
       }
       in_flight <<- TRUE
       list(
-        wait = function(...) in_flight <<- FALSE,
+        wait = function(...) {
+          path <- file.path(dir, "pubchem-review", "pending.csv")
+          enriched <<- file.exists(path) && identical(utils::read.csv(path)$pubchem_lookup_status, "hit")
+          in_flight <<- FALSE
+        },
         is_alive = function() in_flight,
         kill = function() in_flight <<- FALSE,
         get_result = function() do.call(func, args)
@@ -256,6 +260,11 @@ test_that("deferred PubChem runs while independent structure requests are in fli
   )
   out <- curate_iterate(file, defer_pubchem = TRUE, defer_parents = TRUE, verbose = FALSE)
   expect_true(overlap)
+  expect_true(enriched)
+  pub <- file.path(dir, "pubchem-review")
+  expect_identical(readLines(file.path(pub, "pending.csv")), readLines(file.path(dir, "pending.csv")))
+  expect_false("parent_status_qsar_ready" %in% names(utils::read.csv(file.path(pub, "identity_review.csv"))))
+  expect_false(any(file.exists(file.path(pub, c("run_lock.json", "mapping.csv", "curated.xlsx")))))
   expect_false(in_flight)
   expect_identical(out$pending$pubchem_lookup_status, "hit")
   expect_identical(out$state$resolution_state$parent_dtxsid_ms_ready, c(rep("DTXSID99", 8), NA_character_))

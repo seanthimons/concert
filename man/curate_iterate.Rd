@@ -81,7 +81,9 @@ independently or both together for one preliminary review in
 \verb{out_dir/early-review/}. Only deferred evidence is omitted. Use the
 main output directory for final evidence and completion. With both
 deferrals and \code{callr} installed, large Chemi standardization batches can
-run alongside PubChem. Parent results follow the final reviewed IDs.
+run alongside PubChem. With both deferrals, \verb{out_dir/pubchem-review/}
+contains the review with PubChem evidence before parent results are
+attached. Parent results follow the final reviewed IDs.
 }
 
 \section{Shadow mode}{
