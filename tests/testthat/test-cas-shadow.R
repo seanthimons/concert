@@ -54,3 +54,25 @@ test_that("CAS shadow keeps raw provenance and distinguishes repairs from unsupp
   expect_true(any(cas$row_index == 2 & cas$confidence == "high" & cas$method == "name_fallback"))
   expect_true(any(cas$row_index == 1 & cas$source_column == "chemical" & cas$method == "extracted"))
 })
+
+test_that("duplicate CAS routes count once and unsafe digits cannot support a shadow assignment", {
+  dir <- withr::local_tempdir()
+  rows <- tibble::tibble(
+    chemical = c("FDP-S1047-12", "Water7732-18-5", "Mystery (7732-18-5)", "Water", "Water", "FDP-S1047-12", "Water"),
+    registry = c("FDP-S1047-12", "7732-18-5", "7732-18-5", "7732-18-5", "FDP-S1047-12", NA, "7732185"),
+    id = 1:7
+  )
+  base <- shadow_run(rows, dir, FALSE)
+  expect_null(base$state$cas_shadow)
+  run <- shadow_run(rows, dir)
+  expect_identical(run$state$resolution_state, base$state$resolution_state)
+  expect_identical(run$pending, base$pending)
+  expect_identical(run$state$accepted_identity_state, base$state$accepted_identity_state)
+  audit <- run$state$cas_shadow
+  expect_true(file.exists(file.path(dir, "cas_shadow.csv")))
+  expect_identical(audit$shadow_status, c("error", "single", "single", "agree", "single", "error", "agree"))
+  expect_identical(audit$independent_hits, c(0L, 1L, 1L, 2L, 1L, 0L, 2L))
+  expect_identical(audit$would_hold, c(TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE))
+  expect_true(all(is.na(audit$shadow_accepted_dtxsid[c(1, 6)])))
+  expect_equal(sum(run$state$cas_evidence$duplicate_cas), 3)
+})

@@ -84,5 +84,73 @@ cas_evidence <- function(state, rs) {
       dtxsid = identity_col(rs, field)[idx]
     )
   })
-  dplyr::bind_rows(parts)
+  evidence <- dplyr::bind_rows(parts)
+  # Prefer explicit numbers to repairs and genuine CAS fields to fallbacks.
+  # Different returned IDs for the same number must still disagree.
+  hit <- !is.na(evidence$dtxsid)
+  idx <- which(hit & !is.na(evidence$casrn))
+  idx <- idx[order(
+    match(evidence$confidence[idx], c("high", "repaired", "ambiguous", "rejected")),
+    match(evidence$method[idx], c("cas_field", "extracted", "name_fallback"))
+  )]
+  duplicate <- rep(FALSE, nrow(evidence))
+  duplicate[idx] <- duplicated(evidence[idx, c("position", "casrn", "dtxsid")])
+  evidence$duplicate_cas <- duplicate
+  evidence$counted <- hit & !duplicate & !evidence$confidence %in% c("ambiguous", "rejected")
+  evidence
+}
+
+# Reclassify only affected rows on a copy. Review edits, flags and pinned
+# decisions always take precedence over an automated comparison.
+cas_shadow_report <- function(state) {
+  rs <- state$resolution_state
+  evidence <- state$cas_evidence
+  n <- nrow(rs)
+  pos <- seq_len(n)
+  original <- rs$original_row_id %||% pos
+  current <- state$accepted_identity_state$accepted_dtxsid
+  weak <- evidence$confidence %in% c("ambiguous", "rejected")
+  excluded <- weak | evidence$duplicate_cas
+  protected <- rs$.pinned %in%
+    TRUE |
+    !is.na(rs$row_flag) |
+    rs$consensus_status %in% "manual" |
+    identity_decision_current_rows(rs)
+  affected <- which(pos %in% evidence$position[excluded] & !protected)
+  proposed <- current
+  status <- rs$consensus_status
+  if (length(affected)) {
+    trial <- rs[affected, , drop = FALSE]
+    fields <- find_dtxsid_cols(trial)
+    for (field in fields) {
+      drop <- which(excluded & evidence$evidence_column == field)
+      index <- which(affected %in% evidence$position[drop])
+      if (!length(index)) {
+        next
+      }
+      trial[[field]][index] <- NA_character_
+      for (label in c("source_tier", "tied_dtxsids")) {
+        col <- source_field_column(field, label)
+        if (col %in% names(trial)) trial[[col]][index] <- NA_character_
+      }
+    }
+    trial <- classify_consensus(trial, fields)
+    status[affected] <- trial$consensus_status
+    proposed[affected] <- identity_review_state(trial)$accepted_dtxsid
+  }
+  tibble::tibble(
+    position = pos,
+    row_index = original,
+    current_status = rs$consensus_status,
+    shadow_status = status,
+    independent_hits = tabulate(evidence$position[evidence$counted], nbins = n),
+    duplicate_cas = pos %in% evidence$position[evidence$duplicate_cas],
+    weak_cas = pos %in% evidence$position[weak],
+    protected = protected,
+    current_accepted_dtxsid = current,
+    shadow_accepted_dtxsid = proposed,
+    would_hold = !is.na(current) & is.na(proposed),
+    would_accept = is.na(current) & !is.na(proposed),
+    would_reassign = !is.na(current) & !is.na(proposed) & current != proposed
+  )
 }

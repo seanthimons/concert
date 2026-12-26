@@ -794,6 +794,7 @@ decision_table_is_csv <- function(x) {
 
 write_iteration_tables <- function(state, pending, out_dir) {
   if (!is.null(state$cas_evidence)) {
+    readr::write_csv(state$cas_shadow, file.path(out_dir, "cas_shadow.csv"), na = "")
     readr::write_csv(state$cas_evidence, file.path(out_dir, "cas_evidence.csv"), na = "")
   }
   if (!is.null(state$tie_shadow)) {

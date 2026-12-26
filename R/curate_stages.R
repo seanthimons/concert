@@ -714,6 +714,9 @@ stage_review <- function(
     state$candidate_review <- do.call(build_candidate_review, args)
   }
   state$accepted_identity_state <- identity_review_state(rs)
+  if (!is.null(state$cas_evidence)) {
+    state$cas_shadow <- cas_shadow_report(state)
+  }
   state
 }
 
