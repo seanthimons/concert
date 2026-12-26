@@ -1027,6 +1027,52 @@ test_that("split_embedded_units extracts only successful harmonization states", 
   expect_equal(result$extracted, c(TRUE, FALSE, FALSE, FALSE))
 })
 
+test_that("split_embedded_units golden values match the per-candidate implementation", {
+  # Golden output from the pre-vectorized loop (origin/main). Covers ranges, qualifiers, scientific notation, NA/blank/whitespace units, existing
+  # units, narrative and unknown units, and duplicate values.
+  um <- make_split_unit_map()
+  um <- rbind(um, tibble::tibble(from_unit = "pCi/L", to_unit = "pCi/L", multiplier = 1,
+    category = "x", confidence = "HIGH", source = "test"))
+  v <- c("1-3 MFL", "7 MFL", "1e3 ug/L", "2.5E-2 pCi/L", "< 5 mg/L", "~4 mg/L", "7 MFL", NA, "", "ND",
+         "abc MFL", "7 parsec", "7 bogusunit", "1,5 mg/L", "+3 mrem/yr", "9 MFL", "4 MFL", "NA mg/L")
+  u <- c("", NA, "", "", "", "", "", "", "", "", "", "", "", "  ", "", "mg/L", NA, "")
+  res <- split_embedded_units(v, u, um)
+
+  expect_equal(res$values, c("1-3 MFL", "7", "1e3", "2.5E-2", "< 5", "~4",
+    "7", NA, "", "ND", "abc MFL", "7 parsec", "7 bogusunit", "1,5",
+    "+3", "9 MFL", "4", "NA mg/L"))
+  expect_equal(res$units, c("", "MFL", "ug/L", "pCi/L", "mg/L", "mg/L",
+    "MFL", "", "", "", "", "", "", "mg/L", "mrem/yr", "mg/L", "MFL", ""))
+  expect_equal(res$extracted, c(FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE,
+    FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE))
+})
+
+test_that("split_embedded_units handles zero rows and ranges without extraction", {
+  um <- make_split_unit_map()
+  res <- split_embedded_units(character(0), character(0), um)
+  expect_equal(res$values, character(0))
+  expect_equal(res$units, character(0))
+  expect_equal(res$extracted, logical(0))
+
+  # "1.2.3" is a candidate whose number does not parse: rejected without shifting its neighbours.
+  res <- split_embedded_units(c("1-3 MFL", "5 MFL", "1.2.3 mg/L", "2 MFL"), rep("", 4), um)
+  expect_equal(res$extracted, c(FALSE, TRUE, FALSE, TRUE))
+  expect_equal(res$values, c("1-3 MFL", "5", "1.2.3 mg/L", "2"))
+})
+
+test_that("split_embedded_units stays under a time budget at 100k candidates", {
+  skip_on_cran()
+  # origin/main per-candidate filter: ~40 s for 100k all-candidate rows (bench, 3 reps).
+  # Vectorized version: ~6 s. Ceiling 30 s: 10x new would be 60 s, above the old time.
+  um <- make_split_unit_map()
+  pool <- c("7 MFL", "4 mrem/yr", "2.5E-2 mg/L", "~4 MFL", "12 MFL")
+  set.seed(1)
+  values <- sample(pool, 1e5, replace = TRUE)
+  units <- rep("", 1e5)
+  elapsed <- system.time(split_embedded_units(values, units, um))[["elapsed"]]
+  expect_lt(elapsed, 30)
+})
+
 test_that("harmonize_measurement_column extracts embedded units with no Unit column", {
   um <- make_split_unit_map()
   df <- tibble::tibble(result = c("7 MFL", "4 mrem/yr", "12.5", "QNS"))
