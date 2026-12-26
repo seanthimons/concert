@@ -3821,7 +3821,8 @@ is_multi_analyte_review_row <- function(df) {
   }
 
   flag <- as.character(df$cleaning_flag)
-  !is.na(flag) &
+  !identity_col(df, "split_suppression_reason") %in% "registered_name_and_cas" &
+    !is.na(flag) &
     grepl(
       paste0("(^|;\\s*)", gsub("([\\^$.|?*+(){}\\[\\]\\\\])", "\\\\\\1", multi_analyte_warning_label()), "($|\\s*;)"),
       flag,

@@ -15,10 +15,32 @@ assess_identity_quality <- function(df, tags) {
     id <- identity_col(df, paste0("dtxsid_", col))
     corroborated <- corroborated | (!is.na(selected) & !is.na(id) & selected == id)
   }
-  for (col in names(tags)[unlist(tags) == "Name"]) {
+  # Require a whole preferred label and an independent CAS field. A
+  # conjunction alone cannot distinguish a registered mixture from a list.
+  name_cols <- names(tags)[unlist(tags) == "Name"]
+  df$split_suppression_reason <- rep(NA_character_, n)
+  multi <- is_multi_analyte_review_row(df)
+  for (col in name_cols) {
     value <- trimws(as.character(df[[col]]))
     preferred <- identity_col(df, paste0("preferredName_", col))
     id <- identity_col(df, paste0("dtxsid_", col))
+    if (any(multi) && length(name_cols) == 1L) {
+      registered <- grepl(
+        "^(terpenes and terpenoids,|siloxanes and silicones,|ceramic materials and wares,)|, (polymer with |reaction products with |branched,? (cyclic )?and linear$)",
+        value,
+        ignore.case = TRUE
+      )
+      keep <- multi &
+        registered &
+        corroborated &
+        df$consensus_status %in% "agree" &
+        !is.na(id) &
+        id == selected &
+        !is.na(preferred) &
+        tolower(value) == tolower(trimws(preferred)) &
+        !identity_col(df, "multi_cas", FALSE) %in% TRUE
+      df$split_suppression_reason[which(keep)] <- "registered_name_and_cas"
+    }
     hit <- !corroborated & !is.na(selected) & !is.na(id) & selected == id
     short <- grepl("^[A-Z]{2,5}$", value) & (is.na(preferred) | tolower(value) != tolower(preferred))
     risk[hit & short & is.na(risk)] <- "ambiguous_abbreviation"
