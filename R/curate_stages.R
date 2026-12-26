@@ -297,20 +297,10 @@ stage_curate <- function(
       other_failures <- setdiff(failed, c("resolver", "resolver_ctx", "resolver_service"))
       if (
         (length(failed) && (offline_search() || isTRUE(getOption("concert.lookup_session")$strict))) ||
-          any(
-            failed %in%
-              c(
-                "cas",
-                "cas_from_names",
-                "source_identifier",
-                "exact_name",
-                "cichem",
-                "cichem_conflict",
-                "name_ties",
-                "desalt",
-                "isotope_names"
-              )
-          ) ||
+        any(
+          failed %in%
+            c("source_identifier", "exact_name", "cichem", "cichem_conflict", "name_ties", "desalt", "isotope_names")
+        ) ||
           (!is.null(chemical_cache_path("resolver")) && length(other_failures))
       ) {
         pipeline_result <- NULL
