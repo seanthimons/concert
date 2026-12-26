@@ -3340,17 +3340,13 @@ restore_chiral_designations <- function(df, name_cols) {
 # in the same name can still be an isotope (e.g. C14-labelled C12 alcohol).
 CARBON_CHAIN_PATTERN <- local({
   length_code <- "\\bc\\s*-?\\s*\\d{1,2}\\b"
-  prefix <- "\\b(?:alcohols?|branched|benzyl)[ ,(-]+"
-  # Consume both ends of a range, even when a class name precedes it.
-  range <- paste0("(?:", prefix, ")?", length_code, "\\s*(?:-|to)\\s*(?:c\\s*-?\\s*)?\\d{1,2}(?!\\d)")
+  prefix <- "\\b(?:alcohols?|branched|benzyl|fatty acids?|paraffins?|esters?|amines?)[ ,(-]+"
   suffix <- paste0(
-    "[ -]+(?!labell?ed\\b)(?:(?:(?:fatty|n)[ -]+)?(?:alcohols?|alkanes?|ethoxylates?|ethoxylated)\\b",
+    "[ -]+(?!labell?ed\\b)(?:(?:(?:fatty|n)[ -]+)?(?:alcohols?|alkanes?|ethoxylates?|ethoxylated|paraffins?|esters?|amines?|fatty acids?)\\b",
     "|(?:[a-z]+ +)?olefins?\\b|(?:iso|rich)\\b(?=[^;]*ethox))"
   )
   paste0(
     "(?i:",
-    range,
-    "|",
     length_code,
     suffix,
     "|",
@@ -3476,6 +3472,15 @@ expand_isotope_shortcodes <- function(df, name_cols, isotope_lookup = NULL) {
 
     # Alkyl distributions can list several lengths separated by percentages.
     is_chain_length <- grepl("(?i:alkyl)|\\bC(?!1[234]\\b)\\d{1,2}\\b", work_vals, perl = TRUE)
+
+    # An ascending range sets the context for the entire distribution.
+    # A descending pair can instead start a locant, as in C-14-2,4-D.
+    bounds <- stringr::str_match(
+      work_vals,
+      "(?i)\\bc\\s*-?\\s*(\\d{1,2})\\s*(?:-|to)\\s*(?:c\\s*-?\\s*)?(\\d{1,2})\\b"
+    )
+    is_chain_length <- is_chain_length |
+      (!is.na(bounds[, 1]) & as.integer(bounds[, 2]) <= as.integer(bounds[, 3]))
 
     collapsed_text <- paste(tolower(work_vals), collapse = " ")
 

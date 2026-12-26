@@ -89,3 +89,19 @@ test_that("the pipeline preserves no-match columns, metastable isotopes, aliases
   expect_match(result$cleaned_data$cleaning_flag[3], "unresolvable isotope")
   expect_identical(result$audit_trail$row_id, 1:2)
 })
+
+test_that("chain lists preserve their bounds and isotope prefixes retain chemical locants", {
+  chains <- c(
+    "C12-C14 and C13 paraffins",
+    "C12-C13-C14 paraffins",
+    "C12 fatty acid",
+    "Fatty acids, C14",
+    "C13 esters",
+    "Amines, C12",
+    "C12-C13-C14",
+    "C12 to C14 and C13"
+  )
+  labels <- c("C-14-2,4-D", "C14-labelled C12-C14 paraffins")
+  result <- expand_isotope_shortcodes(tibble::tibble(name = c(chains, labels)), "name")
+  expect_identical(result$cleaned_data$name, c(chains, "Carbon-14-2,4-D", "Carbon-14-labelled C12-C14 paraffins"))
+})
