@@ -3341,14 +3341,20 @@ restore_chiral_designations <- function(df, name_cols) {
 CARBON_CHAIN_PATTERN <- local({
   length_code <- "\\bc\\s*-?\\s*\\d{1,2}\\b"
   prefix <- "\\b(?:alcohols?|branched|benzyl|fatty acids?|paraffins?|esters?|amines?)[ ,(-]+"
-  # Preserve a possibly truncated range before a chain descriptor.
-  # Never infer or fill in the missing digits.
+  # Keep ambiguous or damaged ranges literal. A locant list followed by a
+  # chemical name (C-14-2,4-D) is evidence for an isotope prefix instead.
+  range <- paste0(
+    length_code,
+    "\\s*(?:-|to)\\s*(?:c\\s*-?\\s*)?\\d{1,2}(?!\\d)(?!\\s*,\\s*\\d+(?:\\s*,\\s*\\d+)*\\s*-[a-z])"
+  )
   suffix <- paste0(
-    "(?:-\\d{1,2},\\s*|[ -]+)(?!labell?ed\\b)(?:(?:(?:fatty|n)[ -]+)?(?:alcohols?|alkanes?|ethoxylates?|ethoxylated|paraffins?|esters?|amines?|fatty acids?)\\b",
+    "[ -]+(?!labell?ed\\b)(?:(?:(?:fatty|n)[ -]+)?(?:alcohols?|alkanes?|ethoxylates?|ethoxylated|paraffins?|esters?|amines?|fatty acids?)\\b",
     "|(?:[a-z]+ +)?olefins?\\b|(?:iso|rich)\\b(?=[^;]*ethox))"
   )
   paste0(
     "(?i:",
+    range,
+    "|",
     length_code,
     suffix,
     "|",

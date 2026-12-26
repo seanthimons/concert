@@ -95,6 +95,8 @@ test_that("chain lists preserve their bounds and isotope prefixes retain chemica
     "C12-C14 and C13 paraffins",
     "C12-C13-C14 paraffins",
     "Olcohols, C12-1, ethoxylated",
+    "C 12-4 Secondary, Ethoxylated Alcohol",
+    "Alky1(C12-16I dimethylbezylammonium",
     "C12 fatty acid",
     "Fatty acids, C14",
     "C13 esters",
