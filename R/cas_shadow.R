@@ -66,7 +66,9 @@ cas_evidence <- function(state, rs) {
     idx <- which(!is_blank_text(value) | !is.na(rs[[field]]))
     fallback <- !supplied & tier[idx] %in% c("cas", "cas_no_match")
     number <- rep(NA_character_, length(idx))
-    use <- supplied | fallback
+    # CompTox may answer a bare CAS on the exact-name route before fallback.
+    bare <- !supplied & !fallback & grepl("^[0-9-]+$", trimws(value[idx]))
+    use <- supplied | fallback | bare
     number[use] <- as_cas(value[idx[use]])
     text <- as.character(identity_col(raw, source)[input[idx]])
     tibble::tibble(
@@ -77,7 +79,7 @@ cas_evidence <- function(state, rs) {
       lookup_column = col,
       lookup_value = value[idx],
       evidence_column = field,
-      method = ifelse(fallback, "name_fallback", method),
+      method = ifelse(fallback, "name_fallback", ifelse(bare & !is.na(number), "cas_as_name", method)),
       casrn = number,
       confidence = cas_confidence(text, number, supplied && !generated),
       lookup_tier = tier[idx],
@@ -91,7 +93,7 @@ cas_evidence <- function(state, rs) {
   idx <- which(hit & !is.na(evidence$casrn))
   idx <- idx[order(
     match(evidence$confidence[idx], c("high", "repaired", "ambiguous", "rejected")),
-    match(evidence$method[idx], c("cas_field", "extracted", "name_fallback"))
+    match(evidence$method[idx], c("cas_field", "extracted", "cas_as_name", "name_fallback"))
   )]
   duplicate <- rep(FALSE, nrow(evidence))
   duplicate[idx] <- duplicated(evidence[idx, c("position", "casrn", "dtxsid")])

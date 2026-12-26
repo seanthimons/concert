@@ -114,3 +114,38 @@ test_that("headless shadow does not penalize independent agreement or corroborat
     "7732-18-5"
   )
 })
+
+test_that("CAS-shaped exact queries cannot vote twice even with cleaning disabled", {
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "input.csv")
+  rows <- tibble::tibble(chemical = rep("7732-18-5", 500), registry = "7732-18-5", id = 1:500)
+  readr::write_csv(rows, input)
+  withr::local_options(concert.cas_evidence = "shadow")
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID1", preferredName = "Water", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  result <- curate_headless(
+    input,
+    tag_map = list(chemical = "Name", registry = "CASRN"),
+    header_row = 1L,
+    cleaning_steps = list(
+      unicode = FALSE,
+      whitespace = FALSE,
+      cas = FALSE,
+      names = FALSE,
+      synonyms = FALSE,
+      isotopes = FALSE,
+      multi = FALSE,
+      chiral = FALSE,
+      truncated = FALSE
+    ),
+    verbose = FALSE,
+    write_files = FALSE
+  )
+  expect_equal(sum(result$cas_shadow$duplicate_cas), 500)
+  expect_equal(sum(result$cas_shadow$shadow_status == "single"), 500)
+  expect_identical(result$cas_shadow$shadow_accepted_dtxsid, result$cas_shadow$current_accepted_dtxsid)
+})
