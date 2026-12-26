@@ -1,5 +1,12 @@
 # Changelog
 
+## concert 0.7.5 (2026-12-26)
+
+#### Other changes
+
+- bump version to 0.7.5 \[skip ci\]
+  ([630ac8c](https://github.com/seanthimons/concert/tree/630ac8cbbf5ec243f52de7e668a085ce2a072b9a))
+
 ## concert 0.7.4 (2026-12-26)
 
 #### Performance
@@ -8,6 +15,11 @@
   ([219e980](https://github.com/seanthimons/concert/tree/219e980c040df6b1d712196c60ecb965d31c5847))
 - screen fallback terms before matching and resolve each once
   ([df4c62a](https://github.com/seanthimons/concert/tree/df4c62acf509fec87897ed9d365cbda9606e784b))
+
+#### Docs
+
+- update NEWS.md for v0.7.4 \[skip ci\]
+  ([914ef6f](https://github.com/seanthimons/concert/tree/914ef6f798678a0884ec32a9053c950084a87072))
 
 #### Other changes
 
