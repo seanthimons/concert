@@ -127,11 +127,23 @@ concurrent_chemi <- function(smiles, workflows, review, files = NULL, refresh = 
 # objects, partial component records or non-JSON responses as negatives.
 chemi_components <- function(content) {
   components <- if (is.raw(content)) jsonlite::parse_json(rawToChar(content), simplifyVector = FALSE) else content
+  # The small-request client can decode JSON null as logical NA.
+  if (is.list(components) && is.null(names(components)) && !is.raw(content)) {
+    components <- lapply(components, function(x) {
+      if (!is.list(x)) {
+        return(x)
+      }
+      for (key in intersect(names(x), c("sid", "smiles", "name", "casrn"))) {
+        if (identical(x[[key]], NA)) x[[key]] <- NA_character_
+      }
+      x
+    })
+  }
   valid <- function(x) {
     if (!is.list(x) || is.null(names(x))) {
       return(FALSE)
     }
-    scalar <- function(value) is.character(value) && length(value) == 1L && nzchar(value)
+    scalar <- function(value) is.character(value) && length(value) == 1L && !is.na(value) && nzchar(value)
     fields <- x[intersect(names(x), c("sid", "smiles", "name", "casrn"))]
     all(vapply(fields, function(value) is.null(value) || (is.character(value) && length(value) == 1L), logical(1))) &&
       (scalar(x$sid) || scalar(x$smiles))

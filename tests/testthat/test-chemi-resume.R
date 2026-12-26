@@ -149,3 +149,19 @@ test_that("a window of rejected structures does not starve later workflows", {
   expect_equal(nrow(out$recovery), 16L)
   expect_equal(sum(out$data$parent_status_ms_ready == "no_parent"), 2L)
 })
+
+test_that("missing optional Chemi fields preserve a valid component but cannot identify one", {
+  run <- chemi_review_fixture(withr::local_tempdir(), 1L)
+  calls <- 0L
+  local_mocked_bindings(
+    chemi_stdizer = function(...) {
+      calls <<- calls + 1L
+      list(list(sid = if (calls == 1L) "DTXSID77" else NA, name = NA, casrn = NA, smiles = NA))
+    },
+    .package = "ComptoxR"
+  )
+  result <- suppressWarnings(run())
+  expect_identical(result$data$parent_dtxsid_qsar_ready, "DTXSID77")
+  expect_identical(result$data$parent_status_ms_ready, "error")
+  expect_equal(nrow(result$recovery), 1L)
+})
