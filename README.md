@@ -78,6 +78,23 @@ marks names that qualify on a cold run and `would_skip` excludes cached GETs.
 alternative can flag `missed_conflict`. A blank means the name was ineligible
 or lacked a ranked GET result. The report contains query text and IDs.
 
+CAS shadow mode counts each CAS number once per identity. It excludes
+ambiguous codes and numbers assembled from unrelated parts of a name
+from the comparison. Live decisions and exports stay unchanged.
+
+```r
+previous <- options(concert.cas_evidence = "shadow")
+review <- concert::curate_iterate("output/loop/decisions.R")
+options(previous)
+subset(review$state$cas_shadow, would_hold | would_accept | would_reassign)
+```
+
+In `cas_shadow.csv`, `would_hold` flags accepted identities for review,
+`would_accept` marks proposed new acceptances and `would_reassign` marks
+proposed DTXSID changes. Join on `position` within the same review
+to trace each lookup in `cas_evidence.csv`. Keep both files private because
+they contain source text or identifiers.
+
 ### CompTox API key
 
 Curation queries the EPA CompTox APIs and needs a free key. Register at
