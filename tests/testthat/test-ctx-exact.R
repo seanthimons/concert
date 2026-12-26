@@ -182,3 +182,24 @@ test_that("a partial small POST retries omitted names without replaying explicit
   expect_identical(asked, list(terms, "Omitted"))
   expect_identical(result$results$dtxsid[3], "DTXSID1")
 })
+
+test_that("long CompTox backoff defers unanswered names without an immediate retry", {
+  withr::local_options(ComptoxR.ctx_burl = "https://example.org/", concert.ctx_concurrency = 1L)
+  withr::local_envvar(ctx_api_key = "fixture", batch_limit = "2")
+  terms <- paste("Term", 1:3)
+  requests <- 0L
+  reply <- function(req) {
+    requests <<- requests + 1L
+    httr2::response(429L, headers = list("Retry-After" = "6"))
+  }
+  local_mocked_bindings(
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  result <- suppressWarnings(httr2::with_mocked_responses(
+    reply,
+    run_curation_pipeline(tibble::tibble(term = terms), list(term = "Name"))
+  ))
+  expect_equal(requests, 1L)
+  expect_equal(result$search_failures$n_queries[result$search_failures$lookup == "exact_name"], 3L)
+})

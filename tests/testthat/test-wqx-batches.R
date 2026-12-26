@@ -18,12 +18,13 @@ test_that("WQX checks synonym bundles only where a fuzzy match could be suppress
   # The large name pool uses the parallel HTTP transport directly.
   local_mocked_bindings(
     load_wqx_dictionary = function(...) dictionary,
-    ctx_batch_post = bulk_no_hits
+    ctx_batch_post = function(...) tibble::tibble()
   )
   names <- c("Ethyl; acetat", "Cyclo(ethyl; acetat)", "Lead; total", "Ethyl acetat", paste0("zzzz", seq_len(40000L)))
   elapsed <- system.time({
     result <- run_curation_pipeline(tibble::tibble(chemical = names), list(chemical = "Other"))
   })[["elapsed"]]
+  expect_equal(result$search_failures$n_queries[result$search_failures$lookup == "exact_name"], length(names))
   expect_identical(result$results$source_tier[1:4], c("cas_invalid", "wqx_fuzzy", "wqx_exact", "wqx_fuzzy"))
   expect_lt(elapsed, 7)
 })

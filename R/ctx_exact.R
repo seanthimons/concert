@@ -18,7 +18,9 @@ ctx_exact_names <- function(query, fetch) {
   copies <- tibble::tibble(.representative = query[first], .original = query)
   expanded <- dplyr::inner_join(copies, raw, by = c(.representative = echo), relationship = "many-to-many")
   expanded[[echo]] <- expanded$.original
-  expanded[names(raw)]
+  expanded <- expanded[names(raw)]
+  attr(expanded, "defer_retry") <- attr(raw, "defer_retry")
+  expanded
 }
 
 # Keep the same transport on retry even when only one item was omitted.
@@ -130,6 +132,7 @@ ctx_batch_post <- function(query, limit) {
     httr2::req_throttle(capacity = 4L, fill_time_s = 1, realm = "concert-ctx-exact")
   chunks <- split(query, ceiling(seq_along(query) / limit))
   results <- vector("list", length(chunks))
+  defer_retry <- FALSE
   # httr2 1.3.0 can exceed max_active by one. Bound each submission too.
   for (window in split(seq_along(chunks), ceiling(seq_along(chunks) / width))) {
     requests <- lapply(chunks[window], function(x) {
@@ -160,11 +163,24 @@ ctx_batch_post <- function(query, limit) {
         function(r) if (inherits(r, "httr2_response")) httr2::resp_retry_after(r) %||% 1 else 1,
         numeric(1)
       )
-      Sys.sleep(max(1, delays, na.rm = TRUE))
+      delay <- max(1, delays, na.rm = TRUE)
+      if (delay > 5) {
+        # Respect a long backoff without stalling the review or retrying early.
+        defer_retry <- TRUE
+        session <- getOption("concert.lookup_session")
+        if (!is.null(session)) {
+          session$search_equal_bulk <- 2L
+        }
+        break
+      }
+      Sys.sleep(delay)
       if (all(busy)) break
     }
   }
   rows <- dplyr::bind_rows(results)
+  if (defer_retry) {
+    attr(rows, "defer_retry") <- TRUE
+  }
   # cached_lookup retries exactly the missing echoes once, then checkpoints
   # only returned values and records any remaining failures for the next run.
   if (length(setdiff(query, rows[["searchValue"]]))) {

@@ -483,7 +483,8 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
     got <- answered(raw, v)
     # A fetch that names its failed values (the "failed" attribute) is retried for those alone.
     named <- attr(raw, "failed")
-    if (!is.null(got)) {
+    deferred <- isTRUE(attr(raw, "defer_retry"))
+    if (!is.null(got) && !deferred) {
       failure <<- NULL
       unanswered <- named %||% setdiff(v, got)
       again <- if (length(unanswered)) {
@@ -509,8 +510,12 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
       # ponytail: counts misses from the surviving chunks too; bulk results carry no per-chunk failure list.
       n_failed <- if (is.null(attr(raw, "failed"))) length(v) - length(got) else length(attr(raw, "failed"))
       message(sprintf(
-        "[lookup] %s: lookup failed for %d of %d queries after one retry: %s",
-        failure_label, n_failed, length(v), failure
+        "[lookup] %s: lookup failed for %d of %d queries %s: %s",
+        failure_label,
+        n_failed,
+        length(v),
+        if (deferred) "with retry deferred" else "after one retry",
+        failure
       ))
       queue_retry(failure_label, attr(raw, "failed") %||% setdiff(v, got))
       # Salt failures are already counted by parent_lookup_status.
