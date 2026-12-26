@@ -388,14 +388,14 @@ split_embedded_units <- function(values, units, unit_map) {
 
   # Numeric head must parse to a real single value.
   parsed <- suppressWarnings(parse_numeric_results(num_head))
-  num_ok <- vapply(
-    seq_along(num_head),
-    function(i) {
-      p <- parsed[parsed$orig_row_id == i, , drop = FALSE]
-      nrow(p) == 1L && identical(p$parse_flag, "") && !is.na(p$numeric_value)
-    },
-    logical(1)
-  )
+  # Exactly one parsed row per candidate (ranges give three), clean flag, non-NA value.
+  ids <- parsed$orig_row_id
+  n_head <- length(num_head)
+  one_row <- tabulate(ids, nbins = n_head) == 1L
+  pos <- match(seq_len(n_head), ids)
+  num_ok <- one_row &
+    !is.na(parsed$parse_flag[pos]) & parsed$parse_flag[pos] == "" &
+    !is.na(parsed$numeric_value[pos])
 
   # Trailing token must be a known unit; test only the numerically-valid rows.
   known <- rep(FALSE, length(unit_cand))
