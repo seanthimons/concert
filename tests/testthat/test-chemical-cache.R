@@ -273,7 +273,7 @@ test_that("curate_headless refreshes parents and keeps Chemi endpoints and opted
     },
     .package = "ComptoxR"
   )
-  run <- function(...) parent_run(root, ...)$parent_name_qsar_ready
+  run <- function(...) parent_run(root, cache_dir = file.path(root, "batch"), ...)$parent_name_qsar_ready
   expect_identical(run(), "first")
   current <- "fresh"
   expect_identical(run(), "first")
@@ -284,7 +284,7 @@ test_that("curate_headless refreshes parents and keeps Chemi endpoints and opted
   expect_identical(run(), "private")
   current <- "disabled"
   withr::local_options(concert.chemical_cache = FALSE)
-  expect_identical(run(), "disabled")
+  expect_identical(parent_run(root)$parent_name_qsar_ready, "disabled")
 })
 
 test_that("curate_headless retries unanswered structures and only the failed parent workflow", {

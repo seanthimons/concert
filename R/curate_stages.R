@@ -264,6 +264,7 @@ stage_curate <- function(
       "source-id-v1",
       "synonym-list-v1",
       "resolver-source-cas-v2",
+      chemi_endpoint_key(),
       "literal-na-placeholder-v1",
       "resolver-structure-match-v1",
       "row-local-cas-evidence-v1",
@@ -442,7 +443,9 @@ stage_curate <- function(
   state$desalt_workflows <- desalt_workflows
   # Parent lookups run after review edits, outside this stage's refresh scope.
   state$refresh_parent_cache <- isTRUE(refresh_cache)
-  state$parent_cache_path <- if (!is.null(cache_dir)) file.path(cache_dir, "desalt_parents.rds")
+  state$parent_cache_path <- if (!is.null(cache_dir)) {
+    file.path(cache_dir, paste0("desalt_parents-", chemi_endpoint_key(), ".rds"))
+  }
   state
 }
 

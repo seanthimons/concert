@@ -89,3 +89,7 @@ checkpoint_chemicals <- function(path, queried, rows, invalidate = character()) 
   )
   invisible(NULL)
 }
+
+chemi_endpoint_key <- function() {
+  digest::digest(ComptoxR::chemi_server(url_only = TRUE))
+}
