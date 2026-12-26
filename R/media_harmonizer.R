@@ -876,7 +876,12 @@ infer_media_categories <- function(media_tbl) {
 #' @keywords internal
 walk_parent <- function(norm_term, media_tbl) {
   if (is.na(norm_term) || !nzchar(norm_term)) return(NA_integer_)
-  candidates <- which(vapply(media_tbl$term, media_term_in_text, logical(1), text = norm_term))
+  # Literal containment is necessary for the boundary regex, so screen with fixed grepl first.
+  keys <- normalize_media_lookup_key(media_tbl$term)
+  keys[is.na(keys)] <- ""
+  text <- normalize_media_lookup_key(norm_term)
+  survivors <- which(nzchar(keys) & vapply(keys, grepl, logical(1), x = text, fixed = TRUE, USE.NAMES = FALSE))
+  candidates <- survivors[vapply(survivors, function(j) media_term_in_text(media_tbl$term[j], norm_term), logical(1))]
   if (!length(candidates)) return(NA_integer_)
   # Longer phrases subsume their own tokens; separate interpretations conflict.
   candidates <- candidates[!vapply(candidates, function(i) {
@@ -949,14 +954,12 @@ harmonize_media <- function(raw_media, orig_row_id = seq_along(raw_media), media
   exact <- !is.na(idx) & is_resolved_media_row(media_tbl, idx)
   flag[exact] <- ""
   # Resolve distinct fallbacks once; exact inactive/pending keys stay blocked.
-  for (term in unique(normalized[is.na(idx) & !is.na(normalized) & nzchar(normalized)])) {
-    resolved <- walk_parent(term, media_tbl)
-    if (!is.na(resolved)) {
-      rows <- which(normalized == term)
-      idx[rows] <- resolved
-      flag[rows] <- "parent_walk"
-    }
-  }
+  terms <- unique(normalized[is.na(idx) & !is.na(normalized) & nzchar(normalized)])
+  resolved <- vapply(terms, function(term) walk_parent(term, media_tbl), integer(1), USE.NAMES = FALSE)
+  pos <- match(normalized, terms)
+  rows <- which(!is.na(pos) & !is.na(resolved[pos]))
+  idx[rows] <- resolved[pos[rows]]
+  flag[rows] <- "parent_walk"
   idx[flag == "media_unmatched"] <- NA_integer_
   result <- tibble::tibble(
     orig_row_id = as.integer(orig_row_id), raw_media = as.character(raw_media),
