@@ -124,6 +124,7 @@ test_that("grouped warnings retain equivalent rows and separate held identities 
   out <- quality_run(rows, lookup, dir)
   pending <- utils::read.csv(file.path(dir, "review_groups.csv"))
   expect_identical(pending$priority, "critical")
+  expect_match(pending$candidates, "DTXSID3041790.*Citronellal")
   warnings <- utils::read.csv(file.path(dir, "similarity_groups.csv"))
   expect_equal(warnings$n_rows, c(2, 1, 1))
   expect_identical(warnings$source_rows, c("1; 2", "3", "5"))

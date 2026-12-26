@@ -215,7 +215,7 @@ curate_decisions_template <- function(input_path, out_dir, harmonize = FALSE) {
 # in the interactive single-row path.
 pending_option_text <- function(df, rows, dtxsid_cols) {
   text <- rep(NA_character_, length(rows))
-  eligible <- which(df$consensus_status[rows] %in% RESOLUTION_STATUSES)
+  eligible <- which(df$consensus_status[rows] %in% RESOLUTION_STATUSES | quality_review_rows(df)[rows])
   if (!length(eligible) || !length(dtxsid_cols)) {
     return(text)
   }
