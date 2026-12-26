@@ -160,3 +160,21 @@ test_that("shadow totals distinguish recovered conflicts from newly held identit
   expect_true(any(grepl("cas_shadow.csv", report, fixed = TRUE)))
   expect_equal(sum(out$state$cas_shadow$would_accept), 1)
 })
+
+test_that("source-only inputs have an empty CAS evidence table and unchanged decisions", {
+  input <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("source,other", "unassigned,x", "unknown,y"), input)
+  withr::local_options(concert.cas_evidence = "shadow")
+  out <- curate_headless(
+    input,
+    tag_map = list(source = "DTXSID"),
+    header_row = 1L,
+    offline = TRUE,
+    write_files = FALSE,
+    verbose = FALSE
+  )
+  expect_equal(nrow(out$cas_evidence), 0L)
+  expect_identical(out$cas_evidence$casrn, character())
+  expect_identical(out$cas_shadow$independent_hits, c(0L, 0L))
+  expect_identical(out$cas_shadow$current_status, out$cas_shadow$shadow_status)
+})

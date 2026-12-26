@@ -87,6 +87,23 @@ cas_evidence <- function(state, rs) {
     )
   })
   evidence <- dplyr::bind_rows(parts)
+  if (!length(parts)) {
+    # Source DTXSIDs alone do not generate name or CAS lookups.
+    evidence <- tibble::tibble(
+      position = integer(),
+      row_index = original[0],
+      source_column = character(),
+      original_value = character(),
+      lookup_column = character(),
+      lookup_value = character(),
+      evidence_column = character(),
+      method = character(),
+      casrn = character(),
+      confidence = character(),
+      lookup_tier = character(),
+      dtxsid = character()
+    )
+  }
   # Prefer explicit numbers to repairs and genuine CAS fields to fallbacks.
   # Different returned IDs for the same number must still disagree.
   hit <- !is.na(evidence$dtxsid)
