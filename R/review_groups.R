@@ -4,7 +4,8 @@ review_group_ids <- function(state, idx) {
   if (!length(idx)) {
     return(character())
   }
-  rs <- state$script_baseline_state %||% state$resolution_state
+  # Harmonization rewrites the script baseline after decisions are applied.
+  rs <- state$review_automated_state %||% state$script_baseline_state %||% state$resolution_state
   original <- rs$original_row_id[idx] %||% idx
   raw <- state$clean_data
   if ("original_row_id" %in% names(raw)) {

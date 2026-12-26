@@ -47,3 +47,54 @@ test_that("review groups preserve source scope and apply a decision only to equi
   writeLines(c("chemical,id,datagroup_id", "Unmatchedname,1,C", "Unmatchedname,2,C", "Unmatchedname,3,B"), input)
   expect_true(all(is.na(replay(groups$review_group[1])$data$row_flag)))
 })
+
+test_that("grouped rejections survive harmonization and stale keys block completion", {
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "sample.csv")
+  writeLines(
+    c(
+      "chemical,id,site,sampled",
+      "Aliaslabel,1,A,2020-01-01",
+      "Aliaslabel,2,A,2020-01-01",
+      "Aliaslabel,3,B,2020-01-01"
+    ),
+    input
+  )
+  file <- file.path(dir, "decisions.R")
+  settings <- c(
+    sprintf("input_path <- %s", deparse(input)),
+    'tag_map <- list(chemical="Name", sampled="StudyDate")',
+    "header_row <- 1L",
+    "harmonize <- TRUE",
+    'format <- "csv"'
+  )
+  writeLines(settings, file)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = "DTXSID3041790", preferredName = "Citronellal", rank = 9L)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    ct_chemical_detail_search_by_dtxsid_bulk = function(...) tibble::tibble(),
+    .package = "ComptoxR"
+  )
+  run <- function() curate_iterate(file, group_review = TRUE, verbose = FALSE)
+  expect_true(run()$done)
+  groups <- utils::read.csv(file.path(dir, "similarity_groups.csv"))
+  reject <- function(key) {
+    writeLines(
+      c(settings, sprintf('row_flags <- data.frame(name="Aliaslabel", review_group="%s", flag="BAD")', key)),
+      file
+    )
+    run()
+  }
+  result <- reject(groups$review_group[1])
+  expect_identical(result$state$resolution_state$row_flag, c("BAD", "BAD", NA_character_))
+  expect_equal(result$state$review_reconciliation$row_index, 1:2)
+  expect_length(result$state$unmatched_decisions, 0)
+  expect_true(result$done)
+  stale <- reject("stale")
+  expect_false(stale$done)
+  expect_false(stale$state$completion$review_complete)
+  expect_false(file.exists(file.path(dir, "mapping.csv")))
+  expect_false(curate_iterate(file, group_review = TRUE, check_lock = TRUE)$done)
+})

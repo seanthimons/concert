@@ -689,6 +689,7 @@ write_status_md <- function(path, state, pending, done, decisions, error = NULL)
     "|---|---|",
     pending_lines,
     "",
+    if (isTRUE(state$unmatched_group)) "Export blocked. Check unmatched review_group keys against the final reports.",
     if (length(unmatched)) c("## Unmatched decisions", "", paste0("- ", unmatched), "") else character(0),
     if (NROW(state$resolution_state) && any(verified_unresolved_rows(state$resolution_state))) {
       c(
@@ -1091,7 +1092,7 @@ curate_iterate <- function(
 
   pending <- pending_rows(state, group_review)
   # A drifted decision blocks completion even if its row is somehow not in pending.
-  done <- nrow(pending) == 0 && !NROW(state$identity_drift)
+  done <- nrow(pending) == 0 && !NROW(state$identity_drift) && !isTRUE(state$unmatched_group)
   recovery <- recovery_queue(state)
   if (strict && nrow(recovery)) {
     done <- FALSE
@@ -1196,6 +1197,10 @@ review_completion <- function(state, pending) {
     follow_up_rows = sum(flags %in% "FOLLOW-UP"),
     accepted_identity_rows = sum(identity$identity_eligible),
     identity_review_complete = all(reviewed),
-    review_complete = nrow(pending) == 0L && !any(reconciliation$actionable %in% TRUE) &&
-      !any(candidate$actionable %in% TRUE) && all(reviewed))
+    review_complete = nrow(pending) == 0L &&
+      !isTRUE(state$unmatched_group) &&
+      !any(reconciliation$actionable %in% TRUE) &&
+      !any(candidate$actionable %in% TRUE) &&
+      all(reviewed)
+  )
 }

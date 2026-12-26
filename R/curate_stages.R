@@ -518,6 +518,7 @@ stage_review <- function(
   rs <- state$resolution_state
   automated <- rs
   unmatched <- character(0)
+  unmatched_group <- FALSE
   changed <- FALSE
 
   if (review_overrides_present(review_overrides)) {
@@ -601,6 +602,7 @@ stage_review <- function(
       narrow <- decision_scope(picks, i, scope_cols)
       mask <- content_row_mask(rs, name_col, cas_col, picks$name[i], picks$casrn[i], narrow)
       if (!any(mask)) {
+        unmatched_group <- unmatched_group || "review_group" %in% names(picks)
         unmatched <- c(unmatched, sprintf("review_picks: name=%s casrn=%s%s", picks$name[i], picks$casrn[i],
           scope_label(narrow)))
         next
@@ -647,6 +649,7 @@ stage_review <- function(
       narrow <- decision_scope(flags, i, scope_cols)
       mask <- content_row_mask(rs, name_col, cas_col, flags$name[i], flags$casrn[i], narrow)
       if (!any(mask)) {
+        unmatched_group <- unmatched_group || "review_group" %in% names(flags)
         unmatched <- c(unmatched, sprintf("row_flags: name=%s casrn=%s%s", flags$name[i], flags$casrn[i],
           scope_label(narrow)))
         next
@@ -695,6 +698,7 @@ stage_review <- function(
     state$consensus_summary <- recalc_consensus_summary(rs)
   }
   state$unmatched_decisions <- unmatched
+  state$unmatched_group <- unmatched_group
   state$review_decision_evidence <- validate_review_evidence(review_decision_evidence)
   state$candidate_validation <- normalize_review_validation(candidate_validation)
   state$identity_decisions <- strip_ledger_fields(identity_decisions)
@@ -708,6 +712,10 @@ stage_review <- function(
   state$review_row_flags <- row_flags
   state$review_automated_state <- automated
   cols <- review_scope_columns(state, automated)
+  if (grouped) {
+    automated$review_group <- group_ids
+    cols <- c(cols, "review_group")
+  }
   source_cols <- names(state$merged_chemical_tags)[unlist(state$merged_chemical_tags) %in% "DTXSID"]
   state$review_reconciliation <- empty_review_reconciliation()
   state$candidate_review <- candidate_review_table()
@@ -925,6 +933,9 @@ stage_harmonize <- function(
 #' @export
 stage_export <- function(state, output_path = NULL, format = "parquet", write_files = TRUE) {
   if (write_files) {
+    if (isTRUE(state$unmatched_group)) {
+      stop("Unmatched review_group. Check the current group keys before exporting.", call. = FALSE)
+    }
     sheets <- build_export_sheets(
       raw = state$raw_df,
       resolution_state = state$resolution_state,
