@@ -1774,7 +1774,12 @@ run_curation_pipeline <- function(
   resolved_df$.resolution_reason[held] <- conflicts[held]
   keys <- dedup_result$dedup_key_map
   used <- unique(keys$column_name[!is.na(keys$dedup_key) & nzchar(keys$dedup_key)])
-  resolved_df <- assess_identity_quality(resolved_df, column_tags, lookup_suffixes(used, names(clean_data)))
+  resolved_df <- assess_identity_quality(
+    resolved_df,
+    column_tags,
+    lookup_suffixes(used, names(clean_data)),
+    synonym_queries
+  )
   resolved_df <- primary_verification(resolved_df, dedup_result)
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data

@@ -168,7 +168,12 @@ cas_shadow_report <- function(state) {
     # support. Retain the live conflict and service-failure safeguards.
     active <- unique(evidence$lookup_column)
     suffixes <- lookup_suffixes(active, names(state$cleaning_result$cleaned_data))
-    quality <- assess_identity_quality(trial, state$merged_chemical_tags, suffixes)
+    quality <- assess_identity_quality(
+      trial,
+      state$merged_chemical_tags,
+      suffixes,
+      lapply(state$synonym_queries, `[`, affected)
+    )
     trial$split_suppression_reason <- quality$split_suppression_reason
     keep <- trial$verification_reason %in% c("cas_lookup_failed", "inconsistent_cas_identity")
     trial$verification_reason[!keep] <- quality$verification_reason[!keep]

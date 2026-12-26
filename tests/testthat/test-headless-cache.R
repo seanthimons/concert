@@ -45,7 +45,7 @@ cache_enrich <- function(dtxsids, existing_cache = NULL, ...) {
   list(cache = dplyr::bind_rows(existing_cache, fresh), failed_dtxsids = character(0))
 }
 
-cache_postprocess <- function(resolution_state, column_tags, dtxsid_cols = NULL, enrichment_cache = NULL) {
+cache_postprocess <- function(resolution_state, column_tags, dtxsid_cols = NULL, enrichment_cache = NULL, ...) {
   ids <- collect_candidate_dtxsids(resolution_state, dtxsid_cols)
   empty_postprocess_result(resolution_state, cache_enrich(ids, enrichment_cache)$cache, character(0))
 }

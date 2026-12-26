@@ -131,3 +131,51 @@ test_that("grouped warnings retain equivalent rows and separate held identities 
   expect_identical(warnings$priority, c("medium", "medium", "low"))
   expect_true(any(grepl(warnings$review_group[1], readLines(file.path(dir, "review_groups.html")), fixed = TRUE)))
 })
+
+test_that("short aliases and generic terms are checked on the matched name across search columns", {
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      quality_answer(query, "Citronellal", ifelse(query == "Unknownalias", NA_character_, "DTXSID3041790"))
+    },
+    .package = "ComptoxR"
+  )
+  for (tag in c("Name", "Synonym", "Other")) {
+    data <- tibble::tibble(term = c("Fragrance", "pla", "pLa", "Citronellal", "pla"), cas = c(rep(NA, 4), "106-23-0"))
+    if (tag == "Synonym") {
+      data$term[1:2] <- paste("Unknownalias;", data$term[1:2])
+    }
+    out <- run_curation_pipeline(data, list(term = tag, cas = "CASRN"))$results
+    expect_identical(
+      out$verification_reason,
+      c("generic_description", "ambiguous_abbreviation", "ambiguous_abbreviation", NA, NA),
+      info = tag
+    )
+    expect_true(all(out$consensus_dtxsid == "DTXSID3041790"))
+  }
+})
+
+test_that("scoring cannot bypass the generic or short alias review hold", {
+  data <- data.frame(
+    chemical = c("Fragrance", "PLA", "pla", "lead"),
+    other = "Xylene",
+    consensus_status = "disagree",
+    consensus_dtxsid = NA_character_,
+    consensus_source = NA_character_,
+    dtxsid_chemical = "DTXSID1",
+    preferredName_chemical = c(rep("Citronellal", 3), "Lead"),
+    rank_chemical = 9L,
+    dtxsid_other = "DTXSID2",
+    preferredName_other = "Xylene",
+    verification_reason = c(NA, NA, "cas_lookup_failed", NA)
+  )
+  cache <- data.frame(dtxsid = "DTXSID1", synonyms = "Fragrance|PLA|lead")
+  out <- classify_auto_resolve(
+    data,
+    cache,
+    c("dtxsid_chemical", "dtxsid_other"),
+    list(chemical = "Name", other = "Other")
+  )
+  expect_identical(out$verification_reason, c("generic_description", "ambiguous_abbreviation", "cas_lookup_failed", NA))
+  expect_identical(out$verification_status[1:2], rep("insufficient_evidence", 2))
+  expect_identical(out$consensus_dtxsid, rep("DTXSID1", 4))
+})

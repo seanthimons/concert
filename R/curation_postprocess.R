@@ -55,7 +55,8 @@ postprocess_curation_candidates <- function(
   resolution_state,
   column_tags,
   dtxsid_cols = NULL,
-  enrichment_cache = NULL
+  enrichment_cache = NULL,
+  synonym_queries = NULL
 ) {
   resolution_state <- init_resolution_state(resolution_state)
   dtxsid_cols <- dtxsid_cols %||% find_dtxsid_cols(resolution_state)
@@ -108,7 +109,8 @@ postprocess_curation_candidates <- function(
       enrichment_cache,
       dtxsid_cols,
       column_tags,
-      scores = scores
+      scores = scores,
+      synonym_queries = synonym_queries
     )
   }
 

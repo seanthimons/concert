@@ -392,7 +392,8 @@ stage_curate <- function(
   warn_degraded_search(state$search_failures, reused && !retry_resolver)
   resolution_state <- pipeline_result$results
   if (shadow_cas()) {
-    state$cas_evidence <- cas_evidence(state, resolution_state, attr(pipeline_result, "synonym_queries"))
+    state$synonym_queries <- attr(pipeline_result, "synonym_queries")
+    state$cas_evidence <- cas_evidence(state, resolution_state)
   }
   state$source_identifier_evidence <- pipeline_result$source_identifier_evidence
   state$identifier_diagnostics <- pipeline_result$identifier_diagnostics
@@ -409,7 +410,8 @@ stage_curate <- function(
       resolution_state = resolution_state,
       column_tags = state$merged_chemical_tags,
       dtxsid_cols = find_dtxsid_cols(resolution_state),
-      enrichment_cache = enrichment_cache
+      enrichment_cache = enrichment_cache,
+      synonym_queries = attr(pipeline_result, "synonym_queries")
     )
     resolution_state <- postprocess_result$resolution_state
     consensus_summary <- postprocess_result$consensus_summary

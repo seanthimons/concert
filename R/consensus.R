@@ -29,6 +29,18 @@ source_column_name <- function(dtxsid_col) {
   sub("^dtxsid_", "", dtxsid_col)
 }
 
+tagged_lookup_source <- function(col, column_tags) {
+  source <- source_column_name(col)
+  if (!source %in% names(column_tags) && startsWith(source, "lookup_")) {
+    # map_results_to_rows protects existing input fields with a lookup_ prefix.
+    source <- sub("^lookup_", "", source)
+    while (!source %in% names(column_tags) && endsWith(source, "_lookup")) {
+      source <- sub("_lookup$", "", source)
+    }
+  }
+  source
+}
+
 source_field_column <- function(dtxsid_col, prefix) {
   if (identical(dtxsid_col, "dtxsid")) {
     return(prefix)
@@ -849,14 +861,7 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
   for (col in dtxsid_cols) {
     id <- df[[col]][rows]
     tier <- df[[source_field_column(col, "source_tier")]]
-    source <- source_column_name(col)
-    if (!source %in% names(column_tags) && startsWith(source, "lookup_")) {
-      # map_results_to_rows protects existing input fields with a lookup_ prefix.
-      source <- sub("^lookup_", "", source)
-      while (!source %in% names(column_tags) && endsWith(source, "_lookup")) {
-        source <- sub("_lookup$", "", source)
-      }
-    }
+    source <- tagged_lookup_source(col, column_tags)
     from_cas <- if (is.null(tier)) source %in% cas_cols else tier[rows] %in% "cas"
     from_name <- !is.null(tier) && (source %in% name_cols || col == "dtxsid")
     exact <- if (from_name) tier[rows] %in% "exact" else FALSE
@@ -930,7 +935,8 @@ classify_scored_candidates <- function(
   auto_threshold = 0.95,
   gap_threshold = 0.15,
   suggest_threshold = 0.70,
-  scores = NULL
+  scores = NULL,
+  synonym_queries = NULL
 ) {
   resolution_state <- init_resolution_state(resolution_state)
 
@@ -1056,7 +1062,9 @@ classify_scored_candidates <- function(
 
   held <- !is.na(held_reason)
   resolution_state$.resolution_reason[held] <- held_reason[held]
-  resolution_state
+  # A disagree row had no winner when initial identity checks ran.
+  chosen <- disagree_idx[!is.na(resolution_state$.suggested_column[disagree_idx])]
+  recheck_scored_identity(resolution_state, chosen, column_tags, dtxsid_cols, synonym_queries)
 }
 
 # ============================================================================

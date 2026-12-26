@@ -6,7 +6,7 @@ generic_description <- function(x) {
 }
 
 # Keep automated evidence intact so a reviewer can still pick the proposed substance.
-assess_identity_quality <- function(df, tags, suffixes) {
+assess_identity_quality <- function(df, tags, suffixes, synonym_queries = NULL) {
   tags <- tags[names(suffixes)]
   n <- nrow(df)
   selected <- df$consensus_dtxsid
@@ -21,11 +21,11 @@ assess_identity_quality <- function(df, tags, suffixes) {
   name_cols <- names(tags)[unlist(tags) == "Name"]
   df$split_suppression_reason <- rep(NA_character_, n)
   multi <- is_multi_analyte_review_row(df)
-  for (col in name_cols) {
-    value <- trimws(as.character(df[[col]]))
+  for (col in names(tags)[unlist(tags) %in% c("Name", "Synonym", "Other")]) {
+    value <- trimws(as.character(synonym_queries[[col]] %||% df[[col]]))
     preferred <- identity_col(df, paste0("preferredName", suffixes[[col]]))
     id <- identity_col(df, paste0("dtxsid", suffixes[[col]]))
-    if (any(multi) && length(name_cols) == 1L) {
+    if (any(multi) && identical(name_cols, col)) {
       registered <- grepl(
         "^(terpenes and terpenoids,|siloxanes and silicones,|ceramic materials and wares,)|, (polymer with |reaction products with |branched,? (cyclic )?and linear$)",
         value,
@@ -43,11 +43,38 @@ assess_identity_quality <- function(df, tags, suffixes) {
       df$split_suppression_reason[which(keep)] <- "registered_name_and_cas"
     }
     hit <- !corroborated & !is.na(selected) & !is.na(id) & selected == id
-    short <- grepl("^[A-Z]{2,5}$", value) & (is.na(preferred) | tolower(value) != tolower(preferred))
+    short <- grepl("^[A-Za-z]{2,5}$", value) & (is.na(preferred) | tolower(value) != tolower(trimws(preferred)))
     risk[hit & short & is.na(risk)] <- "ambiguous_abbreviation"
     risk[hit & generic_description(value)] <- "generic_description"
   }
   df$verification_reason <- risk
+  df
+}
+
+recheck_scored_identity <- function(df, rows, tags, fields, synonym_queries) {
+  rows <- rows[!identity_col(df, "verification_reason")[rows] %in% c("cas_lookup_failed", "inconsistent_cas_identity")]
+  if (!length(rows)) {
+    return(df)
+  }
+
+  sources <- vapply(fields, tagged_lookup_source, character(1), column_tags = tags)
+  sources[fields == "dtxsid"] <- names(tags)[unlist(tags) == "Name"][1]
+  suffixes <- stats::setNames(sub("^dtxsid", "", fields), sources)
+  suffixes <- suffixes[sources %in% intersect(names(tags), names(df))]
+  trial <- df[rows, , drop = FALSE]
+  # Evaluate suggestions without turning them into decisions.
+  for (field in unique(trial$.suggested_column)) {
+    idx <- which(trial$.suggested_column == field)
+    trial$consensus_dtxsid[idx] <- trial[[field]][idx]
+  }
+  quality <- assess_identity_quality(trial, tags, suffixes, lapply(synonym_queries, `[`, rows))
+  held <- which(!is.na(quality$verification_reason))
+  if (length(held)) {
+    df$verification_reason <- identity_col(df, "verification_reason")
+    df$verification_status <- identity_col(df, "verification_status")
+    df$verification_reason[rows[held]] <- quality$verification_reason[held]
+    df$verification_status[rows[held]] <- "insufficient_evidence"
+  }
   df
 }
 
