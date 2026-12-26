@@ -3341,8 +3341,10 @@ restore_chiral_designations <- function(df, name_cols) {
 CARBON_CHAIN_PATTERN <- local({
   length_code <- "\\bc\\s*-?\\s*\\d{1,2}\\b"
   prefix <- "\\b(?:alcohols?|branched|benzyl|fatty acids?|paraffins?|esters?|amines?)[ ,(-]+"
+  # Preserve a possibly truncated range before a chain descriptor.
+  # Never infer or fill in the missing digits.
   suffix <- paste0(
-    "[ -]+(?!labell?ed\\b)(?:(?:(?:fatty|n)[ -]+)?(?:alcohols?|alkanes?|ethoxylates?|ethoxylated|paraffins?|esters?|amines?|fatty acids?)\\b",
+    "(?:-\\d{1,2},\\s*|[ -]+)(?!labell?ed\\b)(?:(?:(?:fatty|n)[ -]+)?(?:alcohols?|alkanes?|ethoxylates?|ethoxylated|paraffins?|esters?|amines?|fatty acids?)\\b",
     "|(?:[a-z]+ +)?olefins?\\b|(?:iso|rich)\\b(?=[^;]*ethox))"
   )
   paste0(

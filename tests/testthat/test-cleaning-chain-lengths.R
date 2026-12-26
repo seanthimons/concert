@@ -94,6 +94,7 @@ test_that("chain lists preserve their bounds and isotope prefixes retain chemica
   chains <- c(
     "C12-C14 and C13 paraffins",
     "C12-C13-C14 paraffins",
+    "Olcohols, C12-1, ethoxylated",
     "C12 fatty acid",
     "Fatty acids, C14",
     "C13 esters",
