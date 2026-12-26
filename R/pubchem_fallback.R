@@ -110,7 +110,10 @@ fallback_query_details <- function(info, indices, statuses, candidates, fallback
 # The client can warn and return an empty table for HTTP or decoding failures.
 # Only a genuine miss may become reusable negative evidence.
 pubchem_response <- function(expr) {
-  tryCatch(
+  if (lookup_paused("pubchem")) {
+    return(simpleError("PubChem unavailable"))
+  }
+  result <- tryCatch(
     withCallingHandlers(expr, warning = function(w) {
       if (!grepl("PUGREST[.]NotFound|No PubChem CIDs found", conditionMessage(w))) {
         stop(conditionMessage(w), call. = FALSE)
@@ -119,6 +122,12 @@ pubchem_response <- function(expr) {
     }),
     error = identity
   )
+  # A rejected name or invalid CID must not stop the next independent query.
+  unavailable <- inherits(result, "error") &&
+    (inherits(result, "httr2_failure") ||
+      grepl("HTTP (429|50[0234])|timed out|could not connect", conditionMessage(result), ignore.case = TRUE))
+  service_response("pubchem", unavailable)
+  result
 }
 
 pubchem_fields <- c(

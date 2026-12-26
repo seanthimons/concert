@@ -202,3 +202,30 @@ test_that("strict verification queues missing recorded PubChem evidence until su
   withr::local_options(concert.pubchem_evidence = list(Unknownone = list(status = "no_hit")))
   expect_equal(nrow(run()$recovery), 0L)
 })
+
+test_that("a PubChem service outage defers remaining names for recovery", {
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "sample.csv")
+  terms <- paste0("Unknown", letters[1:4])
+  readr::write_csv(tibble::tibble(chemical = terms, id = 1:4), input)
+  calls <- 0L
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = bulk_no_hits,
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    pubchem_search = function(...) {
+      calls <<- calls + 1L
+      stop("HTTP 503 response")
+    },
+    .package = "ComptoxR"
+  )
+  out <- suppressWarnings(curate_headless(
+    input,
+    tag_map = list(chemical = "Name"),
+    header_row = 1L,
+    pubchem = TRUE,
+    write_files = FALSE,
+    verbose = FALSE
+  ))
+  expect_equal(calls, 2L)
+  expect_setequal(out$recovery$query[out$recovery$lookup == "pubchem"], terms)
+})
