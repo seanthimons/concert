@@ -16,7 +16,7 @@ cas_confidence <- function(raw, cas, supplied) {
   literal <- stringr::str_detect(text, paste0("(?<![0-9])0*", number, "(?![0-9])"))
   labelled <- stringr::str_detect(
     text,
-    paste0("(?i)\\bCAS(?:RN|[ -]*(?:Reg\\. *)?No\\.?)?\\s*[:#]?\\s*0*", digits, "(?![0-9])")
+    paste0(cas_label_pattern, "0*", digits, "(?![0-9])")
   )
   repaired <- supplied & (grepl("^[0-9[:space:].*-]+$", text) | repair_cas_date_coercion(text)$repair == number)
   # An uninterrupted number or product code is ambiguous. Joining numeric

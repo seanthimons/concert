@@ -774,6 +774,13 @@ normalize_cas_fields <- function(df, tag_map) {
   # returns NA for delimiter-combined values, so split those into generated CASRN
   # columns before canonical normalization.
   for (col_name in cas_cols) {
+    # Only repair spreadsheet spacing and punctuation in a dedicated CAS
+    # field with recognizable separators, never in a free-text name.
+    value <- as.character(df[[col_name]])
+    compact <- gsub("[[:space:]*]", "", value)
+    repair <- grepl("^[0-9]{2,}[-.][0-9]\\.?[0-9][-.][0-9]$", compact)
+    value[repair] <- gsub(".", "", compact[repair], fixed = TRUE)
+    df[[col_name]] <- value
     extracted <- extract_cas(df[[col_name]])
     if (!is.list(extracted)) {
       extracted <- as.list(extracted)
@@ -785,6 +792,17 @@ normalize_cas_fields <- function(df, tag_map) {
     })
 
     cas_counts <- lengths(extracted)
+    # A separately labelled CAS can share a field with a grade or product number.
+    labelled <- which(
+      cas_counts == 1L &
+        grepl("\\bCAS", value, ignore.case = TRUE, perl = TRUE) &
+        !grepl("^\\s*NO[ _-]*CAS", value, ignore.case = TRUE, perl = TRUE)
+    )
+    if (length(labelled)) {
+      number <- stringr::str_match(value[labelled], paste0(cas_label_pattern, "([0-9-]{5,12})\\b"))[, 2]
+      found <- which(as_cas(number) == unlist(extracted[labelled], use.names = FALSE))
+      df[[col_name]][labelled[found]] <- number[found]
+    }
     if (!any(cas_counts > 1)) {
       next
     }

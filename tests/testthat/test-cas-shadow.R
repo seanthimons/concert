@@ -49,7 +49,7 @@ test_that("CAS shadow keeps raw provenance and distinguishes repairs from unsupp
   field <- cas[cas$lookup_column == "registry", ]
   expect_identical(field$confidence, c("repaired", "ambiguous", "repaired", "high"))
   expect_identical(field$original_value, rows$registry[c(1, 3, 6, 7)])
-  expect_identical(cas$confidence[cas$row_index == 5], "rejected")
+  expect_false(any(cas$row_index == 5))
   expect_true(all(cas$confidence[cas$row_index == 4] == "ambiguous"))
   expect_true(any(cas$row_index == 2 & cas$confidence == "high" & cas$method == "name_fallback"))
   expect_true(any(cas$row_index == 1 & cas$source_column == "chemical" & cas$method == "extracted"))
@@ -150,7 +150,7 @@ test_that("CAS-shaped exact queries cannot vote twice even with cleaning disable
   expect_identical(result$cas_shadow$shadow_accepted_dtxsid, result$cas_shadow$current_accepted_dtxsid)
 })
 
-test_that("shadow totals distinguish recovered conflicts from newly held identities", {
+test_that("shadow totals omit conflicts already prevented during live lookup", {
   dir <- withr::local_tempdir()
   rows <- tibble::tibble(chemical = c("T-305a tracer : 1,3,5", "FDP-S1047-12"), registry = c("7732-18-5", NA))
   out <- shadow_run(rows, dir)
@@ -158,7 +158,8 @@ test_that("shadow totals distinguish recovered conflicts from newly held identit
   expect_true(any(grepl("CAS evidence in shadow mode", report, fixed = TRUE)))
   expect_true(any(grepl("Would hold 1", report, fixed = TRUE)))
   expect_true(any(grepl("cas_shadow.csv", report, fixed = TRUE)))
-  expect_equal(sum(out$state$cas_shadow$would_accept), 1)
+  expect_identical(out$state$cas_shadow$current_status[1], "single")
+  expect_equal(sum(out$state$cas_shadow$would_accept), 0)
 })
 
 test_that("source-only inputs have an empty CAS evidence table and unchanged decisions", {
@@ -177,4 +178,42 @@ test_that("source-only inputs have an empty CAS evidence table and unchanged dec
   expect_identical(out$cas_evidence$casrn, character())
   expect_identical(out$cas_shadow$independent_hits, c(0L, 0L))
   expect_identical(out$cas_shadow$current_status, out$cas_shadow$shadow_status)
+})
+
+test_that("live name fallback never combines a tracer code with separate locants", {
+  dir <- withr::local_tempdir()
+  rows <- tibble::tibble(
+    chemical = c(
+      "T-305a tracer : 1,3,5 - Naphthalenetris ulfonic acis sodium salt",
+      "305,135",
+      "305 135",
+      "Water7732185",
+      "Water7732-18-5"
+    ),
+    registry = "7732-18-5"
+  )
+  run <- shadow_run(rows, dir, shadow = FALSE)
+  rs <- run$state$resolution_state
+  expect_true(all(is.na(rs$dtxsid_chemical[1:3])))
+  expect_identical(rs$dtxsid_chemical[4:5], c("DTXSID1", "DTXSID1"))
+  expect_identical(rs$consensus_status[1:3], rep("single", 3))
+})
+
+test_that("cleaning keeps CAS field repairs separate from numbers scattered through text", {
+  rows <- tibble::tibble(
+    chemical = c("T-305a tracer : 1,3,5", "Water (CAS 7732-18-5)", rep("Water", 6)),
+    registry = c(
+      "T-305a tracer : 1,3,5",
+      "305 135",
+      "305,135",
+      "7732-18-*5",
+      "773 2-18-5",
+      "7732.18.5",
+      "7732 - 18 - 5",
+      "grade 2 (CAS 7732-18-5)"
+    )
+  )
+  clean <- run_cleaning_pipeline(rows, list(chemical = "Name", registry = "CASRN"))$cleaned_data
+  expect_identical(clean$registry, c(rep(NA_character_, 3), rep("7732-18-5", 5)))
+  expect_identical(clean$cas_extract_chemical[1:2], c(NA_character_, "7732-18-5"))
 })

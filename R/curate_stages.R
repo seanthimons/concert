@@ -267,6 +267,7 @@ stage_curate <- function(
       "literal-na-placeholder-v1",
       "resolver-structure-match-v1",
       "row-local-cas-evidence-v1",
+      "cas-block-boundaries-v1",
       "qualifier-fallback-v1",
       "exact-name-cas-hold-v1",
       identity_policy_version(),
