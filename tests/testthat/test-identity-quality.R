@@ -83,3 +83,25 @@ test_that("failed CAS verification and inconsistent assignments stay provisional
   expect_true(all(first$state$resolution_state$cas_lookup_failed[1:3]))
   expect_identical(run()$pending$verification_status, first$pending$verification_status)
 })
+
+test_that("name-only headless runs separate failed queries from unsupported synonyms", {
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "input.csv")
+  writeLines(c("chemical,id", "Fragrance,1", "Unmatchedname,2"), input)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) quality_answer(query, "Citronellal"),
+    .package = "ComptoxR"
+  )
+  run <- function(offline) {
+    suppressWarnings(curate_headless(
+      input,
+      header_row = 1L,
+      tag_map = list(chemical = "Name"),
+      write_files = FALSE,
+      offline = offline,
+      verbose = FALSE
+    ))
+  }
+  expect_identical(run(FALSE)$data$verification_reason[1], "generic_description")
+  expect_identical(run(TRUE)$data$verification_status, rep("lookup_failed", 2))
+})

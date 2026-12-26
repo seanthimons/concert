@@ -6,13 +6,14 @@ generic_description <- function(x) {
 }
 
 # Keep automated evidence intact so a reviewer can still pick the proposed substance.
-assess_identity_quality <- function(df, tags) {
+assess_identity_quality <- function(df, tags, suffixes) {
+  tags <- tags[names(suffixes)]
   n <- nrow(df)
   selected <- df$consensus_dtxsid
   risk <- rep(NA_character_, n)
   corroborated <- rep(FALSE, n)
   for (col in names(tags)[unlist(tags) == "CASRN"]) {
-    id <- identity_col(df, paste0("dtxsid_", col))
+    id <- identity_col(df, paste0("dtxsid", suffixes[[col]]))
     corroborated <- corroborated | (!is.na(selected) & !is.na(id) & selected == id)
   }
   # Require a whole preferred label and an independent CAS field. A
@@ -22,8 +23,8 @@ assess_identity_quality <- function(df, tags) {
   multi <- is_multi_analyte_review_row(df)
   for (col in name_cols) {
     value <- trimws(as.character(df[[col]]))
-    preferred <- identity_col(df, paste0("preferredName_", col))
-    id <- identity_col(df, paste0("dtxsid_", col))
+    preferred <- identity_col(df, paste0("preferredName", suffixes[[col]]))
+    id <- identity_col(df, paste0("dtxsid", suffixes[[col]]))
     if (any(multi) && length(name_cols) == 1L) {
       registered <- grepl(
         "^(terpenes and terpenoids,|siloxanes and silicones,|ceramic materials and wares,)|, (polymer with |reaction products with |branched,? (cyclic )?and linear$)",

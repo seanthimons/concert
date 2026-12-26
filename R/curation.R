@@ -1046,6 +1046,29 @@ synonym_tie_names <- function(hits, ids) {
 # map_results_to_rows
 # ============================================================================
 
+lookup_suffixes <- function(tag_cols, input_names) {
+  base_cols <- tag_cols[!startsWith(as.character(tag_cols), "cas_extract_")]
+  # Reserve the entire owned WQX namespace even when this run has no WQX
+  # matches. Otherwise raw input fields could share the generated ID suffix
+  # and be mistaken for attributed vocabulary evidence by downstream readers.
+  reserved_fields <- c("dtxsid", wqx_candidate_fields())
+
+  vapply(
+    tag_cols,
+    function(col) {
+      suffix <- if (identical(base_cols, col) || length(tag_cols) == 1L) "" else paste0("_", col)
+      if (any(paste0(reserved_fields, suffix) %in% input_names)) {
+        suffix <- paste0("_lookup_", col)
+        while (any(paste0(reserved_fields, suffix) %in% input_names)) {
+          suffix <- paste0(suffix, "_lookup")
+        }
+      }
+      suffix
+    },
+    character(1)
+  )
+}
+
 #' Map lookup results back to all original rows
 #'
 #' @param df Original data frame
@@ -1058,11 +1081,6 @@ synonym_tie_names <- function(hits, ids) {
 map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved = NULL) {
   input_rows <- nrow(df)
   wqx_fields <- intersect(wqx_candidate_fields(), names(lookup_results))
-  # Reserve the entire owned WQX namespace even when this run has no WQX
-  # matches. Otherwise raw input fields could share the generated ID suffix
-  # and be mistaken for attributed vocabulary evidence by downstream readers.
-  reserved_fields <- c("dtxsid", wqx_candidate_fields())
-
   # A name and a synonym can share a key. Only Name cells use the stripped query.
   fallback <- lookup_results$source_tier %in% "qualifier_fallback"
   fallback_hits <- lookup_results[fallback, , drop = FALSE]
@@ -1099,20 +1117,14 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
 
   tag_cols <- unique(dedup_key_map$column_name)
   base_cols <- tag_cols[!startsWith(as.character(tag_cols), "cas_extract_")]
-  input_names <- names(df)
+  suffixes <- lookup_suffixes(tag_cols, names(df))
   registry <- character(input_rows)
   df$lookup_evidence_columns <- registry
 
   for (col in tag_cols) {
     col_keys <- dedup_key_map |>
       dplyr::filter(column_name == col)
-    suffix <- if (identical(base_cols, col) || length(tag_cols) == 1L) "" else paste0("_", col)
-    if (any(paste0(reserved_fields, suffix) %in% input_names)) {
-      suffix <- paste0("_lookup_", col)
-      while (any(paste0(reserved_fields, suffix) %in% input_names)) {
-        suffix <- paste0(suffix, "_lookup")
-      }
-    }
+    suffix <- suffixes[[col]]
     # Base tags always count. An extracted CAS counts only where the input supplied one.
     rows <- if (col %in% base_cols) seq_len(input_rows) else unique(col_keys$row_idx)
     lookup_col <- paste0("dtxsid", suffix)
@@ -1728,7 +1740,9 @@ run_curation_pipeline <- function(
   )
   held <- !is.na(conflicts)
   resolved_df$.resolution_reason[held] <- conflicts[held]
-  resolved_df <- assess_identity_quality(resolved_df, column_tags)
+  keys <- dedup_result$dedup_key_map
+  used <- unique(keys$column_name[!is.na(keys$dedup_key) & nzchar(keys$dedup_key)])
+  resolved_df <- assess_identity_quality(resolved_df, column_tags, lookup_suffixes(used, names(clean_data)))
   resolved_df <- primary_verification(resolved_df, dedup_result)
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
