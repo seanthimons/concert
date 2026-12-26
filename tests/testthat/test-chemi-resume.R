@@ -109,3 +109,27 @@ test_that("small Chemi calls checkpoint only complete components and distinguish
   expect_identical(run()$data$parent_dtxsid_qsar_ready, rep("DTXSID77", 2L))
   expect_equal(calls, 5)
 })
+
+test_that("a long Chemi retry interval leaves unstarted requests retryable", {
+  run <- chemi_review_fixture(withr::local_tempdir(), 18L)
+  requests <- 0L
+  local_mocked_bindings(
+    multi_add = function(handle, done, ...) {
+      requests <<- requests + 1L
+      if (requests == 1L) {
+        return(done(list(
+          status_code = 429L,
+          headers = charToRaw("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 120\r\n\r\n")
+        )))
+      }
+      done(list(status_code = 200L, content = charToRaw("[]")))
+    },
+    multi_run = function(...) NULL,
+    .package = "curl"
+  )
+  expect_warning(first <- run(), "failed for 11 rows")
+  expect_equal(requests, 16L)
+  expect_equal(nrow(first$recovery), 21L)
+  expect_equal(nrow(run()$recovery), 0L)
+  expect_equal(requests, 37L)
+})
