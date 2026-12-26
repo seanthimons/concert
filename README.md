@@ -280,7 +280,23 @@ refresh. Preliminary keys may change when deferred evidence arrives.
 
 `name_advisories.csv` flags formula-like names, explicit mixture wording,
 generic descriptions and parenthetical hazard warnings in the original
-Name columns. These flags leave searches and acceptance rules unchanged.
+Name columns. CONCERT retains candidates for generic labels and short
+uppercase aliases (2–5 letters differing from the preferred name) but
+requires matching CAS evidence or explicit review to accept them. For
+recognized registered names such as “Terpenes and Terpenoids, sweet Orange-oil”,
+an exact preferred name and matching CAS can suppress the proposed split.
+The cleaning warning and `split_suppression_reason` remain in `identity_review.csv`.
+
+`verification_status` describes primary searches. A `lookup_failed` result
+can be retried. A `verified_no_match` means the primary search completed
+without an identity. Check `insufficient_evidence` and `conflicting_identity`
+alongside `verification_reason`. Failed CAS searches and conflicting assignments
+for one CAS hold automatic picks. An unavailable name check can still leave
+an accepted identity. Use `strict = TRUE` to require all lookups to complete.
+
+Grouped review ranks pending cases by risk. The HTML also lists accepted
+low-similarity warnings from `similarity_groups.csv`. A preferred name in
+an apparent alias list lowers review priority without changing the match.
 For direct checks use `is_formula_name()`, `extract_hazard_warnings()` and
 `extract_mixture(x, include_keywords = TRUE)`. The default mixture check
 still looks for ratios only.
