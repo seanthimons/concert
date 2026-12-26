@@ -172,6 +172,8 @@
 #'     }
 #'   }
 #'   Shadow mode also returns `tie_shadow` as described in [run_curation_pipeline()].
+#'   With `options(concert.cas_evidence = "shadow")`, the result includes
+#'   `cas_evidence` and `cas_shadow` in memory as described in [curate_iterate()].
 #'
 #' @export
 #' @importFrom tools file_ext

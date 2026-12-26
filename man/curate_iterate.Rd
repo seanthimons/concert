@@ -95,6 +95,17 @@ writes \code{tie_shadow.csv} with query text and chemical identifiers. The
 final \code{status.md} summarizes the comparison. Other modes leave previous
 comparison files untouched. See \code{\link[=run_curation_pipeline]{run_curation_pipeline()}}
 for the columns in \code{state$tie_shadow}.
+
+Set \code{options(concert.cas_evidence = "shadow")} to compare automated
+assignments with independent CAS evidence. Each review writes
+\code{cas_evidence.csv} and \code{cas_shadow.csv} from the corresponding state tables.
+Join them by \code{position} within a review. Split rows can share \code{row_index}.
+These files contain private source text and identifiers.
+Explicit CAS numbers and repairs in CAS fields count once per number
+and identity. Ambiguous codes and digits joined across unrelated tokens
+do not support a shadow assignment. Flags and manual decisions are preserved.
+The comparison reuses mapped evidence without repeating searches or scoring.
+It leaves live results, review keys and the completion lock unchanged.
 }
 
 \section{Run lock}{

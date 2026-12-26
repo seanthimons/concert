@@ -58,6 +58,8 @@ update the user cache without clearing unrelated entries.}
 The state with \code{resolution_state}, \code{consensus_summary},
 \code{enrichment_cache}, \code{enrichment_failed}, and \code{script_baseline_state} added.
 Shadow mode also adds \code{tie_shadow} as described in \code{\link[=run_curation_pipeline]{run_curation_pipeline()}}.
+With \code{options(concert.cas_evidence = "shadow")}, \code{cas_evidence} records
+the source, extraction confidence and lookup result of each mapped field.
 }
 \description{
 Stage 3: run the CompTox curation search and optional candidate postprocessing

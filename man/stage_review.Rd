@@ -56,7 +56,9 @@ acquire a historical baseline implicitly.}
 \value{
 The state with \code{resolution_state} and \code{consensus_summary} updated,
 plus \code{unmatched_decisions}: a character vector naming any \code{review_picks}
-or \code{row_flags} entries that matched no row.
+or \code{row_flags} entries that matched no row. If the state includes
+\code{cas_evidence}, \code{cas_shadow} compares the proposed and current identities
+as described in \code{\link[=curate_iterate]{curate_iterate()}}.
 }
 \description{
 Stage 4: apply Review Results edits

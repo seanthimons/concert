@@ -637,6 +637,26 @@ write_status_md <- function(path, state, pending, done, decisions, error = NULL)
     } else {
       character(0)
     },
+    if (!is.null(state$cas_shadow)) {
+      audit <- state$cas_shadow
+      c(
+        "## CAS evidence in shadow mode",
+        "",
+        sprintf(
+          "Rows with duplicate CAS evidence: %d. Rows with ambiguous or rejected CAS evidence: %d.",
+          sum(audit$duplicate_cas),
+          sum(audit$weak_cas)
+        ),
+        sprintf(
+          "Would hold %d, newly accept %d and reassign %d. Live decisions are unchanged.",
+          sum(audit$would_hold),
+          sum(audit$would_accept),
+          sum(audit$would_reassign)
+        ),
+        "See `cas_shadow.csv` for row comparisons and `cas_evidence.csv` for the original source values.",
+        ""
+      )
+    },
     if (!is.null(state$tie_shadow)) {
       audit <- state$tie_shadow
       c(
@@ -876,6 +896,17 @@ write_iteration_tables <- function(state, pending, out_dir) {
 #' final `status.md` summarizes the comparison. Other modes leave previous
 #' comparison files untouched. See [run_curation_pipeline()]
 #' for the columns in `state$tie_shadow`.
+#'
+#' Set `options(concert.cas_evidence = "shadow")` to compare automated
+#' assignments with independent CAS evidence. Each review writes
+#' `cas_evidence.csv` and `cas_shadow.csv` from the corresponding state tables.
+#' Join them by `position` within a review. Split rows can share `row_index`.
+#' These files contain private source text and identifiers.
+#' Explicit CAS numbers and repairs in CAS fields count once per number
+#' and identity. Ambiguous codes and digits joined across unrelated tokens
+#' do not support a shadow assignment. Flags and manual decisions are preserved.
+#' The comparison reuses mapped evidence without repeating searches or scoring.
+#' It leaves live results, review keys and the completion lock unchanged.
 #' @section Run lock:
 #' A finished run records the concert, ComptoxR and local DSSTox versions
 #' in `run_lock.json` in `out_dir`. If a local CICHEM snapshot is enabled,

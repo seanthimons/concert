@@ -260,6 +260,8 @@ detection, media, duration, and date fields
 }
 }
 Shadow mode also returns \code{tie_shadow} as described in \code{\link[=run_curation_pipeline]{run_curation_pipeline()}}.
+With \code{options(concert.cas_evidence = "shadow")}, the result includes
+\code{cas_evidence} and \code{cas_shadow} in memory as described in \code{\link[=curate_iterate]{curate_iterate()}}.
 }
 \description{
 Runs the complete CONCERT curation pipeline - file read, frontmatter

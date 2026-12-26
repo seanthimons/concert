@@ -13,10 +13,10 @@ shadow_run <- function(rows, dir, shadow = TRUE) {
   withr::local_options(concert.cas_evidence = if (shadow) "shadow" else FALSE)
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
-      found <- query %in% c("Water", "7732-18-5", "104-71-2", "15-98-5", "135-52-4")
+      found <- query %in% c("Water", "7732-18-5", "104-71-2", "15-98-5", "135-52-4", "305-13-5")
       tibble::tibble(
         searchValue = query,
-        dtxsid = ifelse(found, "DTXSID1", NA_character_),
+        dtxsid = ifelse(query == "305-13-5", "DTXSID2", ifelse(found, "DTXSID1", NA_character_)),
         preferredName = ifelse(found, "Water", NA_character_),
         rank = 9L
       )
@@ -148,4 +148,15 @@ test_that("CAS-shaped exact queries cannot vote twice even with cleaning disable
   expect_equal(sum(result$cas_shadow$duplicate_cas), 500)
   expect_equal(sum(result$cas_shadow$shadow_status == "single"), 500)
   expect_identical(result$cas_shadow$shadow_accepted_dtxsid, result$cas_shadow$current_accepted_dtxsid)
+})
+
+test_that("shadow totals distinguish recovered conflicts from newly held identities", {
+  dir <- withr::local_tempdir()
+  rows <- tibble::tibble(chemical = c("T-305a tracer : 1,3,5", "FDP-S1047-12"), registry = c("7732-18-5", NA))
+  out <- shadow_run(rows, dir)
+  report <- readLines(file.path(dir, "status.md"))
+  expect_true(any(grepl("CAS evidence in shadow mode", report, fixed = TRUE)))
+  expect_true(any(grepl("Would hold 1", report, fixed = TRUE)))
+  expect_true(any(grepl("cas_shadow.csv", report, fixed = TRUE)))
+  expect_equal(sum(out$state$cas_shadow$would_accept), 1)
 })

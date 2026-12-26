@@ -214,6 +214,8 @@ comptoxr_cache_version <- function() as.character(utils::packageVersion("Comptox
 #' @return The state with `resolution_state`, `consensus_summary`,
 #'   `enrichment_cache`, `enrichment_failed`, and `script_baseline_state` added.
 #'   Shadow mode also adds `tie_shadow` as described in [run_curation_pipeline()].
+#'   With `options(concert.cas_evidence = "shadow")`, `cas_evidence` records
+#'   the source, extraction confidence and lookup result of each mapped field.
 #' @export
 stage_curate <- function(
   state,
@@ -496,7 +498,9 @@ cached_pubchem_pass <- function(df, state, desalt, cache_dir) {
 #' @inheritParams curate_headless
 #' @return The state with `resolution_state` and `consensus_summary` updated,
 #'   plus `unmatched_decisions`: a character vector naming any `review_picks`
-#'   or `row_flags` entries that matched no row.
+#'   or `row_flags` entries that matched no row. If the state includes
+#'   `cas_evidence`, `cas_shadow` compares the proposed and current identities
+#'   as described in [curate_iterate()].
 #' @export
 stage_review <- function(
   state,
