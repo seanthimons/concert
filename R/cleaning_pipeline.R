@@ -2633,39 +2633,38 @@ perform_unicode_qc <- function(df, skip_cols = NULL) {
   # Track rows with non-ASCII
   rows_with_issues <- integer()
   all_non_ascii_chars <- list()
+  non_ascii_pattern <- "[^\x01-\x7F]"
 
-  # Scan each character column
+  # Scan each character column. grepl() is FALSE for NA cells.
   for (col_name in char_cols) {
     col_data <- df[[col_name]]
+    hit_rows <- which(grepl(non_ascii_pattern, col_data))
+    if (length(hit_rows) == 0) {
+      next
+    }
+    rows_with_issues <- union(rows_with_issues, hit_rows)
 
-    # Find rows with non-ASCII in this column
-    for (row_idx in seq_along(col_data)) {
-      val <- col_data[row_idx]
+    # Split only the hit cells, keeping cell order and in-cell order
+    chars <- unlist(strsplit(col_data[hit_rows], ""), use.names = FALSE)
+    chars <- chars[grepl(non_ascii_pattern, chars)]
+    uchars <- unique(chars)
+    ucodes <- sprintf("U+%04X", vapply(uchars, utf8ToInt, integer(1), USE.NAMES = FALSE))
+    codepoints <- ucodes[match(chars, uchars)]
 
-      # Skip NA
-      if (is.na(val)) {
-        next
-      }
-
-      # Check for non-ASCII
-      if (grepl("[^\x01-\x7F]", val)) {
-        # Record row index (if not already recorded)
-        if (!(row_idx %in% rows_with_issues)) {
-          rows_with_issues <- c(rows_with_issues, row_idx)
-        }
-
-        # Extract non-ASCII characters from this value
-        non_ascii_found <- detect_non_ascii_chars(val)
-
-        # Merge into all_non_ascii_chars (accumulating counts)
-        for (codepoint in names(non_ascii_found)) {
-          if (codepoint %in% names(all_non_ascii_chars)) {
-            all_non_ascii_chars[[codepoint]]$count <- all_non_ascii_chars[[codepoint]]$count +
-              non_ascii_found[[codepoint]]$count
-          } else {
-            all_non_ascii_chars[[codepoint]] <- non_ascii_found[[codepoint]]
-          }
-        }
+    # Merge into all_non_ascii_chars in first-occurrence order (accumulating counts)
+    keys <- unique(codepoints)
+    counts <- as.numeric(tabulate(match(codepoints, keys), length(keys)))
+    first_pos <- match(keys, codepoints)
+    for (i in seq_along(keys)) {
+      key <- keys[i]
+      if (key %in% names(all_non_ascii_chars)) {
+        all_non_ascii_chars[[key]]$count <- all_non_ascii_chars[[key]]$count + counts[i]
+      } else {
+        all_non_ascii_chars[[key]] <- list(
+          char = chars[first_pos[i]],
+          codepoint = key,
+          count = counts[i]
+        )
       }
     }
   }
