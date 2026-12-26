@@ -172,3 +172,33 @@ test_that("strict verification blocks exports even with no pending rows, then pe
     logical(1)
   )))
 })
+
+test_that("strict verification queues missing recorded PubChem evidence until supplied", {
+  dir <- withr::local_tempdir()
+  input <- file.path(dir, "sample.csv")
+  writeLines(c("chemical,id", "Unknownone,1"), input)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(searchValue = query, dtxsid = NA_character_, preferredName = NA_character_, rank = NA_integer_)
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  run <- function() {
+    suppressWarnings(curate_headless(
+      input,
+      tag_map = list(chemical = "Name"),
+      header_row = 1L,
+      pubchem = TRUE,
+      strict = TRUE,
+      cache_dir = file.path(dir, "run"),
+      write_files = FALSE,
+      verbose = FALSE
+    ))
+  }
+  withr::local_options(concert.pubchem_evidence = list())
+  err <- expect_error(run(), class = "concert_verification_error")
+  expect_identical(err$recovery$query, "Unknownone")
+  withr::local_options(concert.pubchem_evidence = list(Unknownone = list(status = "no_hit")))
+  expect_equal(nrow(run()$recovery), 0L)
+})

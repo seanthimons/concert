@@ -160,6 +160,7 @@ pubchem_form_search <- function(query) {
   response <- httr2::request(ComptoxR::pubchem_server(url_only = TRUE)) |>
     httr2::req_url_path_append("compound/name/cids/JSON") |>
     httr2::req_body_form(name = query) |>
+    httr2::req_timeout(30) |>
     httr2::req_throttle(capacity = 4L, fill_time_s = 1) |>
     httr2::req_retry(max_tries = 4L, is_transient = function(resp) {
       httr2::resp_status(resp) %in% c(429, 500, 503, 504)
@@ -291,7 +292,7 @@ add_pubchem_candidates <- function(
     }
   }
 
-  queue_retry("pubchem", queries[statuses %in% c("error", "synonyms_error")])
+  queue_retry("pubchem", queries[statuses %in% c("error", "synonyms_error", "pending")])
   # unresolved_name_queries supplies one original name per eligible row.
   rows <- info$rows[keep]
   keys <- match(info$names[keep], queries)

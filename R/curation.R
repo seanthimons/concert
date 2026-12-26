@@ -1343,7 +1343,7 @@ search_failure_summary <- function(pipeline_result) {
     lookup = c("wqx_cas", "pubchem", "desalt", "resolver", "source_identifier"),
     n = c(
       failed_rows(wqx_review_columns(rs, "wqx_cas_lookup_status"), "unavailable"),
-      failed_rows("pubchem_lookup_status", c("error", "synonyms_error")),
+      failed_rows("pubchem_lookup_status", c("error", "synonyms_error", "pending")),
       failed_rows("parent_lookup_status", "error"),
       failed_rows("resolver_lookup_status", c("error", "unverified")),
       sum(pipeline_result$source_identifier_evidence$validation_status %in% "unavailable")

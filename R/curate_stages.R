@@ -302,11 +302,7 @@ stage_curate <- function(
       other_failures <- setdiff(failed, c("resolver", "resolver_ctx", "resolver_service"))
       if (
         (length(failed) && (offline_search() || isTRUE(getOption("concert.lookup_session")$strict))) ||
-        any(
-          failed %in%
-            c("source_identifier", "exact_name", "cichem", "cichem_conflict", "name_ties", "desalt", "isotope_names")
-        ) ||
-          (!is.null(chemical_cache_path("resolver")) && length(other_failures))
+          length(other_failures) > 0L
       ) {
         pipeline_result <- NULL
         retry_resolver <- FALSE
@@ -450,14 +446,7 @@ stage_curate <- function(
 }
 
 warn_degraded_search <- function(failures, reused = FALSE) {
-  degraded <- search_failure_message(
-    failures,
-    if (is.null(chemical_cache_path("resolver"))) {
-      "Rerun with refresh_cache = TRUE once the CompTox API recovers."
-    } else {
-      "Rerun to retry failed lookups after the service recovers."
-    }
-  )
+  degraded <- search_failure_message(failures, "Rerun to retry failed lookups after the service recovers.")
   if (!is.null(degraded)) {
     if (reused) {
       degraded <- paste("Reusing cached search with failed lookups.", degraded)
@@ -485,7 +474,7 @@ cached_pubchem_pass <- function(df, state, desalt, cache_dir) {
     path <- file.path(cache_dir, paste0("pubchem_", key, ".rds"))
     if (file.exists(path)) {
       evidence <- readRDS(path)
-      if (any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error"))) evidence <- NULL
+      if (any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error", "pending"))) evidence <- NULL
     }
   }
   df <- pubchem_pass(df, tags, state$clean_data, desalt, evidence)
