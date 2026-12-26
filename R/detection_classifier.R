@@ -419,19 +419,23 @@ combine_nonempty_columns <- function(df, cols) {
     return(value)
   }
 
+  # Trim and blank-to-NA per column, then keep each value once per row in
+  # column order. Vectorized by column; a row's values are never split on "; ".
+  values <- lapply(cols, function(col) {
+    value <- trimws(as.character(df[[col]]))
+    value[is.na(value) | !nzchar(value)] <- NA_character_
+    value
+  })
   result <- rep(NA_character_, n)
-  for (i in seq_len(n)) {
-    values <- character(0)
-    for (col in cols) {
-      value <- as.character(df[[col]][i])
-      if (!is.na(value) && nzchar(trimws(value))) {
-        values <- c(values, trimws(value))
-      }
-    }
-    values <- unique(values)
-    if (length(values) > 0) {
-      result[i] <- paste(values, collapse = "; ")
-    }
+  for (j in seq_along(values)) {
+    seen <- Reduce(`|`, lapply(values[seq_len(j - 1L)], function(v) (v == values[[j]]) %in% TRUE),
+      rep(FALSE, n))
+    keep <- !is.na(values[[j]]) & !seen
+    result[keep] <- ifelse(
+      is.na(result[keep]),
+      values[[j]][keep],
+      paste(result[keep], values[[j]][keep], sep = "; ")
+    )
   }
   result
 }
@@ -439,11 +443,14 @@ combine_nonempty_columns <- function(df, cols) {
 combine_reason_flags <- function(flags) {
   n <- if (length(flags) == 0) 0L else length(flags[[1]])
   result <- rep(NA_character_, n)
-  for (i in seq_len(n)) {
-    reasons <- names(flags)[vapply(flags, function(flag) isTRUE(flag[i]), logical(1))]
-    if (length(reasons) > 0) {
-      result[i] <- paste(reasons, collapse = "; ")
-    }
+  for (nm in names(flags)) {
+    # Only logical TRUE counts, matching isTRUE(flag[i]) per row.
+    hit <- is.logical(flags[[nm]]) & !is.na(flags[[nm]]) & flags[[nm]]
+    result[hit] <- ifelse(
+      is.na(result[hit]),
+      nm,
+      paste(result[hit], nm, sep = "; ")
+    )
   }
   result
 }
@@ -512,26 +519,16 @@ combine_tagged_values <- function(df, cols, row_ids) {
   }
 
   result <- rep(NA_character_, length(row_ids))
-  for (i in seq_along(row_ids)) {
-    row_id <- row_ids[i]
-    values <- character(0)
-    if (is.na(row_id) || row_id < 1 || row_id > nrow(df)) {
-      next
-    }
-    for (col in cols) {
-      if (!col %in% names(df)) {
-        next
-      }
-      value <- as.character(df[[col]][row_id])
-      if (!is.na(value) && nzchar(trimws(value))) {
-        values <- c(values, trimws(value))
-      }
-    }
-    values <- unique(values)
-    if (length(values) > 0) {
-      result[i] <- paste(values, collapse = "; ")
-    }
+  cols <- cols[cols %in% names(df)]
+  valid <- !is.na(row_ids) & row_ids >= 1 & row_ids <= nrow(df)
+  if (length(cols) == 0 || !any(valid)) {
+    return(result)
   }
+  # as.integer() truncates like base `[`, and tibbles reject fractional rows.
+  result[valid] <- combine_nonempty_columns(
+    df[as.integer(row_ids[valid]), cols, drop = FALSE],
+    cols
+  )
   result
 }
 

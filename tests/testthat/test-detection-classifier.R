@@ -161,3 +161,62 @@ test_that("source result_flag is rejected", {
 test_that("classify_detection_events is exported by the package namespace", {
   expect_true("classify_detection_events" %in% getNamespaceExports("concert"))
 })
+
+test_that("combine_nonempty_columns trims, keeps first occurrence per row, and never splits on '; '", {
+  df <- tibble::tibble(
+    a = c(" x ", NA, "", "  ", "a; b", "f", "1"),
+    b = c("x", "y", NA, " ", "c", "f", 1),
+    c = c("z", "y", "q", NA, "a", "f", "1")
+  )
+  expect_identical(
+    combine_nonempty_columns(df, c("a", "b", "c")),
+    c("x; z", "y", "q", NA, "a; b; c; a", "f", "1")
+  )
+  expect_identical(combine_nonempty_columns(df, character(0)), rep(NA_character_, 7))
+  expect_identical(combine_nonempty_columns(df, "a")[1:4], c("x", NA, NA, NA))
+  expect_identical(combine_nonempty_columns(df[0, ], c("a", "b")), character(0))
+})
+
+test_that("combine_nonempty_columns takes factors, Dates and numerics as element-wise text", {
+  df <- tibble::tibble(
+    f = factor(c("lvl", NA)),
+    d = as.Date(c("2020-01-02", "2020-01-02")),
+    n = c(1.5, 1e-20),
+    n2 = c(1.5, 1)
+  )
+  expect_identical(combine_nonempty_columns(df, c("f", "d")), c("lvl; 2020-01-02", "2020-01-02"))
+  expect_identical(combine_nonempty_columns(df, c("n", "n2")), c("1.5", "1e-20; 1"))
+})
+
+test_that("combine_tagged_values skips missing columns, returns NA for NA or out-of-range row ids, and expands repeats", {
+  df <- tibble::tibble(q1 = c("A", NA, "B"), q2 = c("A", "C", NA))
+  expect_identical(
+    combine_tagged_values(df, c("q1", "q2", "missing"), c(1, 2, NA, 0, 4, 3, 3)),
+    c("A", "C", NA, NA, NA, "B", "B")
+  )
+  expect_identical(combine_tagged_values(df, c("nope", "q2"), 2), "C")
+  expect_identical(combine_tagged_values(df, c("q1", "q2"), c(1, 2.7, 3.2)), c("A", "C", NA))
+  expect_identical(combine_tagged_values(df, c("nope"), c(1, 2)), c(NA_character_, NA_character_))
+  expect_identical(combine_tagged_values(df, character(0), 1:3), rep(NA_character_, 3))
+  expect_identical(combine_tagged_values(df, c("q1", "q2"), integer(0)), character(0))
+})
+
+test_that("combine_nonempty_columns on 40k rows x 3 columns runs well under the old loop time", {
+  skip_on_cran()
+  # Old per-row loop: about 6 s on this machine for this input. New: about 0.04 s.
+  # Ceiling leaves room for slow CI and is still far below the old time.
+  n <- 40000L
+  df <- tibble::tibble(
+    a = rep(c(NA, " x ", "y; z", "x"), length.out = n),
+    b = rep(c("x", "", "w"), length.out = n),
+    c = rep(c("q", "x", NA), length.out = n)
+  )
+  elapsed <- system.time(combine_nonempty_columns(df, c("a", "b", "c")))[["elapsed"]]
+  expect_lt(elapsed, 2)
+})
+
+test_that("combine_reason_flags joins TRUE reasons per row in flag order and ignores NA and non-logical flags", {
+  flags <- list(a = c(TRUE, NA, FALSE, TRUE), b = c(FALSE, TRUE, FALSE, TRUE), c = c(1, 1, 0, 0))
+  expect_identical(combine_reason_flags(flags), c("a", "b", NA, "a; b"))
+  expect_identical(combine_reason_flags(list()), character(0))
+})
