@@ -43,6 +43,7 @@ chemi_standardizations <- function(
     }
     return(answers)
   }
+  rejected <- logical(length(smiles))
   width <- 2L
   pool <- curl::new_pool(total_con = width, host_con = width, multiplex = FALSE)
   req <- httr2::request(endpoint) |>
@@ -65,6 +66,7 @@ chemi_standardizations <- function(
           pause <<- if (is.finite(seconds)) max(pause, seconds, 1) else Inf
         }
         if (response$status_code != 200L) {
+          rejected[i] <<- response$status_code %in% c(400L, 413L, 422L)
           return(NULL)
         }
         answers[[i]] <<- tryCatch(parse_components(response$content), error = identity)
@@ -78,7 +80,7 @@ chemi_standardizations <- function(
     if (length(files)) {
       lapply(window[!failed], save_answer)
     }
-    if (all(failed) || pause > 5 || window[length(window)] == pending[length(pending)]) {
+    if (all(failed & !rejected[window]) || pause > 5 || window[length(window)] == pending[length(pending)]) {
       break
     }
     if (pause > 0) {

@@ -133,3 +133,19 @@ test_that("a long Chemi retry interval leaves unstarted requests retryable", {
   expect_equal(nrow(run()$recovery), 0L)
   expect_equal(requests, 37L)
 })
+
+test_that("a window of rejected structures does not starve later workflows", {
+  run <- chemi_review_fixture(withr::local_tempdir(), 10L)
+  requests <- 0L
+  local_mocked_bindings(
+    multi_add = function(handle, done, ...) {
+      requests <<- requests + 1L
+      done(list(status_code = if (requests <= 16L) 422L else 200L, content = charToRaw("[]")))
+    },
+    multi_run = function(...) NULL,
+    .package = "curl"
+  )
+  out <- suppressWarnings(run())
+  expect_equal(nrow(out$recovery), 16L)
+  expect_equal(sum(out$data$parent_status_ms_ready == "no_parent"), 2L)
+})
