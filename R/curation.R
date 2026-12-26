@@ -1724,6 +1724,7 @@ run_curation_pipeline <- function(
   )
   held <- !is.na(conflicts)
   resolved_df$.resolution_reason[held] <- conflicts[held]
+  resolved_df <- assess_identity_quality(resolved_df, column_tags)
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
   elapsed("mapping and consensus")

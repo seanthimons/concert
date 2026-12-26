@@ -52,8 +52,7 @@ name_advisories <- function(state) {
       }
       formula <- is_formula_name(trimws(x))
       mixture <- mixture_keyword(x)
-      generic <- tolower(trimws(x)) %in%
-        c("fragrance", "perfume", "parfum", "surfactant", "pigment", "proprietary", "flavor", "colourant", "colorant")
+      generic <- generic_description(x)
       hazard <- vapply(extract_hazard_warnings(x), paste, character(1), collapse = "; ")
       idx <- match(values, x)
       keep <- which((formula | mixture | generic | nzchar(hazard))[idx])

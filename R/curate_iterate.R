@@ -272,8 +272,13 @@ pending_rows <- function(state, group_review = FALSE) {
   source_review <- Reduce(`|`, source)
   # VERIFIED is not a scope decision; only FOLLOW-UP/BAD disposition scope work (#110).
   dispositioned <- rs$row_flag %in% c("FOLLOW-UP", "BAD")
-  scope_review <- !dispositioned & (scope$scope | scope$conflict | scope$stale | source_review |
-    wqx_correspondence_blockers(rs))
+  scope_review <- !dispositioned &
+    (scope$scope |
+      scope$conflict |
+      scope$stale |
+      source_review |
+      quality_review_rows(rs) |
+      wqx_correspondence_blockers(rs))
   # Split children share original_row_id, so drift matches on the part index too.
   row_key <- function(x) paste(as.integer(identity_col(x, "original_row_id")),
     as.integer(identity_col(x, "multi_analyte_part_index")))
@@ -349,6 +354,8 @@ pending_rows <- function(state, group_review = FALSE) {
     row_index = if ("original_row_id" %in% names(rs)) as.integer(rs$original_row_id[idx]) else idx,
     review_group = if (group_review) review_group_ids(state, idx),
     pending_type = pending_type,
+    verification_status = candidate_field("verification_status"),
+    verification_reason = candidate_field("verification_reason"),
     name = name_vals,
     casrn = cas_vals,
     consensus_status = status[idx],
@@ -393,6 +400,8 @@ empty_pending <- function() {
   tibble::tibble(
     row_index = integer(),
     pending_type = character(),
+    verification_status = character(),
+    verification_reason = character(),
     name = character(),
     casrn = character(),
     consensus_status = character(),

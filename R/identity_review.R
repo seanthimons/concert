@@ -1,5 +1,5 @@
 # Accepted identity policy is separate from lookup consensus.
-identity_policy_version <- function() "1"
+identity_policy_version <- function() "2"
 
 identity_col <- function(df, name, default = NA_character_) {
   df[[name]] %||% rep(default, nrow(df))
@@ -123,6 +123,7 @@ identity_review_state <- function(df) {
     excluded = flag %in% "BAD",
     incoming_review = identity_col(df, "needs_review", FALSE) %in% TRUE,
     unresolved_scope = scope$scope,
+    identity_verification = quality_review_rows(df),
     source_conflict = scope$conflict,
     stale_scope_decision = scope$stale,
     source_identifier_invalid = source$invalid,
