@@ -37,6 +37,8 @@ enclosures such as Tryptophan-P-1 follow ordinary annotation stripping.
 Single-digit charges with a preceding or following sign are also protected.
 Isomer labels (e.g. "alpha", "cis", "E", "THNA isomer") and technical
 grade or mixture qualifiers are kept because they can identify distinct substances.
+Carbon ranges, stoichiometric ratios, salt, hydrate and free-form labels,
+and family descriptions such as "insoluble compounds" also stay in the name.
 Numeric comma lists ending in a hyphen (e.g. 1,3- or 2,4,6-) are protected
 as positional locants, not charges. Comma spacing affects recognition only;
 single locants, primed locants, and general structural-name parsing are not

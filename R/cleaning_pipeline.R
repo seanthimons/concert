@@ -64,11 +64,50 @@ is_identity_qualifier <- function(content) {
     stringr::str_detect(normalized, CHARGE_PATTERN)
 }
 
+# Shared by enclosure, split and review checks. Keep scope in the source
+# name so exact searches and review evidence use the same complete query.
+CARBON_RANGE_PATTERN <- r"((?i)\bc\s*-?\s*\d{1,2}\s*(?:-|to)\s*(?:c\s*-?\s*)?\d{1,2}\b(?!\s*,\s*\d+\s*-[a-z]))"
+RATIO_PATTERN <- r"(\b\d+(?:\s*:\s*\d+)+\b)"
+FAMILY_PATTERN <- r"((?i)\b(?:compounds|oxides|salts|(?:and|or) (?:its |their )?(?:\w+ )?(?:derivatives|esters))\b)"
+HYDRATE_PATTERN <- r"((?i)\b(?:anhydrous|(?:hemi|mono|di|tri|tetra|penta|hexa|hepta|octa|nona|deca|dodeca)?hydrate[ds]?)\b)"
+SALT_SUFFIX <- paste(
+  c(
+    "hydrogen fumarate",
+    "acid tartrate",
+    "hydrochloride",
+    "hydrobromide",
+    "methanesulfonate",
+    "sulphate",
+    "sulfate",
+    "embonate",
+    "pamoate",
+    "mesylate",
+    "maleate",
+    "lactate",
+    "tartrate",
+    "fumarate",
+    "phosphate",
+    "citrate",
+    "acetate",
+    "chloride",
+    "bromide",
+    "sodium",
+    "potassium"
+  ),
+  collapse = "|"
+)
+HYDROHALIDE_PATTERN <- r"((?i)\b(?:di|tri)?hydro(?:chloride|bromide)\b)"
+COUNTERION_PATTERN <- r"((?i)\b(?:di|tri|tetra)?(?:sodium|potassium|lithium|magnesium|calcium|ammonium)\b)"
+SALT_PATTERN <- paste0("(?i)\\b(?:salt|", SALT_SUFFIX, ")\\b|", HYDROHALIDE_PATTERN)
+FORM_PATTERN <- paste(c(HYDRATE_PATTERN, SALT_PATTERN, r"((?i)\bfree[- ](?:base|acid)\b)"), collapse = "|")
+SCOPE_PATTERN <- paste(c(FAMILY_PATTERN, CARBON_RANGE_PATTERN, RATIO_PATTERN, FORM_PATTERN), collapse = "|")
+FORM_FRAGMENT <- paste0("^(?:", SCOPE_PATTERN, "|(?i:[a-z-]+ salt))$")
+
 # Preserve reporting-basis text without asserting individual-congener identity.
 # Any recognized token protects the whole enclosure, including annotation text.
 is_protected_enclosure <- function(content) {
   is_identity_qualifier(content) |
-    stringr::str_detect(content, "^\\d+(?:\\s*:\\s*\\d+)+$") |
+    stringr::str_detect(content, SCOPE_PATTERN) |
     stringr::str_detect(content, PCB_REPORTING_BASIS_PATTERN)
 }
 
@@ -544,7 +583,7 @@ precheck_isotope_shortcodes <- function(df, name_cols, isotope_lookup) {
 #' Single source of truth shared by \code{precheck_multi_analyte()},
 #' \code{flag_multi_analyte()}, and \code{suggest_multi_analyte_parts()} so the
 #' three stay in lockstep. Matches naked \code{ + } (not in parens) and
-#' \code{ and } anywhere, plus \code{ & } and \code{ / } only when the separator
+#' \code{ and } except salt-family phrases, plus \code{ & } and \code{ / } only when the separator
 #' is not inside a parenthetical group -- so "endosulfan (alpha & beta)" is left
 #' intact while "acetone & ethanol" and "toluene / benzene" split. All
 #' separators require flanking whitespace, which excludes units and ratios such
@@ -552,7 +591,7 @@ precheck_isotope_shortcodes <- function(df, name_cols, isotope_lookup) {
 #' @return Single Perl-compatible regex string.
 #' @keywords internal
 multi_analyte_separator_pattern <- function() {
-  "(?<!\\()\\s\\+\\s(?!\\))|(?i)\\s+and\\s+|\\s&\\s(?![^()]*\\))|\\s/\\s(?![^()]*\\))"
+  "(?<!\\()\\s\\+\\s(?!\\))|(?i)\\s+and\\s+(?!(?:its |their )?(?:\\w+ )?salts\\b)|\\s&\\s(?![^()]*\\))|\\s/\\s(?![^()]*\\))"
 }
 
 # Conservative extra detection for three or more unspaced chemical-name parts.
@@ -1069,6 +1108,8 @@ detect_multi_cas <- function(df, tag_map) {
 #' Single-digit charges with a preceding or following sign are also protected.
 #' Isomer labels (e.g. "alpha", "cis", "E", "THNA isomer") and technical
 #' grade or mixture qualifiers are kept because they can identify distinct substances.
+#' Carbon ranges, stoichiometric ratios, salt, hydrate and free-form labels,
+#' and family descriptions such as "insoluble compounds" also stay in the name.
 #' Numeric comma lists ending in a hyphen (e.g. 1,3- or 2,4,6-) are protected
 #' as positional locants, not charges. Comma spacing affects recognition only;
 #' single locants, primed locants, and general structural-name parsing are not
@@ -1621,6 +1662,10 @@ split_synonyms <- function(df, name_cols, tag_map) {
     # Plausibility gate: a fragment that cannot stand alone as a chemical name
     # means the cell was one name, not a synonym list.
     if (length(parts) > 1 && any(nchar(parts) < 4 | stringr::str_detect(parts, SYNONYM_IMPLAUSIBLE_PART))) {
+      return(name)
+    }
+    # A trailing form fragment qualifies the preceding name.
+    if (length(parts) > 1 && any(stringr::str_detect(parts[-1L], FORM_FRAGMENT))) {
       return(name)
     }
     parts
@@ -2823,18 +2868,16 @@ run_cleaning_pipeline_masked <- function(
             df_name <- quality_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- quality_result$audit_trail
 
-            salt_result <- strip_salt_references(df_name, name_cols_inner)
-            df_name <- salt_result$cleaned_data
-            local_audits[[length(local_audits) + 1]] <- salt_result$audit_trail
-
             unspec_result <- strip_terminal_unspecified(df_name, name_cols_inner)
             df_name <- unspec_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- unspec_result$audit_trail
 
             if (!is.null(reference_lists_inner$strip_terms)) {
-              # The quality step already handled these defaults with the technical suffix intact.
+              # Do not let legacy defaults erase technical suffixes or salt families.
               terms <- reference_lists_inner$strip_terms
-              redundant <- terms$source %in% "app_default" & terms$term %in% c("technical", "grade")
+              redundant <- terms$source %in%
+                "app_default" &
+                terms$term %in% c("technical", "grade", "and its salts", "and its \\w+ salts")
               strip_ref_result <- strip_reference_terms(df_name, name_cols_inner, terms[!redundant, , drop = FALSE])
               df_name <- strip_ref_result$cleaned_data
               local_audits[[length(local_audits) + 1]] <- strip_ref_result$audit_trail

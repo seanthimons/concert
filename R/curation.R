@@ -1451,6 +1451,8 @@ search_failure_message <- function(summary, hint) {
 #'
 #' Each normalized CAS number and DTXSID pair counts once per row in
 #' consensus and QC, even when supplied, extracted or found through a name.
+#' A class or form that disagrees with the lookup evidence requires a scoped
+#' identity decision before a candidate can become an accepted identity.
 #' All mapped lookup fields remain available for audit. A separate name
 #' match still corroborates a CAS hit and conflicting DTXSIDs still disagree.
 #'
@@ -1815,7 +1817,7 @@ run_curation_pipeline <- function(
   }
 
   # Stage 5: Initialize resolution state
-  resolved_df <- init_resolution_state(classified_df)
+  resolved_df <- mark_identity_scope(init_resolution_state(classified_df), column_tags, dtxsid_cols)
   conflicts <- cas_conflict_reasons(
     resolved_df,
     dtxsid_cols,

@@ -335,13 +335,7 @@ add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
 
   # Whole terminal expressions only. Keep isotope labels, hydrates and any
   # remaining name components for review; prefix salts need manual handling.
-  suffix <- paste(c("hydrogen fumarate", "acid tartrate", "hydrochloride",
-                    "hydrobromide", "methanesulfonate", "sulphate", "sulfate",
-                    "embonate", "pamoate", "mesylate", "maleate", "lactate",
-                    "tartrate", "fumarate", "phosphate", "citrate", "acetate",
-                    "chloride", "bromide",
-                    "sodium", "potassium"), collapse = "|")
-  pattern <- paste0("(?i)\\s+(?:", suffix, ")$")
+  pattern <- paste0("(?i)\\s+(?:", SALT_SUFFIX, ")$")
   query <- queries_info$names
   eligible <- !is.na(query) & grepl(pattern, query, perl = TRUE)
   rows <- rows[eligible]

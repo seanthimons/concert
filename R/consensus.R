@@ -766,7 +766,7 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
   # The reviewer overrode the hold; its reason no longer describes the row (#127).
   if (
     !is_wqx_evidence &&
-      df$.resolution_reason[row_idx] %in% c(EXACT_CAS_HOLD, QUALIFIED_CAS_HOLD, QUALIFIER_FALLBACK_HOLD)
+      df$.resolution_reason[row_idx] %in% c(EXACT_CAS_HOLD, SCOPE_CAS_HOLD, QUALIFIED_CAS_HOLD, QUALIFIER_FALLBACK_HOLD)
   ) {
     df$consensus_status[row_idx] <- "manual"
   }
@@ -862,9 +862,10 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
   name_cols <- names(column_tags)[column_tags == "Name"]
   # Older runs moved isomer labels into formula_extract_* during cleaning.
   fields <- intersect(c(name_cols, paste0("formula_extract_", name_cols)), names(df))
-  qualified <- rep(FALSE, length(rows))
+  qualified <- scoped <- rep(FALSE, length(rows))
   for (field in fields) {
     qualified <- qualified | stringr::str_detect(df[[field]][rows], ISOMER_OR_GRADE_PATTERN) %in% TRUE
+    scoped <- scoped | grepl(SCOPE_PATTERN, df[[field]][rows], perl = TRUE)
   }
   cas_cols <- names(column_tags)[column_tags == "CASRN"]
   first_id <- rep(NA_character_, length(rows))
@@ -879,16 +880,18 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
     has_cas <- has_cas | (from_cas & !is.na(id))
     has_exact <- has_exact | (exact & !is.na(id))
     # Other fields can disagree even when the exact name and CAS agree.
-    id[!qualified & !from_cas & !exact] <- NA_character_
+    id[!qualified & !scoped & !from_cas & !exact] <- NA_character_
     first_id <- dplyr::coalesce(first_id, id)
     conflict <- conflict | (!is.na(id) & id != first_id)
   }
   reason[rows[has_cas & conflict & has_exact]] <- EXACT_CAS_HOLD
+  reason[rows[has_cas & conflict & scoped]] <- SCOPE_CAS_HOLD
   reason[rows[has_cas & conflict & qualified]] <- QUALIFIED_CAS_HOLD
   reason
 }
 
 EXACT_CAS_HOLD <- "held: exact name and CAS lookup identify different substances"
+SCOPE_CAS_HOLD <- "held: chemical form or scope with conflicting CAS evidence"
 QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS evidence"
 
 #' Classify disagree rows as auto-resolved, suggested, or leave as disagree
@@ -902,7 +905,7 @@ QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS 
 #' Rows are also held as disagree, with the reason in `.resolution_reason`,
 #' when WQX name evidence conflicts with the DTXSID candidates, when a stripped
 #' name lacks CAS confirmation, when a CAS hit conflicts with an exact Name hit
-#' or another match for an isomer or technical grade, or when a
+#' or another match for a chemical form, family, isomer or technical grade, or when a
 #' would-be suggestion's name has token Jaccard similarity below 0.5 with the input
 #' (or either name is missing)
 #' (see [name_token_similarity()]). Held rows are never bulk-accepted.
@@ -928,7 +931,7 @@ classify_auto_resolve <- function(
   suggest_threshold = 0.70
 ) {
   classify_scored_candidates(
-    resolution_state,
+    mark_identity_scope(resolution_state, column_tags, dtxsid_cols),
     enrichment_cache,
     dtxsid_cols,
     column_tags,
@@ -1139,7 +1142,7 @@ accept_all_suggestions <- function(df, dtxsid_cols) {
 #' A row is listed when any of these holds:
 #'   - WQX name evidence conflicts with the DTXSID candidates;
 #'   - a CAS hit conflicts with an exact Name hit or another match for an
-#'     isomer or technical grade;
+#'     isomer, technical grade, chemical form or family;
 #'   - the accepted candidate's preferred name has token Jaccard similarity below
 #'     0.5 with the input name, or either name is missing
 #'     (see [name_token_similarity()]);
