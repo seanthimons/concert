@@ -1,5 +1,5 @@
 # Accepted identity policy is separate from lookup consensus.
-identity_policy_version <- function() "4"
+identity_policy_version <- function() "5"
 
 identity_col <- function(df, name, default = NA_character_) {
   df[[name]] %||% rep(default, nrow(df))
@@ -28,14 +28,34 @@ qualified_nutrient_rows <- function(df) {
   fraction & identity_col(df, "consensus_dtxsid") %in% qualified_nutrient_dtxsids()
 }
 
+# A chain length qualifies an alkyl group but cannot identify what it is
+# attached to. More specific substances can share that range.
+family_description <- function(x) {
+  grepl(FAMILY_PATTERN, x, perl = TRUE) |
+    grepl(r"((?i)^alkyl[ (\[]*[)\]]*$)", sub(CARBON_RANGE_PATTERN, "", x, perl = TRUE), perl = TRUE)
+}
+
+# Registry names may move the range ahead of the alkyl group. Require all
+# substituents and the counterion to correspond. Check the bounds separately.
+family_label <- function(x) {
+  x <- sub(CARBON_RANGE_PATTERN, "RANGE", x, perl = TRUE)
+  x <- sub(
+    r"(^quaternary ammonium compounds,\s*([a-z]+)[ -]+RANGE[ -]+alkyl([a-z]+),?\s+([a-z]+)$)",
+    r"(RANGE-alkyl\1\2ammonium \3)",
+    x,
+    perl = TRUE
+  )
+  gsub("[[:space:]]+", "", x)
+}
+
 # Compare complete source names with the preferred labels of actual lookup
 # candidates. A CAS lookup can corroborate a parent without identifying its
 # salt, and an exact synonym may still describe a narrower substance.
 scope_mismatch <- function(source, preferred) {
-  source <- tolower(source)
-  preferred <- tolower(preferred)
-  family <- grepl(FAMILY_PATTERN, source, perl = TRUE)
-  conflict <- family & (is.na(preferred) | trimws(source) != trimws(preferred))
+  source <- tolower(gsub("[\u200b\u00ad]", "", source))
+  preferred <- tolower(gsub("[\u200b\u00ad]", "", preferred))
+  family <- family_description(source)
+  conflict <- family & (is.na(preferred) | family_label(source) != family_label(preferred))
 
   # Compare each qualifier independently, allowing spacing and C12-C16.
   for (pattern in c(CARBON_RANGE_PATTERN, RATIO_PATTERN, HYDRATE_PATTERN, HYDROHALIDE_PATTERN)) {
@@ -78,13 +98,13 @@ mark_identity_scope <- function(df, tags, fields) {
   for (col in intersect(names(tags)[unlist(tags) == "Name"], names(df))) {
     source <- as.character(df[[col]])
     rows <- which(
-      grepl(SCOPE_PATTERN, source, perl = TRUE) & !identity_col(df, "identity_scope_reviewed", FALSE) %in% TRUE
+      grepl(REVIEW_SCOPE_PATTERN, source, perl = TRUE) & !identity_col(df, "identity_scope_reviewed", FALSE) %in% TRUE
     )
     if (!length(rows)) {
       next
     }
     value <- source[rows]
-    family <- grepl(FAMILY_PATTERN, value, perl = TRUE)
+    family <- family_description(value)
     found <- rep(FALSE, length(rows))
     conflict <- df$consensus_status[rows] %in% "disagree"
     for (field in fields) {

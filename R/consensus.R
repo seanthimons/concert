@@ -865,7 +865,7 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
   qualified <- scoped <- rep(FALSE, length(rows))
   for (field in fields) {
     qualified <- qualified | stringr::str_detect(df[[field]][rows], ISOMER_OR_GRADE_PATTERN) %in% TRUE
-    scoped <- scoped | grepl(SCOPE_PATTERN, df[[field]][rows], perl = TRUE)
+    scoped <- scoped | grepl(REVIEW_SCOPE_PATTERN, df[[field]][rows], perl = TRUE)
   }
   cas_cols <- names(column_tags)[column_tags == "CASRN"]
   first_id <- rep(NA_character_, length(rows))

@@ -140,7 +140,7 @@ test_that("scores cannot choose a different chemical form over conflicting CAS e
   expect_true(all(out$consensus_status == "disagree"))
   expect_true(all(is.na(out$.suggested_column)))
   expect_match(out$.resolution_reason, "^held: .*CAS", all = TRUE)
-  expect_identical(out$identity_scope, rep("unknown", 4))
+  expect_identical(out$identity_scope, c("unknown", "class", "unknown", "unknown"))
 })
 
 test_that("matching counterions and combined forms stay distinct from a different salt or parent", {

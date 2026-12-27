@@ -99,8 +99,12 @@ SALT_SUFFIX <- paste(
 HYDROHALIDE_PATTERN <- r"((?i)\b(?:di|tri)?hydro(?:chloride|bromide)\b)"
 COUNTERION_PATTERN <- r"((?i)\b(?:di|tri|tetra)?(?:sodium|potassium|lithium|magnesium|calcium|ammonium)\b)"
 SALT_PATTERN <- paste0("(?i)\\b(?:salt|", SALT_SUFFIX, ")\\b|", HYDROHALIDE_PATTERN)
-FORM_PATTERN <- paste(c(HYDRATE_PATTERN, SALT_PATTERN, r"((?i)\bfree[- ](?:base|acid)\b)"), collapse = "|")
+# A counterion can be a form on its own. A complete alternate name
+# containing it, such as (Hydrogen Chloride), is still an alias.
+ENCLOSED_SALT <- paste0("(?i)^(?:", SALT_SUFFIX, ")$|\\bsalt\\b|", HYDROHALIDE_PATTERN)
+FORM_PATTERN <- paste(c(HYDRATE_PATTERN, ENCLOSED_SALT, r"((?i)\bfree[- ](?:base|acid)\b)"), collapse = "|")
 SCOPE_PATTERN <- paste(c(FAMILY_PATTERN, CARBON_RANGE_PATTERN, RATIO_PATTERN, FORM_PATTERN), collapse = "|")
+REVIEW_SCOPE_PATTERN <- paste(SCOPE_PATTERN, SALT_PATTERN, sep = "|")
 FORM_FRAGMENT <- paste0("^(?:", SCOPE_PATTERN, "|(?i:[a-z-]+ salt))$")
 
 # Preserve reporting-basis text without asserting individual-congener identity.
@@ -1514,7 +1518,7 @@ PROTECTED_NAME_SPANS <- paste(
   r"(\([^()]*\)|\[[^\[\]]*\])",
   r"(\b(?:chemical|grade|tech|technical|pure|purif\w*)\b)",
   r"(\b(?:and |or )?(?:its |their )?(?:[a-z-]+ )?(?:salts?|compounds|oxides)\b)",
-  SCOPE_PATTERN,
+  REVIEW_SCOPE_PATTERN,
   sep = "|"
 )
 
