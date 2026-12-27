@@ -29,14 +29,22 @@ review_group_ids <- function(state, idx) {
     function(x) is.null(attributes(x)) && typeof(x) %in% c("character", "integer", "logical", "double"),
     logical(1)
   )
+  # A scope hold on one row adds this optional column to the whole table.
+  # Keep earlier group keys for rows where no scope evidence was added.
+  hash_key <- function(row) {
+    if (identical(row[["identity_scope"]], NA_character_)) {
+      row$identity_scope <- NULL
+    }
+    digest::digest(row, algo = "sha256")
+  }
   if (length(cols) && all(plain)) {
     hashes <- character(length(first))
     for (batch in split(seq_along(first), ceiling(seq_along(first) / 256L))) {
       rows <- purrr::transpose(lapply(cols, `[`, first[batch]))
-      hashes[batch] <- vapply(rows, digest::digest, character(1), algo = "sha256", USE.NAMES = FALSE)
+      hashes[batch] <- vapply(rows, hash_key, character(1), USE.NAMES = FALSE)
     }
   } else {
-    hashes <- vapply(first, function(i) digest::digest(lapply(cols, `[[`, i), algo = "sha256"), character(1))
+    hashes <- vapply(first, function(i) hash_key(lapply(cols, `[[`, i)), character(1))
   }
   hashes[groups]
 }
