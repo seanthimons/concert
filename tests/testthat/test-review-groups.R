@@ -98,3 +98,37 @@ test_that("grouped rejections survive harmonization and stale keys block complet
   expect_false(file.exists(file.path(dir, "mapping.csv")))
   expect_false(curate_iterate(file, group_review = TRUE, check_lock = TRUE)$done)
 })
+
+test_that("grouped flags keep their scope across batch boundaries, duplicates and reordered inputs", {
+  dir <- withr::local_tempdir()
+  file <- file.path(dir, "decisions.R")
+  input <- file.path(dir, "input.csv")
+  sites <- c(sprintf("site%03d", seq_len(520)), "site256", "site257")
+  write_input <- function(values) writeLines(c("chemical,site", paste0("Unmatchedname,", values)), input)
+  write_input(sites)
+  writeLines(
+    c(sprintf("input_path <- %s", deparse(input)), 'tag_map <- list(chemical = "Name")', "header_row <- 1L"),
+    file
+  )
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = bulk_no_hits,
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  run <- function() curate_iterate(file, group_review = TRUE, verbose = FALSE)
+  keys <- run()$pending$review_group
+  expect_length(unique(keys), 520L)
+  expect_identical(keys[521:522], keys[256:257])
+  write_input(rev(sites))
+  cat(
+    sprintf(
+      '\nrow_flags <- data.frame(name="Unmatchedname", review_group="%s", flag="BAD", reason="wrong site")\n',
+      keys[257]
+    ),
+    file = file,
+    append = TRUE
+  )
+  replay <- run()
+  expect_identical(which(replay$state$resolution_state$row_flag == "BAD"), which(rev(sites) == "site257"))
+  expect_identical(replay$pending$review_group, rev(keys)[rev(sites) != "site257"])
+})

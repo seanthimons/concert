@@ -22,7 +22,22 @@ review_group_ids <- function(state, idx) {
   groups <- vctrs::vec_group_id(key)
   first <- which(!duplicated(groups))
   cols <- as.list(key[sort(names(key))])
-  hashes <- vapply(first, function(i) digest::digest(lapply(cols, `[[`, i), algo = "sha256"), character(1))
+  # Transpose bounded batches to preserve the exact named list used for
+  # persisted decisions. Classed columns require their own [[ methods.
+  plain <- vapply(
+    cols,
+    function(x) is.null(attributes(x)) && typeof(x) %in% c("character", "integer", "logical", "double"),
+    logical(1)
+  )
+  if (all(plain)) {
+    hashes <- character(length(first))
+    for (batch in split(seq_along(first), ceiling(seq_along(first) / 256L))) {
+      rows <- purrr::transpose(lapply(cols, `[`, first[batch]))
+      hashes[batch] <- vapply(rows, digest::digest, character(1), algo = "sha256", USE.NAMES = FALSE)
+    }
+  } else {
+    hashes <- vapply(first, function(i) digest::digest(lapply(cols, `[[`, i), algo = "sha256"), character(1))
+  }
   hashes[groups]
 }
 
@@ -48,7 +63,9 @@ similarity_groups <- function(state) {
   low$position <- NULL
   # This is a ranking hint only. Never split registry names or confirm a match here.
   parts <- strsplit(tolower(low$name), ";|,[[:space:]]+")
-  alias <- vapply(seq_along(parts), function(i) tolower(low$preferred_name[i]) %in% trimws(parts[[i]]), logical(1))
+  owner <- rep(seq_along(parts), lengths(parts))
+  matches <- trimws(unlist(parts, use.names = FALSE)) == tolower(low$preferred_name)[owner]
+  alias <- tabulate(owner[which(matches)], nbins = length(parts)) > 0L
   low$priority <- ifelse(alias, "low", "medium")
   summarize_review_groups(low)
 }
