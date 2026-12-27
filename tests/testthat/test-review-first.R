@@ -286,3 +286,27 @@ test_that("deferred PubChem runs while independent structure requests are in fli
   expect_identical(serial$state$resolution_state, out$state$resolution_state)
   expect_identical(serial$pending, out$pending)
 })
+
+test_that("a complete early pending CSV is available before grouped reports and PubChem", {
+  dir <- withr::local_tempdir()
+  path <- file.path(dir, "early-review")
+  csv <- file.path(path, "pending.csv")
+  file <- review_first_fixture(dir, function(...) tibble::tibble(cid = 10L))
+  preview <- NULL
+  grouped <- FALSE
+  result <- withCallingHandlers(
+    curate_iterate(file, group_review = TRUE, defer_pubchem = TRUE),
+    message = function(m) {
+      if (startsWith(conditionMessage(m), "[iterate] Pending CSV available")) {
+        preview <<- readLines(csv)
+        grouped <<- file.exists(file.path(path, "review_groups.csv"))
+      }
+    }
+  )
+  expect_identical(preview, readLines(csv))
+  expect_false(grouped)
+  expect_false("review_group" %in% names(utils::read.csv(csv)))
+  early <- utils::read.csv(file.path(path, "review_groups.csv"))
+  expect_false(identical(early$review_group, result$pending$review_group))
+  expect_identical(result$pending$pubchem_lookup_status, "hit")
+})

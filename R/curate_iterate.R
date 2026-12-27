@@ -244,11 +244,31 @@ pending_option_text <- function(df, rows, dtxsid_cols) {
   text
 }
 
-pending_rows <- function(state, group_review = FALSE) {
+# The flat queue does not depend on group keys. Publish it as one complete
+# file before computing keys or writing the other preliminary reports.
+publish_pending_csv <- function(pending, dir) {
+  path <- file.path(dir, "pending.csv")
+  tmp <- tempfile(tmpdir = dir)
+  on.exit(unlink(tmp), add = TRUE)
+  readr::write_csv(pending, tmp, na = "")
+  fs::file_move(tmp, path)
+  message("[iterate] Pending CSV available in ", path)
+}
+
+pending_rows <- function(state, group_review = FALSE, early_dir = NULL) {
+  finish <- function(pending, idx = integer()) {
+    if (!is.null(early_dir)) {
+      publish_pending_csv(pending, early_dir)
+    }
+    if (group_review && length(idx)) {
+      pending <- tibble::add_column(pending, review_group = review_group_ids(state, idx), .after = "row_index")
+    }
+    pending
+  }
   rs <- state$resolution_state
   n <- nrow(rs)
   if (n == 0) {
-    return(empty_pending())
+    return(finish(empty_pending()))
   }
   rs <- init_resolution_state(rs)
   dtxsid_cols <- find_dtxsid_cols(rs)
@@ -287,7 +307,7 @@ pending_rows <- function(state, group_review = FALSE) {
   idx <- which(drifted | is_multi | needs_pick | no_match | wqx_unresolved | verified_unresolved |
     candidate_validation | scope_review)
   if (length(idx) == 0) {
-    return(empty_pending())
+    return(finish(empty_pending()))
   }
 
   pending_type <- ifelse(
@@ -350,9 +370,8 @@ pending_rows <- function(state, group_review = FALSE) {
     if (col %in% names(rs)) as.character(rs[[col]][idx]) else rep(NA_character_, length(idx))
   }
 
-  tibble::tibble(
+  pending <- tibble::tibble(
     row_index = if ("original_row_id" %in% names(rs)) as.integer(rs$original_row_id[idx]) else idx,
-    review_group = if (group_review) review_group_ids(state, idx),
     pending_type = pending_type,
     verification_status = candidate_field("verification_status"),
     verification_reason = candidate_field("verification_reason"),
@@ -394,6 +413,7 @@ pending_rows <- function(state, group_review = FALSE) {
     drift_decision = ifelse(drifted[idx], paste(drift_field("action"), dplyr::coalesce(drift_field("selected_dtxsid"), ""),
       drift_field("reason"), sep = " | "), NA_character_)
   )
+  finish(pending, idx)
 }
 
 empty_pending <- function() {
@@ -816,7 +836,7 @@ decision_table_is_csv <- function(x) {
   NROW(x) > 0 && !any(vapply(x, is.list, logical(1))) && all(is_cas_shaped(cas))
 }
 
-write_iteration_tables <- function(state, pending, out_dir) {
+write_iteration_tables <- function(state, pending, out_dir, pending_published = FALSE) {
   if (!is.null(state$cas_evidence)) {
     readr::write_csv(state$cas_shadow, file.path(out_dir, "cas_shadow.csv"), na = "")
     readr::write_csv(state$cas_evidence, file.path(out_dir, "cas_evidence.csv"), na = "")
@@ -842,7 +862,7 @@ write_iteration_tables <- function(state, pending, out_dir) {
     readr::write_csv(name_advisories(state), file.path(out_dir, "name_advisories.csv"), na = "")
     pending$review_group <- NULL
   }
-  readr::write_csv(pending, file.path(out_dir, "pending.csv"), na = "")
+  if (!pending_published) readr::write_csv(pending, file.path(out_dir, "pending.csv"), na = "")
 }
 
 #' Run one iteration of the agent curation loop
@@ -1043,7 +1063,9 @@ curate_iterate <- function(
     publish_review <- function(snapshot, folder) {
       path <- file.path(out_dir, folder)
       fs::dir_create(path)
-      write_iteration_tables(snapshot, pending_rows(snapshot, group_review), path)
+      early <- folder == "early-review"
+      queue <- pending_rows(snapshot, group_review, early_dir = if (early) path)
+      write_iteration_tables(snapshot, queue, path, pending_published = early)
       message("[iterate] Review available in ", path)
     }
     if (wait_for_pubchem || wait_for_parents) {
