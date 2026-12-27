@@ -917,7 +917,8 @@ normalize_cas_fields <- function(df, tag_map) {
 #'
 #' Uses extract_cas() to find CAS-RNs embedded in Name/Other columns.
 #' Extracted CAS values are placed in new `cas_extract_{source}` columns.
-#' Source text is stripped of the CAS pattern.
+#' Source text is stripped of the CAS pattern. Labelled model and product
+#' codes stay intact. Existing extracted evidence is retained on repeat runs.
 #'
 #' @param df Dataframe with tagged columns
 #' @param tag_map Named list mapping column names to types ("CASRN", "Name", "Other")
@@ -955,53 +956,41 @@ rescue_cas_from_text <- function(df, tag_map) {
 
   # Process each non-CASRN column
   for (col_name in non_cas_cols) {
-    # Extract CAS from this column
-    extracted_cas <- extract_cas(df[[col_name]])
+    # Keep the first valid CAS as before.
+    extracted_cas <- vapply(extract_cas(df[[col_name]]), `[`, character(1), 1L)
 
-    # extract_cas returns a list column - need to unlist
-    # Convert list to character vector
-    if (is.list(extracted_cas)) {
-      extracted_cas <- sapply(extracted_cas, function(x) {
-        if (length(x) == 0 || is.na(x[1])) {
-          return(NA_character_)
-        } else {
-          return(x[1]) # Take first CAS if multiple found
-        }
-      })
+    # Re-cleaning can add evidence on another row. Only fill empty slots
+    # and never append a second tag for an already registered source.
+    new_col_name <- paste0("cas_extract_", col_name)
+    previous <- df_result[[new_col_name]]
+    if (!is.null(previous)) {
+      extracted_cas[!is_blank_text(previous)] <- NA_character_
     }
-
-    # Check if any non-NA values were extracted
-    if (!all(is.na(extracted_cas))) {
-      # Create new column name
-      new_col_name <- paste0("cas_extract_", col_name)
-
-      # Add extracted CAS column
-      df_result[[new_col_name]] <- extracted_cas
-
-      # Tag this new column as CASRN
-      new_tags[[new_col_name]] <- "CASRN"
-
-      # Strip CAS pattern from source text
-      extracted_idx <- which(!is.na(extracted_cas))
-      df_result[[col_name]] <- as.character(df[[col_name]])
-      df_result[[col_name]][extracted_idx] <- df[[col_name]][extracted_idx] %>%
-        stringr::str_remove_all("\\s*[\\(\\[]?\\d{1,7}-\\d{2}-\\d[\\)\\]]?\\s*") %>%
-        stringr::str_squish()
-
-      # Build audit trail for extractions (vectorized)
-      if (length(extracted_idx) > 0) {
-        audit_rows[[length(audit_rows) + 1]] <- tibble::tibble(
-          row_id = as.integer(extracted_idx),
-          field = rep(col_name, length(extracted_idx)),
-          step = rep("rescue_cas", length(extracted_idx)),
-          original_value = as.character(df[[col_name]][extracted_idx]),
-          new_value = paste0("Extracted ", extracted_cas[extracted_idx], " to ", new_col_name),
-          reason = rep(
-            paste0("Extract CAS-RN from ", col_name, " using extract_cas()"),
-            length(extracted_idx)
-          )
-        )
+    extracted_idx <- which(!is.na(extracted_cas))
+    if (length(extracted_idx)) {
+      if (!is.null(previous)) {
+        previous[extracted_idx] <- extracted_cas[extracted_idx]
       }
+      df_result[[new_col_name]] <- previous %||% extracted_cas
+      if (!new_col_name %in% names(tag_map)) {
+        new_tags[[new_col_name]] <- "CASRN"
+      }
+
+      df_result[[col_name]] <- as.character(df[[col_name]])
+      # Skip the same product-code spans excluded by extract_cas().
+      pattern <- paste0(product_code_pattern, "(*SKIP)(*F)|\\s*[\\(\\[]?\\d{1,7}-\\d{2}-\\d[\\)\\]]?\\s*")
+      df_result[[col_name]][extracted_idx] <- stringr::str_squish(
+        gsub(pattern, " ", df[[col_name]][extracted_idx], perl = TRUE)
+      )
+
+      audit_rows[[col_name]] <- tibble::tibble(
+        row_id = as.integer(extracted_idx),
+        field = col_name,
+        step = "rescue_cas",
+        original_value = as.character(df[[col_name]][extracted_idx]),
+        new_value = paste0("Extracted ", extracted_cas[extracted_idx], " to ", new_col_name),
+        reason = paste0("Extract CAS-RN from ", col_name, " using extract_cas()")
+      )
     }
   }
 

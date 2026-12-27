@@ -22,7 +22,8 @@ Surrounding text is allowed. Separate numbers in the same string are
 never joined. Use \code{\link[=extract_cas]{extract_cas()}} to search text for multiple CASRNs.
 The function trims leading zeros, formats the number as "xx-yy-z" and
 validates it using the \code{is_cas()} check-digit algorithm.
-EC-formatted identifiers, EC/EINECS/ELINCS labels and E-prefixed numeric
+Labelled model and product codes, EC-formatted identifiers,
+EC/EINECS/ELINCS labels and E-prefixed numeric
 identifiers such as SRS codes are rejected before stripping non-digits.
 }
 \examples{

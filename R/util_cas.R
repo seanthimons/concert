@@ -1,5 +1,12 @@
 cas_label_pattern <- "(?i)\\bCAS(?:RN|[ -]*(?:Reg\\. *)?No\\.?)?\\s*[:#]?\\s*"
 
+# A model or product number may satisfy a CAS checksum by coincidence.
+# Match just the labelled code so separate CAS evidence remains available.
+product_code_pattern <- paste0(
+  "(?i:\\b(?:model|product(?:\\s+code)?|sku)\\b\\s*(?:no\\.?|number|[:#])?\\s*",
+  "[a-z0-9.-]*[0-9][a-z0-9.-]*\\b)"
+)
+
 #' Checks if a string is a syntactically and algorithmically valid CASRN
 #'
 #' A valid CAS Registry Number (CASRN) is a string in the format "dd...d-dd-d",
@@ -49,7 +56,8 @@ is_cas <- function(x) {
 #' never joined. Use [extract_cas()] to search text for multiple CASRNs.
 #' The function trims leading zeros, formats the number as "xx-yy-z" and
 #' validates it using the `is_cas()` check-digit algorithm.
-#' EC-formatted identifiers, EC/EINECS/ELINCS labels and E-prefixed numeric
+#' Labelled model and product codes, EC-formatted identifiers,
+#' EC/EINECS/ELINCS labels and E-prefixed numeric
 #' identifiers such as SRS codes are rejected before stripping non-digits.
 #'
 #' @param x A character vector of potential CASRN strings.
@@ -80,7 +88,8 @@ as_cas <- function(x) {
   # Source identifiers such as NOCAS_1355346 are not CAS numbers, even if
   # their digits happen to satisfy the CAS checksum after reformatting.
   nocas <- grepl("^\\s*NO[_[:space:]-]*CAS(?:[_[:space:]-]|$)", x, ignore.case = TRUE, perl = TRUE)
-  other_id <- grepl("(?<![0-9])[0-9]{3}-[0-9]{3}-[0-9](?![0-9])", x, perl = TRUE) |
+  other_id <- grepl(product_code_pattern, x, perl = TRUE) |
+    grepl("(?<![0-9])[0-9]{3}-[0-9]{3}-[0-9](?![0-9])", x, perl = TRUE) |
     grepl("^\\s*(EC|EINECS|ELINCS)\\b|\\bE[0-9]", x, ignore.case = TRUE, perl = TRUE)
 
   # Check boundaries before removing formatting. For example, the tracer
@@ -104,6 +113,7 @@ as_cas <- function(x) {
 #' Registry Numbers (CASRNs) from a character vector. It uses a flexible
 #' pattern to find candidate strings (including those without hyphens) and then
 #' validates each one using the `as_cas()` coercion and validation function.
+#' Model and product codes are skipped without hiding other CASRNs in the cell.
 #'
 #' @param x A character vector of text to be searched.
 #'
@@ -142,6 +152,7 @@ as_cas <- function(x) {
 #' # [[5]]
 #' # character(0)
 extract_cas <- function(x) {
+  x <- gsub(product_code_pattern, " ", x, perl = TRUE)
   x <- gsub("\\b(?:EC|EINECS|ELINCS)(?:[\\h\\p{Pd}]*(?:No\\.?|Nr\\.?|numbers?))?\\h*[:#]?\\h*[0-9-]+\\b", " ", x,
     ignore.case = TRUE, perl = TRUE)
   # Candidates are "words" of 5 to 12 digits and hyphens: well-formatted,
