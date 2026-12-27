@@ -15,8 +15,10 @@ strip_terminal_enclosures(df, name_cols)
 List with cleaned_data, audit_trail, and new_tags (empty list)
 }
 \description{
-Removes terminal \code{(...)} and \verb{[...]} from Name-tagged columns, with protection
-for chemical names containing "yl" (except exception words), percentages,
+Removes successive terminal \code{(...)} and \verb{[...]} annotations from Name-tagged
+columns. Protects chemical fragments such as methyl and methylene across
+capitalization variants, spaced or attached bis, tris, tetrakis and poly forms,
+locanted stereochemical descriptors (e.g. \verb{(9Z)}), percentages,
 Roman oxidation states, recognized identity tokens, and enclosures attached
 directly to the name with no preceding whitespace (e.g. \code{Cyclo(L-Phe-L-Pro)}).
 Preserves stripped content in \verb{formula_extract_\{source\}} columns.

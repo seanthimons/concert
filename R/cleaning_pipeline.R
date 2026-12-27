@@ -1057,8 +1057,10 @@ detect_multi_cas <- function(df, tag_map) {
 
 #' Strip terminal enclosures (parentheticals and brackets) from name fields
 #'
-#' Removes terminal `(...)` and `[...]` from Name-tagged columns, with protection
-#' for chemical names containing "yl" (except exception words), percentages,
+#' Removes successive terminal `(...)` and `[...]` annotations from Name-tagged
+#' columns. Protects chemical fragments such as methyl and methylene across
+#' capitalization variants, spaced or attached bis, tris, tetrakis and poly forms,
+#' locanted stereochemical descriptors (e.g. `(9Z)`), percentages,
 #' Roman oxidation states, recognized identity tokens, and enclosures attached
 #' directly to the name with no preceding whitespace (e.g. `Cyclo(L-Phe-L-Pro)`).
 #' Preserves stripped content in `formula_extract_{source}` columns.
