@@ -298,6 +298,9 @@ curate_headless <- function(
     result$tie_shadow <- state$tie_shadow
     result$cas_evidence <- state$cas_evidence
     result$cas_shadow <- state$cas_shadow
+    if (identical(getOption("concert.identity_scope"), "shadow")) {
+      result$scope_shadow <- scope_shadow_report(state)
+    }
     invisible(result)
   }
 

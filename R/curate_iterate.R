@@ -1179,6 +1179,12 @@ curate_iterate <- function(
     done <- FALSE
   }
   state$completion <- review_completion(state, pending)
+  if (identical(getOption("concert.identity_scope"), "shadow")) {
+    state$scope_shadow <- scope_shadow_report(state)
+    if (!is.null(state$scope_shadow)) {
+      readr::write_csv(state$scope_shadow, file.path(out_dir, "scope_shadow.csv"), na = "")
+    }
+  }
   write_iteration_tables(state, tables, out_dir)
   # What the ledger recorder fingerprints against, valid only for these exact inputs.
   fs::dir_create(cache_dir)
