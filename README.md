@@ -102,6 +102,24 @@ proposed DTXSID changes. Join on `position` within the same review
 to trace each lookup in `cas_evidence.csv`. Keep both files private because
 they contain source text or identifiers.
 
+Scope shadow mode checks hydrate counts, salt components and ratios,
+Colour Index pigment suffixes, and generic names. It uses original
+structures from local DSSTox when available and leaves live decisions
+and exports unchanged.
+
+```r
+previous <- options(concert.identity_scope = "shadow")
+review <- concert::curate_iterate("output/loop/decisions.R")
+options(previous)
+subset(review$state$scope_shadow, action == "review_candidate" | would_hold)
+```
+
+In the final review directory, `scope_shadow.csv` gives the `evidence` for
+each proposed `action`. Check `review_candidate` holds first and inspect
+`would_hold` for accepted rows with broad names. `retry_lookup` marks failed
+checks and `manual_review` leaves scope unresolved. Keep the report private
+because it contains source names and identifiers.
+
 ### CompTox API key
 
 Curation queries the EPA CompTox APIs and needs a free key. Register at
