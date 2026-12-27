@@ -3650,13 +3650,9 @@ flag_multi_analyte <- function(df, name_cols) {
 
     if (length(to_flag) > 0) {
       # Vectorized flag update
-      new_flag <- "WARNING: potential multi-analyte"
-      existing_flags <- df_result$cleaning_flag[to_flag]
-
-      df_result$cleaning_flag[to_flag] <- ifelse(
-        is.na(existing_flags),
-        new_flag,
-        paste0(existing_flags, "; ", new_flag)
+      df_result$cleaning_flag[to_flag] <- append_cleaning_flag(
+        df_result$cleaning_flag[to_flag],
+        multi_analyte_warning_label()
       )
 
       # Collect audit entries

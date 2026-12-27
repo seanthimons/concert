@@ -117,3 +117,11 @@ test_that("removing annotations exposes only disposable terminal punctuation (#2
   expect_identical(first$formula_extract_name, c("annotation", "Polymer", NA, NA, NA))
   expect_identical(run_cleaning_pipeline(first, tags, refs)$cleaned_data$name, first$name)
 })
+
+test_that("re-cleaning retains the multi-analyte warning exactly once (#219)", {
+  input <- data.frame(name = "Zinc and Copper", cleaning_flag = "Prior warning")
+  tags <- list(name = "Name")
+  first <- run_cleaning_pipeline(input, tags)$cleaned_data
+  expect_identical(first$cleaning_flag, "Prior warning; WARNING: potential multi-analyte")
+  expect_identical(run_cleaning_pipeline(first, tags)$cleaned_data$cleaning_flag, first$cleaning_flag)
+})
