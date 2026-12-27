@@ -1253,9 +1253,9 @@ strip_terminal_enclosures <- function(df, name_cols) {
 
 #' Strip quality adjectives from name fields
 #'
-#' Removes quality words like "pure", "purified", "technical", "grade", "chemical"
-#' from Name-tagged columns. Keeps "technical", "technical grade" and
-#' "technical mixture" at the end of a name or enclosure.
+#' Removes leading purity and technical-grade labels, trailing purity labels
+#' and a grade suffix after an enclosure. Keeps technical suffixes, chemical
+#' parameter names and descriptions such as "purification reagent".
 #'
 #' @param df Dataframe with name columns
 #' @param name_cols Character vector of Name-tagged column names
@@ -1269,9 +1269,15 @@ strip_quality_adjectives <- function(df, name_cols) {
   # Save before state
   df_before <- df
 
-  # Keep the entire technical suffix while still removing quality words elsewhere.
+  # Require complete labels at a name boundary. A bare "technical" suffix
+  # and "technical grade" at the end of a name identify particular products.
   pattern <- stringr::regex(
-    paste0("(", TECHNICAL_QUALIFIER_PATTERN, ")|\\b(?:pure|purif\\w*|tech|technical|grade|chemical)\\b"),
+    paste0(
+      r"(^(?:(?:pure|purified)(?:\s+|$)|tech(?:nical)?\s+grade\s+)+)",
+      r"(|(?:,?\s+(?:pure|purified))+$)",
+      r"(|(?<=[)\]])(?:\s+grade)+$)",
+      r"(|\s+(?:\((?:pure|purified)\)|\[(?:pure|purified)\])(?=\s*;))"
+    ),
     ignore_case = TRUE
   )
 
@@ -1279,7 +1285,7 @@ strip_quality_adjectives <- function(df, name_cols) {
   df_after <- df
   for (col_name in name_cols) {
     df_after[[col_name]] <- df[[col_name]] %>%
-      stringr::str_replace_all(pattern, "\\1") %>%
+      stringr::str_remove_all(pattern) %>%
       stringr::str_squish()
   }
 
@@ -1498,6 +1504,21 @@ strip_terminal_unspecified <- function(df, name_cols) {
 #' strip_reference_terms(df, "chemical_name", terms)
 #' @export
 strip_reference_terms <- function(df, name_cols, strip_terms_tbl) {
+  apply_strip_terms(df, name_cols, strip_terms_tbl, protect = FALSE)
+}
+
+# After contextual cleanup, reference terms may remove unrelated labels but
+# must leave each remaining enclosure and identity-bearing phrase intact.
+PROTECTED_NAME_SPANS <- paste(
+  r"((?i)\b(?:bis|tris|tetrakis|poly)\s*(?=[(\[]))",
+  r"(\([^()]*\)|\[[^\[\]]*\])",
+  r"(\b(?:chemical|grade|tech|technical|pure|purif\w*)\b)",
+  r"(\b(?:and |or )?(?:its |their )?(?:[a-z-]+ )?(?:salts?|compounds|oxides)\b)",
+  SCOPE_PATTERN,
+  sep = "|"
+)
+
+apply_strip_terms <- function(df, name_cols, strip_terms_tbl, protect) {
   # Save before state
   df_before <- df
 
@@ -1546,9 +1567,15 @@ strip_reference_terms <- function(df, name_cols, strip_terms_tbl) {
   df_after <- df
   for (col_name in name_cols) {
     for (pattern in compiled_patterns) {
-      df_after[[col_name]] <- df_after[[col_name]] %>%
-        stringr::str_remove_all(pattern) %>%
-        stringr::str_squish()
+      before <- df_after[[col_name]]
+      after <- stringr::str_squish(stringr::str_remove_all(before, pattern))
+      changed <- which(before != after)
+      if (protect && length(changed)) {
+        spans <- function(x) stringr::str_extract_all(x[changed], PROTECTED_NAME_SPANS)
+        keep <- changed[!vctrs::vec_equal(spans(before), spans(after))]
+        after[keep] <- before[keep]
+      }
+      df_after[[col_name]] <- after
     }
   }
 
@@ -2864,21 +2891,23 @@ run_cleaning_pipeline_masked <- function(
             df_name <- enclosure_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- enclosure_result$audit_trail
 
-            quality_result <- strip_quality_adjectives(df_name, name_cols_inner)
-            df_name <- quality_result$cleaned_data
-            local_audits[[length(local_audits) + 1]] <- quality_result$audit_trail
-
             unspec_result <- strip_terminal_unspecified(df_name, name_cols_inner)
             df_name <- unspec_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- unspec_result$audit_trail
 
             if (!is.null(reference_lists_inner$strip_terms)) {
-              # Do not let legacy defaults erase technical suffixes or salt families.
+              # Leave purity, technical labels and salt families to contextual cleaning.
               terms <- reference_lists_inner$strip_terms
               redundant <- terms$source %in%
                 "app_default" &
-                terms$term %in% c("technical", "grade", "and its salts", "and its \\w+ salts")
-              strip_ref_result <- strip_reference_terms(df_name, name_cols_inner, terms[!redundant, , drop = FALSE])
+                terms$term %in%
+                  c("pure", "purified", "chemical", "technical", "grade", "and its salts", "and its \\w+ salts")
+              strip_ref_result <- apply_strip_terms(
+                df_name,
+                name_cols_inner,
+                terms[!redundant, , drop = FALSE],
+                protect = TRUE
+              )
               df_name <- strip_ref_result$cleaned_data
               local_audits[[length(local_audits) + 1]] <- strip_ref_result$audit_trail
             }
@@ -2895,6 +2924,11 @@ run_cleaning_pipeline_masked <- function(
                     stringr::str_trim()
                 }
               ))
+
+            # Purity may become visible only after a custom label is gone.
+            quality_result <- strip_quality_adjectives(df_name, name_cols_inner)
+            df_name <- quality_result$cleaned_data
+            local_audits[[length(local_audits) + 1]] <- quality_result$audit_trail
 
             enclosure_result2 <- strip_terminal_enclosures(df_name, name_cols_inner)
             df_name <- enclosure_result2$cleaned_data
@@ -2917,7 +2951,7 @@ run_cleaning_pipeline_masked <- function(
             df_work,
             name_cols,
             reference_lists,
-            dedup_cols = c(name_cols, "cleaning_flag")
+            dedup_cols = c(name_cols, paste0("formula_extract_", name_cols), "cleaning_flag")
           )
           df_work <- pass1_result$cleaned_data
           audit_parts[[length(audit_parts) + 1]] <- pass1_result$audit_trail

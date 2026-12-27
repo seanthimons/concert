@@ -176,6 +176,12 @@ as `C14-labelled` expand to `Carbon-14` and `Carbon-14-labelled`.
 
 Cleaning also keeps chemical fragments in parentheses and brackets, including
 `POLY (TETRAFLUOROETHYLENE)` and `NITRILOTRIS (METHYLENE PHOSPHONIC ACID)`.
+It removes purity labels such as `Purified` in `Purified Water` while retaining
+`Chemical oxygen demand` and `Example (technical grade)`. Searches keep ranges,
+ratios, hydrates, salts and family descriptions. If a lookup returns a parent
+for a salt or a single substance for a class such as `Tungsten (insoluble compounds)`,
+the candidate needs an explicit scope decision before acceptance.
+
 Names like `NA`, `Listed Below` and `No Hazardous Ingredients` stay in review
 but do not trigger name searches. A CAS number on the same row is still
 searched. The symbol `Na` remains searchable and uses exact case in the

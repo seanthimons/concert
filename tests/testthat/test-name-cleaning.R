@@ -511,17 +511,18 @@ test_that("strip_quality_adjectives removes quality words", {
   expect_equal(cleaned$chemical_name[3], "acetone")
 })
 
-test_that("strip_quality_adjectives handles partial matches", {
+test_that("strip_quality_adjectives preserves descriptions and removes complete purity labels", {
   df <- tibble::tibble(
-    chemical_name = c("purification reagent", "tech grade solvent")
+    chemical_name = c("purification reagent", "tech grade solvent", "purified acetone")
   )
   tag_map <- list(chemical_name = "Name")
 
   result <- strip_quality_adjectives(df, names(tag_map)[tag_map == "Name"])
   cleaned <- result$cleaned_data
 
-  expect_equal(cleaned$chemical_name[1], "reagent")
+  expect_equal(cleaned$chemical_name[1], "purification reagent")
   expect_equal(cleaned$chemical_name[2], "solvent")
+  expect_equal(cleaned$chemical_name[3], "acetone")
 })
 
 test_that("strip_quality_adjectives preserves Technetium isotope names", {
