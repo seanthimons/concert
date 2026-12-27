@@ -268,6 +268,10 @@ By default, `curate_iterate()` writes only the final review. With
 reviewing `early-review/pending.csv` while structure lookups run. Salt-name
 candidates are already available.
 
+The `Pending CSV available` message means the complete preliminary CSV is
+ready to open, even while CONCERT builds grouped reports. Wait for
+`Review available` before opening those reports.
+
 ```r
 concert::curate_iterate("output/loop/decisions.R", defer_parents = TRUE)
 ```
@@ -281,6 +285,10 @@ background worker is unavailable, the lookups run sequentially.
 With both deferrals enabled, `pubchem-review/pending.csv` adds PubChem
 evidence as soon as that review is ready. The final directory includes
 structure parents and remains the only location for exports and the run lock.
+
+Within a run, CONCERT rebuilds the queue after PubChem and reuses the last
+pre-parent queue and grouped summaries only when their inputs are unchanged.
+The final identity report always includes the latest parent results.
 
 The preliminary and final reviews share one primary search. If any lookups
 still fail after automatic retries, CONCERT lists them in `status.md`.
