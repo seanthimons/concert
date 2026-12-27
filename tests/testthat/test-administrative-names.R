@@ -198,3 +198,33 @@ test_that("prefix retries and offline replay keep component-specific review deci
   expect_length(c(asked, resolved), 0)
   expect_identical(replay$pending$row_index, c(2L, 4L))
 })
+
+test_that("source text cannot reintroduce disclosures into fallback queries (#221)", {
+  input <- data.frame(
+    name = c(
+      "Non Hazardous (OSHA 29 CFR 1910.1200)",
+      "TRADE SECRET*",
+      "Non-hazardous ingredient(s)",
+      "Non-hazardous ingredients (non-MSDS level ingredients are disclosed as dissociated components)",
+      "Compound (annotation)"
+    )
+  )
+  tags <- list(name = "Name")
+  cleaned <- run_cleaning_pipeline(input, tags)$cleaned_data
+  resolved <- searched <- character()
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = bulk_no_hits,
+    chemi_resolver_lookup_bulk = function(ids, ...) {
+      resolved <<- c(resolved, ids)
+      lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED"))
+    },
+    pubchem_search = function(query, ...) {
+      searched <<- c(searched, query)
+      tibble::tibble(cid = integer())
+    },
+    .package = "ComptoxR"
+  )
+  run_curation_pipeline(cleaned, tags, original_data = input, pubchem = TRUE)
+  expect_identical(resolved, "Compound (annotation)")
+  expect_identical(searched, "Compound (annotation)")
+})

@@ -22,6 +22,8 @@ unresolved_name_queries <- function(df, name_cols, original_data = NULL) {
       match(df$original_row_id[unresolved], original_data$original_row_id)
     } else suppressWarnings(as.integer(df$original_row_id[unresolved]))
     valid <- !is.na(input_rows) & input_rows >= 1L & input_rows <= nrow(original_data)
+    # Raw footnotes or enclosures can disguise an already identified disclosure.
+    valid <- valid & (is_blank_text(original) | !is_disclosure_name(original))
     if ("multi_analyte_part_count" %in% names(df)) {
       valid <- valid & (is.na(df$multi_analyte_part_count[unresolved]) | df$multi_analyte_part_count[unresolved] <= 1L)
     }
