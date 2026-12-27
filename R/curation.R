@@ -8,10 +8,27 @@
 # deduplicate_tagged_columns
 # ============================================================================
 
-# Keep the original spelling for review. Only an uppercase NA token is
-# a missing name. In particular, Na can be an element symbol.
+source_prefix_pattern <- "(?i)^\\s*(?:NFIDB|part\\s+[A-Z])\\s*:\\s*"
+
+# These are whole disclosure fields, not stop words or substring filters.
+# Keep Na (sodium) distinct from the literal missing name NA.
+is_disclosure_name <- function(x) {
+  body <- trimws(sub(source_prefix_pattern, "", x, perl = TRUE))
+  placeholder <- paste0(
+    "^(?:listed below(?: the green line)?|(?:MSDS and )?non-MSDS ingredients? (?:are )?listed below(?: the green line)?",
+    "|(?:no |non[- ]?)hazardous(?: ingredients?| components?)?|other components below reportable levels",
+    "|(?:proprietary|confidential|trade secret)(?: (?:chemical|ingredient|component))?",
+    "|not (?:disclosed|available|applicable)|unspecified|part [a-z]|n/a)\\.?$"
+  )
+  body %in%
+    c("", "NA") |
+    grepl(placeholder, body, ignore.case = TRUE, perl = TRUE) |
+    grepl(paste0("^", product_code_pattern, "$"), body, perl = TRUE) |
+    (grepl(source_prefix_pattern, x, perl = TRUE) & grepl("^[A-Z]{2,5}[- ][A-Z-]*[0-9]+(?:-[0-9]+)*$", body))
+}
+
 searchable_name <- function(x) {
-  x[trimws(x) %in% "NA"] <- NA_character_
+  x[is_disclosure_name(x)] <- NA_character_
   x
 }
 
@@ -825,6 +842,11 @@ qualifier_lookup_name <- function(x) {
   base <- stringr::str_remove(x, paste0("(?:,\\s*|\\s+)", TECHNICAL_QUALIFIER_PATTERN, "\\s*$"))
   enclosed <- stringr::str_detect(suffix, ISOMER_OR_GRADE_PATTERN) %in% TRUE
   base[enclosed] <- substr(x[enclosed], 1L, nchar(x[enclosed]) - nchar(suffix[enclosed]))
+  # A source label takes priority over a terminal qualifier. Make just
+  # one fallback from the original query, retaining the chemical suffix.
+  prefixed <- grepl(source_prefix_pattern, x, perl = TRUE)
+  base[prefixed] <- sub(source_prefix_pattern, "", x[prefixed], perl = TRUE)
+  base[prefixed & !grepl("[[:alpha:]]", base)] <- NA_character_
   base[base == x] <- NA_character_
   base <- trimws(base)
   base[!nzchar(base)] <- NA_character_
@@ -847,7 +869,14 @@ search_name_candidates <- function(dedup, local = NULL) {
     return(list(hits = hits, missed = missed))
   }
   extra <- setdiff(query[!is.na(query)], dedup$unique_names)
-  candidates <- if (length(extra)) dplyr::bind_rows(hits, search_exact(extra)) else hits
+  extra_local <- NULL
+  candidates <- hits
+  if (length(extra)) {
+    extra_local <- cichem_matches(list(unique_names = extra, unique_cas = character()))
+    missing <- setdiff(extra, extra_local$names$searchValue)
+    remote <- if (length(missing)) search_exact(missing)
+    candidates <- dplyr::bind_rows(hits, extra_local$names, remote)
+  }
   # Keep ties as evidence. Only a corroborating CAS can settle a fallback.
   pos <- match(query, candidates$searchValue)
   found <- !is.na(query) & (!is.na(candidates$dtxsid[pos]) | !is.na(candidates[["tied_dtxsids"]][pos] %||% NA))
@@ -860,7 +889,7 @@ search_name_candidates <- function(dedup, local = NULL) {
     shared <- keys$dedup_key[keys$tag_type %in% c("Other", "Synonym")]
     missed <- setdiff(missed, setdiff(qualified[found], shared))
   }
-  list(hits = hits, missed = missed)
+  list(hits = hits, missed = missed, tie_shadow = extra_local$tie_shadow, queries = stats::setNames(query, qualified))
 }
 
 #' Run tiered search: exact -> CAS -> starts-with (3-char min)
@@ -1217,6 +1246,10 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       if (length(matched)) {
         assign_hit(col_keys$row_idx[matched], pos[matched])
       }
+      if ("fallback_query" %in% names(col_keys)) {
+        attempted <- which(!is.na(col_keys$fallback_query) & is.na(search_vec[col_keys$row_idx]))
+        search_vec[col_keys$row_idx[attempted]] <- col_keys$fallback_query[attempted]
+      }
     }
 
     if (NROW(pre_resolved) > 0L) {
@@ -1386,9 +1419,16 @@ search_failure_message <- function(summary, hint) {
 #' it to an extracted CICHEM DuckDB file to select a specific snapshot.
 #'
 #' A conflict between an exact Name hit and a CAS hit requires manual review.
-#' A missed Name with a trailing isomer or technical qualifier gets a second
-#' exact lookup without the qualifier. The original name stays intact. A
-#' `qualifier_fallback` hit needs a matching CAS hit or an explicit reviewer pick.
+#' Whole-field disclosures such as `Listed Below` stay in the review data
+#' without generating a name query. Independent CAS and DTXSID evidence
+#' remains available.
+#'
+#' A missed Name with a source prefix (`NFIDB:` or a component label such
+#' as `Part A:`) gets a second exact lookup without the prefix. Otherwise,
+#' a trailing isomer or technical qualifier can be omitted for that lookup.
+#' The original name stays intact and the fallback query is recorded in
+#' the source's `searchName` field. A `qualifier_fallback` hit needs a
+#' matching CAS hit or an explicit reviewer pick.
 #'
 #' Exact queries, resolver responses and PubChem evidence are shared across
 #' projects for the current OS user. See [curate_headless()] for cache controls.
@@ -1550,6 +1590,18 @@ run_curation_pipeline <- function(
   }
   if (length(dedup_result$unique_names) > 0) {
     candidates <- search_name_candidates(dedup_result, local$names)
+    # Keep attempts, including unanswered requests, on the original Name
+    # key. These are alternative queries for one source, never extra votes.
+    if (length(candidates$queries)) {
+      keys <- dedup_result$dedup_key_map
+      eligible <- keys$tag_type == "Name" & !keys$row_idx %in% search_skip_rows
+      keys$fallback_query <- NA_character_
+      keys$fallback_query[eligible] <- candidates$queries[keys$dedup_key[eligible]]
+      dedup_result$dedup_key_map <- keys
+    }
+    if (NROW(candidates$tie_shadow)) {
+      local$tie_shadow <- dplyr::bind_rows(local$tie_shadow, candidates$tie_shadow)
+    }
     elapsed("exact names and ties")
     missed_names <- candidates$missed
     if (nrow(candidates$hits) > 0) {

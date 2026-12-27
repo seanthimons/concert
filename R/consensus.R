@@ -833,7 +833,8 @@ apply_priority_chain <- function(df, priority_order, dtxsid_cols) {
 QUALIFIER_FALLBACK_HOLD <- "held: stripped name requires matching CAS evidence"
 
 qualifier_fallback_holds <- function(df, dtxsid_cols) {
-  fallback <- cas <- unresolved <- rep(FALSE, nrow(df))
+  fallback <- unresolved <- rep(FALSE, nrow(df))
+  cas_id <- fallback_id <- rep(NA_character_, nrow(df))
   for (col in dtxsid_cols) {
     tier <- df[[source_field_column(col, "source_tier")]]
     if (is.null(tier)) {
@@ -842,9 +843,15 @@ qualifier_fallback_holds <- function(df, dtxsid_cols) {
     stripped <- tier %in% "qualifier_fallback"
     fallback <- fallback | stripped
     unresolved <- unresolved | (stripped & is.na(df[[col]]))
-    cas <- cas | (tier %in% "cas" & !is.na(df[[col]]))
+    id <- df[[col]]
+    cas <- tier %in% "cas" & !is.na(id)
+    unresolved <- unresolved |
+      (cas & !is.na(cas_id) & cas_id != id) |
+      (stripped & !is.na(fallback_id) & fallback_id != id)
+    cas_id[cas] <- id[cas]
+    fallback_id[stripped] <- id[stripped]
   }
-  (fallback & !cas) | unresolved
+  fallback & (unresolved | is.na(cas_id) | cas_id != fallback_id)
 }
 
 cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {

@@ -101,7 +101,11 @@ primary_verification <- function(df, dedup) {
   cas_key <- as_cas(cas$dedup_key)
   row <- seq_len(nrow(df))
   df$cas_lookup_failed <- row %in% cas$row_idx[cas_key %in% retry$cas]
-  name_failed <- names$dedup_key %in% c(retry$exact_name, retry$name_ties, retry$starts_with, retry$cichem_conflict)
+  failed <- c(retry$exact_name, retry$name_ties, retry$cichem_conflict)
+  name_failed <- names$dedup_key %in% c(failed, retry$starts_with)
+  if ("fallback_query" %in% names(names)) {
+    name_failed <- name_failed | names$fallback_query %in% failed
+  }
   if (length(retry$cas_from_names)) {
     name_failed <- name_failed | as_cas(names$dedup_key) %in% retry$cas_from_names
   }

@@ -78,9 +78,16 @@ it to an extracted CICHEM DuckDB file to select a specific snapshot.
 }
 \details{
 A conflict between an exact Name hit and a CAS hit requires manual review.
-A missed Name with a trailing isomer or technical qualifier gets a second
-exact lookup without the qualifier. The original name stays intact. A
-\code{qualifier_fallback} hit needs a matching CAS hit or an explicit reviewer pick.
+Whole-field disclosures such as \verb{Listed Below} stay in the review data
+without generating a name query. Independent CAS and DTXSID evidence
+remains available.
+
+A missed Name with a source prefix (\verb{NFIDB:} or a component label such
+as \verb{Part A:}) gets a second exact lookup without the prefix. Otherwise,
+a trailing isomer or technical qualifier can be omitted for that lookup.
+The original name stays intact and the fallback query is recorded in
+the source's \code{searchName} field. A \code{qualifier_fallback} hit needs a
+matching CAS hit or an explicit reviewer pick.
 
 Exact queries, resolver responses and PubChem evidence are shared across
 projects for the current OS user. See \code{\link[=curate_headless]{curate_headless()}} for cache controls.

@@ -68,6 +68,7 @@ is_identity_qualifier <- function(content) {
 # Any recognized token protects the whole enclosure, including annotation text.
 is_protected_enclosure <- function(content) {
   is_identity_qualifier(content) |
+    stringr::str_detect(content, "^\\d+(?:\\s*:\\s*\\d+)+$") |
     stringr::str_detect(content, PCB_REPORTING_BASIS_PATTERN)
 }
 
@@ -2293,6 +2294,9 @@ flag_reference_matches <- function(df, name_cols, reference_list, flag_type, fla
   # Process each name column
   for (col_name in name_cols) {
     col_values <- df_result[[col_name]]
+    # Built-in disclosure patterns suppress that field at lookup time.
+    # Blocking the whole row would also suppress independent CAS evidence.
+    disclosure <- if (identical(reference_type, "block_patterns")) is_disclosure_name(col_values)
     col_values_lower <- tolower(trimws(col_values))
 
     # Get row IDs (use original_row_id if available)
@@ -2356,6 +2360,10 @@ flag_reference_matches <- function(df, name_cols, reference_list, flag_type, fla
         candidate_values <- col_values[candidates]
         matches <- stringr::str_detect(candidate_values, compiled_patterns[[ref_idx]])
         matches[is.na(matches)] <- FALSE
+
+        if (!is.null(disclosure) && active_refs$source[ref_idx] %in% "app_default") {
+          matches <- matches & !disclosure[candidates]
+        }
 
         if (any(matches)) {
           matched_positions <- candidates[matches]
@@ -2793,7 +2801,16 @@ run_cleaning_pipeline_masked <- function(
           name_chain_pass1 <- function(df_in, name_cols_inner, reference_lists_inner) {
             local_audits <- list()
 
-            chiral_result <- protect_chiral_designations(df_in, name_cols_inner)
+            # Preserve disclosure text and source prefixes before generic
+            # cleaning can remove words or turn a placeholder into a query.
+            df_name <- df_in
+            preserve <- lapply(df_in[name_cols_inner], function(x) {
+              which(is_disclosure_name(x) | grepl(source_prefix_pattern, x, perl = TRUE))
+            })
+            for (col in name_cols_inner) {
+              df_name[[col]][preserve[[col]]] <- NA_character_
+            }
+            chiral_result <- protect_chiral_designations(df_name, name_cols_inner)
             df_name <- chiral_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- chiral_result$audit_trail
 
@@ -2838,6 +2855,11 @@ run_cleaning_pipeline_masked <- function(
             enclosure_result2 <- strip_terminal_enclosures(df_name, name_cols_inner)
             df_name <- enclosure_result2$cleaned_data
             local_audits[[length(local_audits) + 1]] <- enclosure_result2$audit_trail
+
+            for (col in name_cols_inner) {
+              idx <- preserve[[col]]
+              df_name[[col]][idx] <- df_in[[col]][idx]
+            }
 
             list(
               cleaned_data = df_name,
