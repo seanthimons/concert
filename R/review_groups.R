@@ -29,7 +29,7 @@ review_group_ids <- function(state, idx) {
     function(x) is.null(attributes(x)) && typeof(x) %in% c("character", "integer", "logical", "double"),
     logical(1)
   )
-  if (all(plain)) {
+  if (length(cols) && all(plain)) {
     hashes <- character(length(first))
     for (batch in split(seq_along(first), ceiling(seq_along(first) / 256L))) {
       rows <- purrr::transpose(lapply(cols, `[`, first[batch]))
@@ -104,7 +104,10 @@ review_details <- function(summary) {
   }
 }
 
-write_review_groups <- function(pending, out_dir, state) {
+summarize_pending_groups <- function(pending) {
+  if (!nrow(pending)) {
+    pending$review_group <- character()
+  }
   fields <- c(
     "review_group",
     "pending_type",
@@ -122,8 +125,10 @@ write_review_groups <- function(pending, out_dir, state) {
       pending$verification_status %in% "conflicting_identity" ~ "high",
     TRUE ~ "medium"
   )
-  summary <- summarize_review_groups(pending[c("row_index", fields, "priority")])
-  low <- similarity_groups(state)
+  summarize_review_groups(pending[c("row_index", fields, "priority")])
+}
+
+write_review_groups <- function(summary, low, out_dir) {
   readr::write_csv(summary, file.path(out_dir, "review_groups.csv"), na = "")
   readr::write_csv(low, file.path(out_dir, "similarity_groups.csv"), na = "")
   writeLines(
@@ -134,7 +139,7 @@ write_review_groups <- function(pending, out_dir, state) {
       "<h1>Grouped chemical review</h1>",
       sprintf(
         "<p>%d pending rows in %d groups. Expand a group for its source rows and decision key.</p>",
-        nrow(pending),
+        sum(summary$n_rows),
         nrow(summary)
       ),
       review_details(summary),

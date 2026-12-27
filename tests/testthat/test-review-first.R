@@ -310,3 +310,31 @@ test_that("a complete early pending CSV is available before grouped reports and 
   expect_false(identical(early$review_group, result$pending$review_group))
   expect_identical(result$pending$pubchem_lookup_status, "hit")
 })
+
+test_that("final grouped review reuses the enriched queue only when downstream inputs are unchanged", {
+  dir <- withr::local_tempdir()
+  file <- review_first_fixture(dir, function(...) tibble::tibble(cid = 10L))
+  writeLines(c("chemical,sampled,medium", "Unmatchedname,2020-01-01,water"), file.path(dir, "input.csv"))
+  settings <- readLines(file)
+  run <- function(tag, folder) {
+    writeLines(c(settings, "desalt <- TRUE", "harmonize <- TRUE", tag), file)
+    curate_iterate(
+      file,
+      out_dir = file.path(dir, folder),
+      group_review = TRUE,
+      defer_pubchem = TRUE,
+      defer_parents = TRUE
+    )
+  }
+  expect_message(dated <- run('tag_map$sampled <- "StudyDate"', "dates"), "Reusing pending")
+  read_keys <- function(stage) {
+    utils::read.csv(file.path(dir, "dates", stage, "review_groups.csv"))$review_group
+  }
+  expect_false(identical(read_keys("early-review"), read_keys("pubchem-review")))
+  expect_identical(read_keys("pubchem-review"), read_keys("."))
+  expect_identical(dated$pending$pubchem_lookup_status, "hit")
+  expect_true("year" %in% names(utils::read.csv(file.path(dir, "dates", "identity_review.csv"))))
+  messages <- utils::capture.output(media <- run('tag_map$medium <- "Media"', "media"), type = "message")
+  expect_false(any(grepl("Reusing pending", messages)))
+  expect_true("media_original" %in% names(media$state$resolution_state))
+})

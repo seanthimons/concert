@@ -836,7 +836,53 @@ decision_table_is_csv <- function(x) {
   NROW(x) > 0 && !any(vapply(x, is.list, logical(1))) && all(is_cas_shaped(cas))
 }
 
-write_iteration_tables <- function(state, pending, out_dir, pending_published = FALSE) {
+iteration_tables <- function(state, early_dir = NULL) {
+  grouped <- isTRUE(state$group_review)
+  pending <- pending_rows(state, grouped, early_dir)
+  tables <- list(pending = pending)
+  if (grouped) {
+    tables$groups <- summarize_pending_groups(pending)
+    tables$similarity <- similarity_groups(state)
+    tables$advisories <- name_advisories(state)
+  }
+  tables
+}
+
+review_inputs <- function(state) {
+  fields <- c(
+    "resolution_state",
+    "review_automated_state",
+    "accepted_identity_state",
+    "candidate_review",
+    "identity_drift",
+    "tag_map",
+    "merged_chemical_tags",
+    "clean_data",
+    "group_review"
+  )
+  state[intersect(fields, names(state))]
+}
+
+can_reuse_review <- function(before, state) {
+  # Group keys require a fixed pre-edit baseline. Only newly added parent
+  # and year columns are independent of the queue and similarity report.
+  after <- review_inputs(state)
+  prior <- names(before$resolution_state)
+  current <- names(after$resolution_state)
+  extra <- setdiff(current, prior)
+  if (
+    is.null(before$review_automated_state) ||
+      !identical(prior, current[current %in% prior]) ||
+      !all(grepl("^(parent_(name|casrn|dtxsid|status)_(qsar_ready|ms_ready)|year)$", extra))
+  ) {
+    return(FALSE)
+  }
+  after$resolution_state <- after$resolution_state[, prior, drop = FALSE]
+  identical(before, after, num.eq = FALSE, single.NA = FALSE)
+}
+
+write_iteration_tables <- function(state, tables, out_dir, pending_published = FALSE) {
+  pending <- tables$pending
   if (!is.null(state$cas_evidence)) {
     readr::write_csv(state$cas_shadow, file.path(out_dir, "cas_shadow.csv"), na = "")
     readr::write_csv(state$cas_evidence, file.path(out_dir, "cas_evidence.csv"), na = "")
@@ -855,11 +901,8 @@ write_iteration_tables <- function(state, pending, out_dir, pending_published = 
   identity_report[names(state$accepted_identity_state)] <- state$accepted_identity_state
   readr::write_csv(identity_report, file.path(out_dir, "identity_review.csv"), na = "")
   if (isTRUE(state$group_review)) {
-    if (!nrow(pending)) {
-      pending$review_group <- character()
-    }
-    write_review_groups(pending, out_dir, state)
-    readr::write_csv(name_advisories(state), file.path(out_dir, "name_advisories.csv"), na = "")
+    write_review_groups(tables$groups, tables$similarity, out_dir)
+    readr::write_csv(tables$advisories, file.path(out_dir, "name_advisories.csv"), na = "")
     pending$review_group <- NULL
   }
   if (!pending_published) readr::write_csv(pending, file.path(out_dir, "pending.csv"), na = "")
@@ -1028,6 +1071,7 @@ curate_iterate <- function(
     )
   }
 
+  published <- NULL
   run <- function() {
     state <- stage_ingest(
       input_path = d$input_path,
@@ -1064,8 +1108,12 @@ curate_iterate <- function(
       path <- file.path(out_dir, folder)
       fs::dir_create(path)
       early <- folder == "early-review"
-      queue <- pending_rows(snapshot, group_review, early_dir = if (early) path)
-      write_iteration_tables(snapshot, queue, path, pending_published = early)
+      tables <- iteration_tables(snapshot, early_dir = if (early) path)
+      write_iteration_tables(snapshot, tables, path, pending_published = early)
+      # PubChem changes the evidence. Retain only the last pre-parent review.
+      if (wait_for_parents && (!early || !wait_for_pubchem)) {
+        published <<- list(inputs = review_inputs(snapshot), tables = tables)
+      }
       message("[iterate] Review available in ", path)
     }
     if (wait_for_pubchem || wait_for_parents) {
@@ -1115,7 +1163,15 @@ curate_iterate <- function(
     }
   )
 
-  pending <- pending_rows(state, group_review)
+  if (!is.null(published) && can_reuse_review(published$inputs, state)) {
+    if (verbose) {
+      message("[iterate] Reusing pending review with unchanged evidence")
+    }
+    tables <- published$tables
+  } else {
+    tables <- iteration_tables(state)
+  }
+  pending <- tables$pending
   # A drifted decision blocks completion even if its row is somehow not in pending.
   done <- nrow(pending) == 0 && !NROW(state$identity_drift) && !isTRUE(state$unmatched_group)
   recovery <- recovery_queue(state)
@@ -1123,7 +1179,7 @@ curate_iterate <- function(
     done <- FALSE
   }
   state$completion <- review_completion(state, pending)
-  write_iteration_tables(state, pending, out_dir)
+  write_iteration_tables(state, tables, out_dir)
   # What the ledger recorder fingerprints against, valid only for these exact inputs.
   fs::dir_create(cache_dir)
   saveRDS(list(resolution_state = state$identity_decision_input, tags = state$merged_chemical_tags,
