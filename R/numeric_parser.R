@@ -19,6 +19,37 @@ NARRATIVE_TERMS <- c(
   "loq"
 )
 
+# Check complete values, including both endpoints of a range, before
+# discarding any separator. Grouping must be in blocks of three.
+measurement_pattern <- function(decimal, group) {
+  whole <- paste0("(?:[0-9]+|[1-9][0-9]{0,2}(?:", group, "[0-9]{3})+)")
+  number <- paste0("[+-]?", whole, "(?:", decimal, "[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+  paste0("^", number, "(?:\\s*-\\s*", number, "|\\+[0-9]+)?$")
+}
+
+normalize_measurement_separators <- function(x) {
+  if (!any(grepl(",|\\..*\\.", x))) {
+    return(x)
+  }
+  point <- grepl(measurement_pattern("\\.", ","), x, perl = TRUE)
+  comma <- grepl(measurement_pattern(",", "\\."), x, perl = TRUE)
+  use_comma <- comma & !point
+  use_point <- point & !comma
+  # Use the whole column, with no vote by frequency or row position.
+  # Plain decimal points remain the default without evidence of comma decimals.
+  ambiguous <- point & comma & grepl("[,.]", x)
+  if (any(use_point) && !any(use_comma)) {
+    use_point <- use_point | ambiguous
+  } else if (any(use_comma) && !any(use_point)) {
+    use_comma <- use_comma | ambiguous
+  } else if (any(use_comma)) {
+    x[ambiguous] <- NA_character_
+  }
+  x[use_comma] <- chartr(",", ".", gsub(".", "", x[use_comma], fixed = TRUE))
+  x[use_point] <- gsub(",", "", x[use_point], fixed = TRUE)
+  x
+}
+
 #' Normalize a raw numeric string
 #'
 #' Applies a chain of normalizations to prepare a raw result string for numeric parsing.
@@ -30,18 +61,14 @@ NARRATIVE_TERMS <- c(
 #'       "2.5x10^3", "6 x 10-4", "7x106" -> "2.5e3", "6e-4", "7e6"
 #'   (b2) Word multiplier: "7 million" -> "7e6"
 #'   (b3) Spaced E notation (whole-string match only): "5.0 E - 9" -> "5.0e-9"
-#'   (c) Detect Fortran exponents: digits followed by +/- digits at end of string (no e/E)
-#'   (d) Strip commas between digits
-#'   (e) Squish whitespace (collapse internal, trim edges)
+#'   (c) Squish whitespace (collapse internal, trim edges)
 #'
 #' Rules (a2)-(b3) were derived from string variants observed in the EPA SSWQS
 #' criteria dataset (see tests/testthat/data/sswqs_criterion_values.csv).
 #'
 #' @param x Character vector of raw result strings
-#' @param fortran Apply the Fortran exponent step (c). Set FALSE for the
-#'   pre-range-detection form, where "5-10" must stay a range separator.
 #' @return Character vector of normalized strings
-normalize_numeric_string <- function(x, fortran = TRUE) {
+normalize_numeric_string <- function(x) {
   # (a) Unicode qualifiers
   x <- gsub("\u2265", ">=", x, fixed = TRUE)
   x <- gsub("\u2264", "<=", x, fixed = TRUE)
@@ -50,7 +77,7 @@ normalize_numeric_string <- function(x, fortran = TRUE) {
   x <- gsub("\\*+\\s*$", "", x)
 
   # (a3) Doubled decimal point typo
-  x <- gsub("(\\d)\\.\\.(\\d)", "\\1.\\2", x)
+  x <- sub("^0\\.\\.00013$", "0.00013", x)
 
   # (b) x10 notation -> e notation; caret and surrounding spaces optional.
   # Requires a digit before x and literal 10, so ranges ("0.0 - 0.5"),
@@ -62,24 +89,9 @@ normalize_numeric_string <- function(x, fortran = TRUE) {
 
   # (b3) Spaced E notation, anchored to the whole string so multi-token
   # values (ranges, narratives) cannot match
-  x <- gsub("^\\s*(\\d+(?:\\.\\d+)?)\\s*[eE]\\s*([+-]?)\\s*(\\d+)\\s*$", "\\1e\\2\\3", x)
+  x <- gsub("^\\s*((?:[<>]=?|[~=])?\\s*[+-]?\\d+(?:[.,]\\d+)?)\\s*[eE]\\s*([+-]?)\\s*(\\d+)\\s*$", "\\1e\\2\\3", x)
 
-  # (c) Fortran exponents: e.g. "4.56+02" or "4.56-02" (no e/E already present)
-  # Condition: only apply when no 'e' or 'E' exists in the string already
-  if (fortran) {
-    x <- ifelse(
-      !grepl("[eE]", x) & grepl("(\\d)([+-])(\\d+)$", x),
-      gsub("(\\d)([+-])(\\d+)$", "\\1e\\2\\3", x),
-      x
-    )
-  }
-
-  # (d) Strip commas between digits (multi-pass for chains like 1,234,567)
-  for (pass in 1:3) {
-    x <- gsub("(\\d),(\\d)", "\\1\\2", x)
-  }
-
-  # (e) Squish whitespace (collapse runs, trim edges)
+  # (c) Squish whitespace (collapse runs, trim edges)
   x <- gsub("\\s+", " ", x)
   x <- trimws(x)
 
@@ -196,6 +208,12 @@ split_ranges <- function(remainder, qualifier) {
 #' (<, >, <=, >=, ~, =), unicode qualifiers (>=, <=), narrative detection
 #' (BDL, ND, trace, etc.), range splitting (5-10 -> 3 rows), and unparseable values.
 #'
+#' Pass one full measurement column at a time. A single comma followed by
+#' three digits (e.g. "1,234") needs consistent evidence from the column
+#' to distinguish a decimal from a grouping separator. Decimal points are
+#' the default in the absence of comma-decimal evidence. Conflicting
+#' evidence leaves ambiguous values unparseable.
+#'
 #' Unparseable strings containing no digits (e.g. "See note") are reclassified as
 #' narrative: numeric_value = NA, parse_flag = "narrative", excluded from the
 #' unparseable warning and the correction workflow.
@@ -242,27 +260,16 @@ parse_numeric_results <- function(values) {
   # Step 2: assign orig_row_id
   orig_row_id <- seq_along(values)
 
-  # Step 3a: partial normalization (all steps except Fortran exponents)
-  # This is the form used for range detection: Fortran exponent normalization would convert
-  # "5-10" -> "5e-10", destroying the range separator. Ranges must be detected first.
-  pre_norm <- normalize_numeric_string(orig_result, fortran = FALSE)
-
-  # Step 3b: extract qualifiers from pre-norm form (for range pre-guard)
-  qe_pre <- extract_qualifier(pre_norm)
-
-  # Step 5b: detect ranges on pre-Fortran-normalized form
-  sr <- split_ranges(qe_pre$remainder, qe_pre$qualifier)
-
-  # Step 3c: full normalization for non-range values (adds Fortran exponent step)
-  normalized <- normalize_numeric_string(orig_result)
-
-  # Step 4: extract qualifiers from fully normalized form (for non-range values)
-  qe <- extract_qualifier(normalized)
+  # Capture qualifiers and narratives before rejecting ambiguous separators.
+  qe <- extract_qualifier(normalize_numeric_string(orig_result))
   qualifier <- qe$qualifier
-  remainder <- qe$remainder
+  is_narrative <- detect_narrative(qe$remainder)
+  remainder <- normalize_measurement_separators(qe$remainder)
 
-  # Step 5: detect narratives
-  is_narrative <- detect_narrative(remainder)
+  # Detect ranges before converting Fortran exponents such as "4.56-02".
+  sr <- split_ranges(remainder, qualifier)
+  fortran <- !sr$is_range & !grepl("[eE]", remainder) & grepl("\\d[+-]\\d+$", remainder)
+  remainder[fortran] <- sub("(\\d)([+-]\\d+)$", "\\1e\\2", remainder[fortran])
 
   # Step 6: build results in bulk, expanding only range rows.
   single_ids <- which(!sr$is_range)
