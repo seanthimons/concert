@@ -592,7 +592,11 @@ get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = 
 name_token_similarity <- function(a, b) {
   tokens <- function(x) lapply(strsplit(tolower(x), "[^a-z0-9]+"), function(t) unique(t[nzchar(t)]))
   sim <- as.numeric(mapply(
-    function(x, y) length(intersect(x, y)) / max(length(union(x, y)), 1),
+    function(x, y) {
+      # Each token occurs once, so the shared count also gives the union size.
+      shared <- sum(x %in% y)
+      shared / max(length(x) + length(y) - shared, 1L)
+    },
     tokens(a),
     tokens(b),
     USE.NAMES = FALSE
