@@ -174,9 +174,24 @@ and `C12 fatty alcohol`, including truncated ranges before chain descriptors.
 Standalone isotope codes such as `C14` and explicit labels such
 as `C14-labelled` expand to `Carbon-14` and `Carbon-14-labelled`.
 
-CONCERT keeps the literal name `NA` in the review data and skips it as a
-search term. A CAS number on the same row is still searched. The symbol
-`Na` remains searchable and uses exact case in the local DSSTox fallback.
+Cleaning also keeps chemical fragments in parentheses and brackets, including
+`POLY (TETRAFLUOROETHYLENE)` and `NITRILOTRIS (METHYLENE PHOSPHONIC ACID)`.
+Names like `NA`, `Listed Below` and `No Hazardous Ingredients` stay in review
+but do not trigger name searches. A CAS number on the same row is still
+searched. The symbol `Na` remains searchable and uses exact case in the
+local DSSTox fallback.
+
+For `Part A: Heptane`, CONCERT tries the full name first. If the exact
+search misses, it tries `Heptane` while retaining the component label for
+review. The same rule covers `NFIDB:` names. A `qualifier_fallback` hit
+requires a matching CAS hit or a reviewer’s choice. Labelled model numbers
+such as `NFIDB:Model 2-2822` do not supply CAS evidence.
+
+Pass the full measurement column to `parse_numeric_results()` so it can
+interpret separators consistently. Both `0,05` and `0.05` mean 0.05.
+An isolated `1,234` could mean 1.234 or 1234. When the column cannot
+resolve the ambiguity, the harmonization audit marks it `unparseable` and
+the numeric value stays missing in ToxVal.
 
 Names that CompTox leaves unresolved are looked up in the chemi resolver. Its hits
 are review candidates and are checked against a local copy of the public DSSTox
