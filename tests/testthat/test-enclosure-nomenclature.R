@@ -106,3 +106,14 @@ test_that("internal yl fragments retain the whole chemical name across case vari
   expect_true(all(is.na(out$cleaned_data$formula_extract_name)))
   expect_false(any(out$audit_trail$step == "strip_terminal_enclosures"))
 })
+
+test_that("removing annotations exposes only disposable terminal punctuation (#219)", {
+  stereo <- c("Diisooctyl ester, (Z,Z)-", "Sorbitan, tri-9-octadecenoate, (Z,Z,Z)-", "Compound, (9Z)-")
+  input <- data.frame(name = c("Naphtha - unspecified, [annotation]", "AMPS Acrylate Copolymer* (Polymer)", stereo))
+  tags <- list(name = "Name")
+  refs <- list(strip_terms = data.frame(term = "unspecified", source = "app_default", active = TRUE))
+  first <- run_cleaning_pipeline(input, tags, refs)$cleaned_data
+  expect_identical(first$name, c("Naphtha", "AMPS Acrylate Copolymer", stereo))
+  expect_identical(first$formula_extract_name, c("annotation", "Polymer", NA, NA, NA))
+  expect_identical(run_cleaning_pipeline(first, tags, refs)$cleaned_data$name, first$name)
+})

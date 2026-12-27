@@ -59,7 +59,7 @@ is_identity_qualifier <- function(content) {
   identity_content <- stringr::str_remove_all(normalized, PCB_REPORTING_BASIS_PATTERN)
   stringr::str_detect(identity_content, IDENTITY_QUALIFIER_PATTERN) |
     stringr::str_detect(content, ISOMER_OR_GRADE_PATTERN) |
-    stringr::str_detect(normalized, "^\\d+[EZRS](?:,\\d+[EZRS])*$") |
+    stringr::str_detect(normalized, "^\\d*[EZRS](?:,\\d*[EZRS])*$") |
     stringr::str_detect(normalized, LOCANT_PATTERN) |
     stringr::str_detect(normalized, CHARGE_PATTERN)
 }
@@ -2848,7 +2848,7 @@ run_cleaning_pipeline_masked <- function(
                     stringr::str_squish() %>%
                     stringr::str_remove("\\(\\s*\\)\\s*$") %>%
                     stringr::str_trim() %>%
-                    stringr::str_remove("(?<![0-9][EZRS][)\\]])[,;-]+$") %>%
+                    stringr::str_remove("(?<![0-9,(\\[][EZRS][)\\]])[,;*_-][,;*_ -]*$") %>%
                     stringr::str_trim()
                 }
               ))
