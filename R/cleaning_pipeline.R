@@ -79,10 +79,11 @@ is_nomenclature <- function(base, content) {
   acronym <- grepl("^(?=(?:[^A-Z]*[A-Z]){2})[A-Za-z]+$", content, perl = TRUE)
   attached <- stringr::str_detect(base, "\\S$") & !acronym & content != "s"
   multiplier <- stringr::str_detect(base, "(?i)\\b(?:bis|tris|tetrakis|poly)\\s*$")
-  yl <- stringr::str_detect(content, "(?i)[a-z]+yl(?:\\b|ene|oxy|ate|ide|amine)")
+  # Chemical roots can continue after yl, e.g. phenylhydrazine or acrylic.
+  yl <- stringr::str_detect(content, "(?i)[a-z]yl")
   annotation <- stringr::str_detect(
     content,
-    "(?i)\\b(?:density|probably|average|combination|alias|reagent|listed below|not disclosed)\\b"
+    "(?i)\\b(?:density|probably|average|combination|alias|style|reagent|listed below|not disclosed)\\b"
   )
   !annotation & (attached | (multiplier & !(acronym & nchar(content) <= 5L)) | yl)
 }

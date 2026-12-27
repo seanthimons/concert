@@ -90,3 +90,19 @@ test_that("re-cleaning preserves distinct chiral and measurement warnings once",
   )
   expect_identical(run_cleaning_pipeline(first, tags)$cleaned_data$cleaning_flag, first$cleaning_flag)
 })
+
+test_that("internal yl fragments retain the whole chemical name across case variants (#219)", {
+  names <- c(
+    "Hydrazobenzene (1,2-Diphenylhydrazine)",
+    "Propanol, (2-methoxymethylethoxy)",
+    "Polyacrylamide (co-Acrylic Acid)",
+    "Xylene [Dimethylbenzene]",
+    "ABS (acrylonitrile butadiene styrene)",
+    "Polyamide (nylon-6)"
+  )
+  input <- data.frame(name = c(names, toupper(names)))
+  out <- run_cleaning_pipeline(input, list(name = "Name"))
+  expect_identical(out$cleaned_data$name, input$name)
+  expect_true(all(is.na(out$cleaned_data$formula_extract_name)))
+  expect_false(any(out$audit_trail$step == "strip_terminal_enclosures"))
+})
