@@ -7,6 +7,17 @@
 # - build_audit_trail: Compare two dataframes and record changes
 # - run_cleaning_pipeline: Orchestrate cleaning steps with audit trail
 
+append_cleaning_flag <- function(existing, new_flag) {
+  # Match a whole semicolon-delimited flag, including row-specific qualifiers.
+  flags <- paste0(";", gsub("\\s*;\\s*", ";", existing), ";")
+  present <- stringr::str_detect(flags, stringr::fixed(paste0(";", new_flag, ";")))
+  dplyr::case_when(
+    is.na(existing) | existing == "" ~ new_flag,
+    present ~ existing,
+    TRUE ~ paste0(existing, "; ", new_flag)
+  )
+}
+
 # Stock-notation oxidation states (IUPAC Red Book IR-5.4.2.2): 0, -IV..-I, I..IX.
 # +IX ([IrO4]+) is the highest known; X+ is never an oxidation state. Minus may be
 # ASCII "-" or U+2212. Optional element prefix like "Cr III". Case-sensitive;
@@ -48,6 +59,7 @@ is_identity_qualifier <- function(content) {
   identity_content <- stringr::str_remove_all(normalized, PCB_REPORTING_BASIS_PATTERN)
   stringr::str_detect(identity_content, IDENTITY_QUALIFIER_PATTERN) |
     stringr::str_detect(content, ISOMER_OR_GRADE_PATTERN) |
+    stringr::str_detect(normalized, "^\\d+[EZRS](?:,\\d+[EZRS])*$") |
     stringr::str_detect(normalized, LOCANT_PATTERN) |
     stringr::str_detect(normalized, CHARGE_PATTERN)
 }
@@ -62,11 +74,16 @@ is_protected_enclosure <- function(content) {
 # Enclosure glued to the name (no space) is nomenclature, e.g. Cyclo(L-Phe-L-Pro),
 # bis(2-chloroaniline); glued acronyms and plural markers are annotations:
 # acid(PFPeA), Polymer(s).
-# ponytail: letters-only content with 2+ capitals counts as an acronym, so a
-# glued all-caps nomenclature fragment would be stripped; add exceptions if seen.
-is_attached_nomenclature <- function(base, content) {
+is_nomenclature <- function(base, content) {
   acronym <- grepl("^(?=(?:[^A-Z]*[A-Z]){2})[A-Za-z]+$", content, perl = TRUE)
-  stringr::str_detect(base, "\\S$") & !acronym & content != "s"
+  attached <- stringr::str_detect(base, "\\S$") & !acronym & content != "s"
+  multiplier <- stringr::str_detect(base, "(?i)\\b(?:bis|tris|tetrakis|poly)\\s*$")
+  yl <- stringr::str_detect(content, "(?i)[a-z]+yl(?:\\b|ene|oxy|ate|ide|amine)")
+  annotation <- stringr::str_detect(
+    content,
+    "(?i)\\b(?:density|probably|average|combination|alias|reagent|listed below|not disclosed)\\b"
+  )
+  !annotation & (attached | (multiplier & !(acronym & nchar(content) <= 5L)) | yl)
 }
 
 #' Clean text field by stripping whitespace and punctuation artifacts
@@ -1088,9 +1105,6 @@ strip_terminal_enclosures <- function(df, name_cols) {
   audit_news <- character()
   audit_reasons <- character()
 
-  # Exception words for vectorized detection
-  exception_words <- c("density", "probably", "average", "combination")
-
   # Process each name column (vectorized per column, not per row)
   for (col_name in name_cols) {
     extract_col_name <- paste0("formula_extract_", col_name)
@@ -1104,109 +1118,32 @@ strip_terminal_enclosures <- function(df, name_cols) {
     extracted_vals <- rep(NA_character_, n)
     roman_qc_idx <- integer()
 
-    # ---- Pass 1: Strip terminal parentheticals (vectorized) ----
-    parenth_match <- stringr::str_match(stripped_vals, "^(.*)\\(([^)]*)\\)\\s*$")
-    has_parenth <- !is.na(parenth_match[, 1])
-
-    if (any(has_parenth)) {
-      parenth_base <- parenth_match[has_parenth, 2]
-      parenth_content <- parenth_match[has_parenth, 3]
-      parenth_trimmed <- stringr::str_trim(parenth_content)
-
-      # Vectorized empty check
-      is_empty <- parenth_trimmed == ""
-
-      # Empty parentheticals: strip without audit
-      empty_idx <- which(has_parenth)[is_empty]
-      if (length(empty_idx) > 0) {
-        stripped_vals[empty_idx] <- stringr::str_trim(parenth_base[is_empty])
+    # Each removal can expose another terminal annotation. Only revisit rows
+    # that got shorter, and apply the same protections at every depth.
+    pending <- seq_len(n)
+    while (length(pending)) {
+      m <- stringr::str_match(stripped_vals[pending], "^(.*)(?:\\(([^)]*)\\)|\\[([^]]*)\\])\\s*$")
+      matched <- !is.na(m[, 1])
+      if (!any(matched)) {
+        break
       }
-
-      # Non-empty: check strip conditions vectorized
-      non_empty_idx <- which(has_parenth)[!is_empty]
-      if (length(non_empty_idx) > 0) {
-        content_ne <- parenth_content[!is_empty]
-        content_lower <- stringr::str_to_lower(content_ne)
-        trimmed_ne <- parenth_trimmed[!is_empty]
-
-        has_yl <- stringr::str_detect(content_ne, "yl")
-        has_pct <- stringr::str_detect(content_ne, "%")
-        has_roman <- stringr::str_detect(trimmed_ne, ROMAN_NUMERAL_PATTERN_ANY_CASE)
-        roman_qc_idx <- c(roman_qc_idx, non_empty_idx[has_roman & !stringr::str_detect(trimmed_ne, ROMAN_NUMERAL_PATTERN)])
-
-        # Vectorized exception check
-        has_exception <- Reduce(
-          `|`,
-          lapply(exception_words, function(w) {
-            stringr::str_detect(content_lower, w)
-          })
-        )
-
-        has_identity <- is_protected_enclosure(trimmed_ne)
-        is_attached <- is_attached_nomenclature(parenth_base[!is_empty], trimmed_ne)
-        should_strip <- (!has_yl | has_exception) & !has_pct & !has_roman & !has_identity & !is_attached
-        strip_idx <- non_empty_idx[should_strip]
-
-        if (length(strip_idx) > 0) {
-          stripped_vals[strip_idx] <- stringr::str_trim(parenth_base[!is_empty][should_strip])
-          extracted_vals[strip_idx] <- content_ne[should_strip]
-        }
-      }
-    }
-
-    # ---- Pass 2: Strip terminal brackets (vectorized) ----
-    bracket_match <- stringr::str_match(stripped_vals, "^(.*)\\[([^]]*)\\]\\s*$")
-    has_bracket <- !is.na(bracket_match[, 1])
-
-    if (any(has_bracket)) {
-      bracket_base <- bracket_match[has_bracket, 2]
-      bracket_content <- bracket_match[has_bracket, 3]
-      bracket_trimmed <- stringr::str_trim(bracket_content)
-
-      is_empty <- bracket_trimmed == ""
-
-      # Empty brackets: strip without audit
-      empty_idx <- which(has_bracket)[is_empty]
-      if (length(empty_idx) > 0) {
-        stripped_vals[empty_idx] <- stringr::str_trim(bracket_base[is_empty])
-      }
-
-      # Non-empty: check strip conditions
-      non_empty_idx <- which(has_bracket)[!is_empty]
-      if (length(non_empty_idx) > 0) {
-        content_ne <- bracket_content[!is_empty]
-        content_lower <- stringr::str_to_lower(content_ne)
-        trimmed_ne <- bracket_trimmed[!is_empty]
-
-        has_yl <- stringr::str_detect(content_ne, "yl")
-        has_pct <- stringr::str_detect(content_ne, "%")
-        has_roman <- stringr::str_detect(trimmed_ne, ROMAN_NUMERAL_PATTERN_ANY_CASE)
-        roman_qc_idx <- c(roman_qc_idx, non_empty_idx[has_roman & !stringr::str_detect(trimmed_ne, ROMAN_NUMERAL_PATTERN)])
-
-        has_exception <- Reduce(
-          `|`,
-          lapply(exception_words, function(w) {
-            stringr::str_detect(content_lower, w)
-          })
-        )
-
-        has_identity <- is_protected_enclosure(trimmed_ne)
-        is_attached <- is_attached_nomenclature(bracket_base[!is_empty], trimmed_ne)
-        should_strip <- (!has_yl | has_exception) & !has_pct & !has_roman & !has_identity & !is_attached
-        strip_idx <- non_empty_idx[should_strip]
-
-        if (length(strip_idx) > 0) {
-          stripped_vals[strip_idx] <- stringr::str_trim(bracket_base[!is_empty][should_strip])
-          # Combine with existing extracted content
-          new_content <- content_ne[should_strip]
-          existing <- extracted_vals[strip_idx]
-          extracted_vals[strip_idx] <- ifelse(
-            is.na(existing),
-            new_content,
-            paste(existing, new_content, sep = "; ")
-          )
-        }
-      }
+      rows <- pending[matched]
+      base <- m[matched, 2]
+      content <- dplyr::coalesce(m[matched, 3], m[matched, 4])
+      trimmed <- stringr::str_trim(content)
+      roman <- stringr::str_detect(trimmed, ROMAN_NUMERAL_PATTERN_ANY_CASE)
+      roman_qc_idx <- c(roman_qc_idx, rows[roman & !stringr::str_detect(trimmed, ROMAN_NUMERAL_PATTERN)])
+      protected <- roman |
+        stringr::str_detect(content, "%") |
+        is_protected_enclosure(trimmed) |
+        is_nomenclature(base, trimmed)
+      strip <- !protected | trimmed == ""
+      pending <- rows[strip]
+      stripped_vals[pending] <- stringr::str_trim(base[strip])
+      save <- strip & trimmed != ""
+      idx <- rows[save]
+      existing <- extracted_vals[idx]
+      extracted_vals[idx] <- ifelse(is.na(existing), content[save], paste(existing, content[save], sep = "; "))
     }
 
     # Kept-but-lowercase oxidation states: flag once (this step runs twice per pipeline pass)
@@ -1870,25 +1807,6 @@ detect_truncated_compound_names <- function(df, name_cols) {
     return(list(cleaned_data = df_result, audit_trail = empty_audit))
   }
 
-  append_flag <- function(existing, new_flag) {
-    vapply(
-      existing,
-      function(flag_value) {
-        if (is.na(flag_value) || flag_value == "") {
-          return(new_flag)
-        }
-
-        flag_parts <- strsplit(flag_value, "\\s*;\\s*")[[1]]
-        if (new_flag %in% flag_parts) {
-          flag_value
-        } else {
-          paste0(flag_value, "; ", new_flag)
-        }
-      },
-      character(1)
-    )
-  }
-
   row_ids <- if ("original_row_id" %in% names(df_result)) {
     df_result$original_row_id
   } else {
@@ -1924,7 +1842,7 @@ detect_truncated_compound_names <- function(df, name_cols) {
     delimiter_idx <- which(has_unbalanced_delimiter)
     if (length(delimiter_idx) > 0) {
       new_flag <- "BLOCK: truncated compound [unbalanced delimiter]"
-      df_result$cleaning_flag[delimiter_idx] <- append_flag(
+      df_result$cleaning_flag[delimiter_idx] <- append_cleaning_flag(
         df_result$cleaning_flag[delimiter_idx],
         new_flag
       )
@@ -1944,7 +1862,7 @@ detect_truncated_compound_names <- function(df, name_cols) {
     ellipsis_idx <- which(has_ellipsis)
     if (length(ellipsis_idx) > 0) {
       new_flag <- "BLOCK: truncated compound [ellipsis]"
-      df_result$cleaning_flag[ellipsis_idx] <- append_flag(
+      df_result$cleaning_flag[ellipsis_idx] <- append_cleaning_flag(
         df_result$cleaning_flag[ellipsis_idx],
         new_flag
       )
@@ -2921,7 +2839,7 @@ run_cleaning_pipeline_masked <- function(
                     stringr::str_squish() %>%
                     stringr::str_remove("\\(\\s*\\)\\s*$") %>%
                     stringr::str_trim() %>%
-                    stringr::str_remove("[,;-]+$") %>%
+                    stringr::str_remove("(?<![0-9][EZRS][)\\]])[,;-]+$") %>%
                     stringr::str_trim()
                 }
               ))
@@ -3196,11 +3114,7 @@ protect_chiral_designations <- function(df, name_cols) {
     # Vectorized flag update
     existing_flags <- df_result$cleaning_flag[chiral_idx]
     new_flag <- "WARNING: chiral designation"
-    df_result$cleaning_flag[chiral_idx] <- ifelse(
-      is.na(existing_flags),
-      new_flag,
-      paste0(existing_flags, "; ", new_flag)
-    )
+    df_result$cleaning_flag[chiral_idx] <- append_cleaning_flag(existing_flags, new_flag)
 
     # Collect audit entries
     audit_row_ids <- c(audit_row_ids, as.integer(chiral_idx))
@@ -3805,7 +3719,7 @@ flag_measurement_qualifier <- function(df, name_cols) {
     }, character(1))
     flag <- paste0(measurement_qualifier_warning_label(), " [", terms, "]")
     existing <- df$cleaning_flag[hit]
-    df$cleaning_flag[hit] <- ifelse(is.na(existing), flag, paste0(existing, "; ", flag))
+    df$cleaning_flag[hit] <- append_cleaning_flag(existing, flag)
     audit[[length(audit) + 1]] <- tibble::tibble(
       row_id = as.integer(row_ids[hit]),
       field = col_name,
