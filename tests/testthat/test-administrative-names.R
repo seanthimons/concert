@@ -228,3 +228,10 @@ test_that("source text cannot reintroduce disclosures into fallback queries (#22
   expect_identical(resolved, "Compound (annotation)")
   expect_identical(searched, "Compound (annotation)")
 })
+
+test_that("CAS rescue leaves source punctuation and word boundaries intact (#221)", {
+  input <- data.frame(name = c("Example 67-64-1, ammonium salt", "Example 67-64-1 salt"))
+  cleaned <- run_cleaning_pipeline(input, list(name = "Name"))$cleaned_data
+  expect_identical(cleaned$name, c("Example, ammonium salt", "Example salt"))
+  expect_identical(cleaned$cas_extract_name, rep("67-64-1", 2))
+})

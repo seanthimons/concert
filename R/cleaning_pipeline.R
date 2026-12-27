@@ -980,9 +980,9 @@ rescue_cas_from_text <- function(df, tag_map) {
 
       df_result[[col_name]] <- as.character(df[[col_name]])
       # Skip the same product-code spans excluded by extract_cas().
-      pattern <- paste0(product_code_pattern, "(*SKIP)(*F)|\\s*[\\(\\[]?\\d{1,7}-\\d{2}-\\d[\\)\\]]?\\s*")
+      pattern <- paste0(product_code_pattern, "(*SKIP)(*F)|\\s*[\\(\\[]?\\d{1,7}-\\d{2}-\\d[\\)\\]]?")
       df_result[[col_name]][extracted_idx] <- stringr::str_squish(
-        gsub(pattern, " ", df[[col_name]][extracted_idx], perl = TRUE)
+        gsub(pattern, "", df[[col_name]][extracted_idx], perl = TRUE)
       )
 
       audit_rows[[col_name]] <- tibble::tibble(
