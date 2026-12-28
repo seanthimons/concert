@@ -12,7 +12,11 @@ collect_candidate_dtxsids <- function(resolution_state, dtxsid_cols = NULL) {
   if (length(disagree_idx) > 0 && length(dtxsid_cols) > 0) {
     for (dc in dtxsid_cols) {
       vals <- resolution_state[[dc]][disagree_idx]
-      all_unique_dtxsids <- c(all_unique_dtxsids, vals[!is.na(vals)])
+      all_unique_dtxsids <- c(
+        all_unique_dtxsids,
+        vals[!is.na(vals)],
+        tied_candidates(resolution_state, dc, disagree_idx)$id
+      )
     }
   }
 
@@ -102,8 +106,8 @@ postprocess_curation_candidates <- function(
       !is.null(column_tags) &&
       length(column_tags) > 0
   ) {
-    scores <- candidate_score_matrix(resolution_state, enrichment_cache, dtxsid_cols, column_tags)
-    resolution_state$similarity_score <- best_candidate_scores(scores)
+    scores <- candidate_scores(resolution_state, enrichment_cache, dtxsid_cols, column_tags)
+    resolution_state$similarity_score <- scores$best
     resolution_state <- classify_scored_candidates(
       resolution_state,
       enrichment_cache,

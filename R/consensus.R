@@ -645,50 +645,83 @@ score_candidate_names <- function(input, aliases, rank) {
   scores
 }
 
-# Preserve the source column for ties, rank bonuses and the winning margin.
-candidate_score_matrix <- function(state, cache, cols, tags, rows = which(state$consensus_status == "disagree")) {
-  scores <- matrix(NA_real_, nrow(state), length(cols), dimnames = list(NULL, cols))
+# Keep unresolved ties separate from selectable lookup columns. A semicolon
+# inside a label can break alignment. Fall back to ID-keyed enrichment then.
+tied_candidates <- function(state, col, rows) {
+  ties <- state[[source_field_column(col, "tied_dtxsids")]]
+  if (is.null(ties)) {
+    return(NULL)
+  }
+  idx <- rows[is.na(state[[col]][rows]) & !is.na(ties[rows]) & nzchar(ties[rows])]
+  if (!length(idx)) {
+    return(NULL)
+  }
+  ids <- strsplit(ties[idx], "; *")
+  labels <- strsplit(as.character(identity_col(state, source_field_column(col, "preferredName"))[idx]), "; *")
+  sizes <- lengths(ids)
+  mismatch <- lengths(labels) != sizes
+  labels[mismatch] <- lapply(sizes[mismatch], function(n) rep(NA_character_, n))
+  tibble::tibble(
+    row = rep(idx, sizes),
+    id = unlist(ids, use.names = FALSE),
+    preferred = unlist(labels, use.names = FALSE)
+  )
+}
+
+# Keep aliases and ranks attached to each source until the best match for
+# each distinct substance has been computed.
+candidate_scores <- function(state, cache, cols, tags, rows = which(state$consensus_status == "disagree")) {
+  out <- tibble::tibble(best = rep(NA_real_, nrow(state)), column = NA_character_, runner_up = NA_real_)
   name_cols <- names(tags)[tags == "Name"]
   if (!length(name_cols) || !length(rows) || !length(cols)) {
-    return(scores)
+    return(out)
   }
   input <- as.character(state[[name_cols[1]]])
   rows <- rows[!is.na(input[rows]) & nzchar(trimws(input[rows]))]
-  if (!length(rows)) {
-    return(scores)
+  parts <- lapply(cols, function(col) {
+    idx <- rows[!is.na(state[[col]][rows])]
+    candidates <- tibble::tibble(
+      row = idx,
+      id = state[[col]][idx],
+      preferred = as.character(identity_col(state, source_field_column(col, "preferredName"))[idx])
+    )
+    tied <- tied_candidates(state, col, rows)
+    if (!is.null(tied) && "preferredName" %in% names(cache)) {
+      tied$preferred <- dplyr::coalesce(tied$preferred, cache$preferredName[match(tied$id, cache$dtxsid)])
+    }
+    candidates <- dplyr::bind_rows(candidates, tied)
+    candidates$column <- rep(col, nrow(candidates))
+    candidates$rank <- identity_col(state, source_field_column(col, "rank"), NA_real_)[candidates$row]
+    candidates
+  })
+  options <- dplyr::bind_rows(parts)
+  if (!nrow(options)) {
+    return(out)
   }
-
-  ids <- unique(unlist(state[rows, cols, drop = FALSE], use.names = FALSE))
+  ids <- unique(options$id)
+  keys <- match(options$id, ids)
   syns <- vector("list", length(ids))
   if ("synonyms" %in% names(cache)) {
     syns <- strsplit(as.character(cache$synonyms[match(ids, cache$dtxsid)]), "|", fixed = TRUE)
   }
-  for (col in cols) {
-    values <- state[[col]]
-    eligible <- rows[!is.na(values[rows])]
-    preferred <- state[[source_field_column(col, "preferredName")]]
-    rank <- state[[source_field_column(col, "rank")]]
-    # Bound the expansion of long synonym lists and reuse each split list.
-    keys <- match(values[eligible], ids)
-    for (block in split(seq_along(eligible), ceiling(seq_along(eligible) / 256L))) {
-      idx <- eligible[block]
-      aliases <- syns[keys[block]]
-      if (!is.null(preferred)) {
-        aliases <- Map(c, as.character(preferred[idx]), aliases)
-      }
-      ranks <- if (is.null(rank)) rep(NA_real_, length(idx)) else rank[idx]
-      scores[idx, col] <- score_candidate_names(input[idx], aliases, ranks)
-    }
+  score <- rep(NA_real_, nrow(options))
+  idx <- seq_along(score)
+  for (block in split(idx, ceiling(idx / 256L))) {
+    aliases <- Map(c, options$preferred[block], syns[keys[block]])
+    score[block] <- score_candidate_names(input[options$row[block]], aliases, options$rank[block])
   }
-  scores
-}
-
-best_candidate_scores <- function(scores) {
-  best <- rep(NA_real_, nrow(scores))
-  for (j in seq_len(ncol(scores))) {
-    best <- pmax(best, scores[, j], na.rm = TRUE)
-  }
-  best
+  options$score <- score
+  ranked <- options[order(options$row, -score), ]
+  ranked <- ranked[!duplicated(ranked[c("row", "id")]), ]
+  winners <- which(!duplicated(ranked$row))
+  best <- ranked$row[winners]
+  out$best[best] <- ranked$score[winners]
+  out$column[best] <- ranked$column[winners]
+  second <- winners[diff(c(winners, nrow(ranked) + 1L)) > 1L] + 1L
+  out$runner_up[ranked$row[second]] <- ranked$score[second]
+  # A third, unscored identity could defeat either apparent leader.
+  out$runner_up[ranked$row[is.na(ranked$score)]] <- NA_real_
+  out
 }
 
 # ============================================================================
@@ -712,8 +745,8 @@ compute_similarity_scores <- function(resolution_state, enrichment_cache, dtxsid
   if (!any(column_tags == "Name", na.rm = TRUE)) {
     message("[scoring] No Name-tagged column found -- skipping similarity scoring")
   }
-  scores <- candidate_score_matrix(resolution_state, enrichment_cache, dtxsid_cols, column_tags)
-  resolution_state$similarity_score <- best_candidate_scores(scores)
+  scores <- candidate_scores(resolution_state, enrichment_cache, dtxsid_cols, column_tags)
+  resolution_state$similarity_score <- scores$best
   resolution_state
 }
 
@@ -766,7 +799,8 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
   # The reviewer overrode the hold; its reason no longer describes the row (#127).
   if (
     !is_wqx_evidence &&
-      df$.resolution_reason[row_idx] %in% c(EXACT_CAS_HOLD, SCOPE_CAS_HOLD, QUALIFIED_CAS_HOLD, QUALIFIER_FALLBACK_HOLD)
+      df$.resolution_reason[row_idx] %in%
+        c(EXACT_CAS_HOLD, SCOPE_CAS_HOLD, QUALIFIED_CAS_HOLD, QUALIFIER_FALLBACK_HOLD, TIED_HOLD, TIED_CAS_HOLD)
   ) {
     df$consensus_status[row_idx] <- "manual"
   }
@@ -784,8 +818,7 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
 # Rows a bulk path (priority chain, accept-all) must leave for a reviewer (#132).
 bulk_blocked_rows <- function(df) {
   scope <- identity_scope_blockers(df)
-  scope$scope | scope$conflict | scope$stale |
-    identity_col(df, "row_flag") %in% c("BAD", "FOLLOW-UP")
+  scope$scope | scope$conflict | scope$stale | identity_col(df, "row_flag") %in% c("BAD", "FOLLOW-UP")
 }
 
 #' Apply en masse column priority to resolve all non-pinned disagree rows
@@ -854,6 +887,18 @@ qualifier_fallback_holds <- function(df, dtxsid_cols) {
   fallback & (unresolved | is.na(cas_id) | cas_id != fallback_id)
 }
 
+# Consensus fills the lookup ID when the other sources select a tied member.
+# Unsettled ties remain separate from the selected consensus ID, even on replay.
+unresolved_lookup_ties <- function(df, cols) {
+  unresolved <- rep(FALSE, nrow(df))
+  for (col in cols) {
+    tier <- identity_col(df, source_field_column(col, "source_tier"))
+    ties <- identity_col(df, source_field_column(col, "tied_dtxsids"))
+    unresolved <- unresolved | (is.na(df[[col]]) & (tier %in% "exact_tied" | (!is.na(ties) & nzchar(ties))))
+  }
+  unresolved
+}
+
 cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
   reason <- rep(NA_character_, nrow(df))
   if (!length(rows)) {
@@ -884,12 +929,17 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
     first_id <- dplyr::coalesce(first_id, id)
     conflict <- conflict | (!is.na(id) & id != first_id)
   }
+  unresolved <- unresolved_lookup_ties(df, dtxsid_cols)[rows]
+  reason[rows[unresolved]] <- TIED_HOLD
+  reason[rows[unresolved & has_cas]] <- TIED_CAS_HOLD
   reason[rows[has_cas & conflict & has_exact]] <- EXACT_CAS_HOLD
   reason[rows[has_cas & conflict & scoped]] <- SCOPE_CAS_HOLD
   reason[rows[has_cas & conflict & qualified]] <- QUALIFIED_CAS_HOLD
   reason
 }
 
+TIED_HOLD <- "held: unresolved tied lookup candidates"
+TIED_CAS_HOLD <- "held: CAS lookup conflicts with tied candidates"
 EXACT_CAS_HOLD <- "held: exact name and CAS lookup identify different substances"
 SCOPE_CAS_HOLD <- "held: chemical form or scope with conflicting CAS evidence"
 QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS evidence"
@@ -997,7 +1047,7 @@ classify_scored_candidates <- function(
 
   if (is.null(scores)) {
     eligible <- disagree_idx[!fallback[disagree_idx] & !wqx_conflict[disagree_idx] & is.na(held_reason[disagree_idx])]
-    scores <- candidate_score_matrix(resolution_state, enrichment_cache, dtxsid_cols, column_tags, eligible)
+    scores <- candidate_scores(resolution_state, enrichment_cache, dtxsid_cols, column_tags, eligible)
   }
 
   for (i in disagree_idx) {
@@ -1021,23 +1071,24 @@ classify_scored_candidates <- function(
       next
     }
 
-    candidate_scores <- stats::setNames(scores[i, ], dtxsid_cols)
-    candidate_scores <- candidate_scores[!is.na(candidate_scores)]
-    if (length(candidate_scores) == 0) {
+    best_score <- scores$best[i]
+    if (is.na(best_score)) {
       next
     }
-
-    # Sort descending to get best and second-best
-    candidate_scores <- sort(candidate_scores, decreasing = TRUE)
-    best_score <- candidate_scores[1]
-    best_col <- names(candidate_scores)[1]
-    second_best <- if (length(candidate_scores) >= 2) candidate_scores[2] else 0.0
-    gap <- best_score - second_best
+    best_col <- scores$column[i]
+    if (is.na(scores$runner_up[i]) || is.na(resolution_state[[best_col]][i])) {
+      held_reason[i] <- "held: incomplete comparison of competing identities"
+      next
+    }
+    gap <- best_score - scores$runner_up[i]
     # Jaro rewards a shared prefix ("Phosphorus, total" vs "Phosphorus-31"), so a
     # suggestion must also share most name tokens. NA similarity fails closed.
     drift <- if (best_score >= suggest_threshold) {
       pref_col <- source_field_column(best_col, "preferredName")
-      name_token_similarity(input_name, if (pref_col %in% names(resolution_state)) resolution_state[[pref_col]][i] else NA_character_)
+      name_token_similarity(
+        input_name,
+        if (pref_col %in% names(resolution_state)) resolution_state[[pref_col]][i] else NA_character_
+      )
     } else {
       NA_real_
     }
