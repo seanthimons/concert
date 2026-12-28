@@ -15,6 +15,9 @@ cas_only_shadow_report <- function(state) {
   } else {
     report$original_row_id
   }
+  descriptor <- report$position %in% held & !report$action %in% c("would_hold", "protected", "retry_lookup")
+  report$family_check[descriptor] <- "descriptor_conflict"
+  report$action[descriptor] <- "would_hold"
   for (col in unique(report$cas_column)) {
     i <- which(report$cas_column == col)
     report$original_cas[i] <- as.character(identity_col(raw, col)[input[i]])

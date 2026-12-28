@@ -837,6 +837,8 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
 # ============================================================================
 
 # A second query never changes the cleaned name or strips nested nomenclature.
+descriptor_suffix <- r"((?i)\s+(?:substrate|coating|carrier)$)"
+
 qualifier_lookup_name <- function(x) {
   suffix <- stringr::str_extract(x, r"((?:\([^()\[\]]*\)|\[[^()\[\]]*\])\s*$)")
   base <- stringr::str_remove(x, paste0("(?:,\\s*|\\s+)", TECHNICAL_QUALIFIER_PATTERN, "\\s*$"))
@@ -844,6 +846,8 @@ qualifier_lookup_name <- function(x) {
   base[enclosed] <- substr(x[enclosed], 1L, nchar(x[enclosed]) - nchar(suffix[enclosed]))
   composition <- has_composition(x)
   base[composition] <- strip_composition(x[composition])
+  descriptor <- grepl(descriptor_suffix, x, perl = TRUE)
+  base[descriptor] <- sub(descriptor_suffix, "", x[descriptor], perl = TRUE)
   # A source label takes priority over a terminal qualifier. Make just
   # one fallback from the original query, retaining the chemical suffix.
   prefixed <- grepl(source_prefix_pattern, x, perl = TRUE)
@@ -869,7 +873,7 @@ search_name_candidates <- function(dedup, local = NULL) {
   retried$tie_shadow <- dplyr::bind_rows(retried$tie_shadow, exact$tie_shadow)
   keys <- dedup$dedup_key_map
   eligible <- keys$tag_type == "Name" & !keys$row_idx %in% dedup$skipped_rows
-  qualified <- intersect(missed, keys$dedup_key[eligible])
+  qualified <- setdiff(intersect(missed, keys$dedup_key[eligible]), failed)
   query <- searchable_name(qualifier_lookup_name(qualified))
   qualified <- qualified[!is.na(query)]
   query <- query[!is.na(query)]
@@ -882,6 +886,28 @@ search_name_candidates <- function(dedup, local = NULL) {
   candidates <- extra$hits
   found <- !candidates$searchName %in% "InChIKey Skeleton" &
     (!is.na(candidates$dtxsid) | !is.na(candidates[["tied_dtxsids"]] %||% NA))
+  # Removing a product role can identify a family, not a particular form.
+  # Preserve this as comparison evidence, never a second consensus vote.
+  descriptor <- which(
+    grepl(descriptor_suffix, qualified, perl = TRUE) &
+      !grepl(source_prefix_pattern, qualified, perl = TRUE)
+  )
+  if (length(descriptor)) {
+    role <- stringr::str_extract(qualified[descriptor], descriptor_suffix)
+    details <- paste(
+      qualified[descriptor],
+      "descriptor",
+      trimws(role),
+      query[descriptor],
+      candidates$dtxsid[descriptor],
+      candidates$preferredName[descriptor],
+      sep = " | "
+    )
+    retried$audit <- c(retried$audit, stats::setNames(details, qualified[descriptor]))
+    supported <- descriptor[found[descriptor] & !is.na(candidates$dtxsid[descriptor])]
+    retried$descriptor <- stats::setNames(candidates$dtxsid[supported], qualified[supported])
+    found[descriptor] <- FALSE
+  }
   if (any(found)) {
     fallback <- candidates[found, ]
     fallback$searchName <- query[found]
@@ -896,7 +922,8 @@ search_name_candidates <- function(dedup, local = NULL) {
     missed = missed,
     tie_shadow = dplyr::bind_rows(extra$tie_shadow, retried$tie_shadow),
     queries = c(stats::setNames(query, qualified), retried$queries),
-    audit = retried$audit
+    audit = retried$audit,
+    descriptor = retried$descriptor
   )
 }
 
@@ -1615,8 +1642,15 @@ run_curation_pipeline <- function(
       eligible <- keys$tag_type == "Name" & !keys$row_idx %in% search_skip_rows
       keys$fallback_query <- NA_character_
       keys$fallback_query[eligible] <- candidates$queries[keys$dedup_key[eligible]]
+      if (length(candidates$descriptor)) {
+        keys$descriptor_id <- NA_character_
+        keys$descriptor_id[eligible] <- candidates$descriptor[keys$dedup_key[eligible]]
+      }
       if (length(candidates$audit)) {
-        retry <- keys$tag_type %in% c("Name", "Synonym") & !keys$row_idx %in% search_skip_rows
+        retry <- eligible |
+          (keys$tag_type == "Synonym" &
+            !keys$row_idx %in% search_skip_rows &
+            !grepl(descriptor_suffix, keys$dedup_key, perl = TRUE))
         keys$lookup_audit <- NA_character_
         keys$lookup_audit[retry] <- candidates$audit[keys$dedup_key[retry]]
         keys$fallback_query[retry] <- candidates$queries[keys$dedup_key[retry]]
@@ -1850,13 +1884,14 @@ run_curation_pipeline <- function(
   resolved_df$.resolution_reason[held] <- conflicts[held]
   keys <- dedup_result$dedup_key_map
   used <- unique(keys$column_name[!is.na(keys$dedup_key) & nzchar(keys$dedup_key)])
+  suffixes <- lookup_suffixes(used, names(clean_data))
   resolved_df <- assess_identity_quality(
     resolved_df,
     column_tags,
-    lookup_suffixes(used, names(clean_data)),
+    suffixes,
     synonym_queries
   )
-  resolved_df <- primary_verification(resolved_df, dedup_result)
+  resolved_df <- primary_verification(resolved_df, dedup_result, suffixes)
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
   elapsed("mapping and consensus")

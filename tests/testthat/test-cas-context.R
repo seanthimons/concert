@@ -10,11 +10,18 @@ context_example <- function(dir, input, enabled = TRUE, headless = FALSE, contex
   )
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
-      i <- match(query, c("50-28-2", "14808-60-7", "7631-86-9", "17beta-Estradiol"))
+      i <- match(query, c("50-28-2", "14808-60-7", "7631-86-9", "17beta-Estradiol", "Silica", "Quartz substrate"))
       tibble::tibble(
         searchValue = query,
-        dtxsid = c("DTXSID0020573", "DTXSID3032040", "DTXSID1029677", "DTXSID0020573")[i],
-        preferredName = c("17beta-Estradiol", "Quartz (SiO2)", "Silica", "17beta-Estradiol")[i],
+        dtxsid = c(
+          "DTXSID0020573",
+          "DTXSID3032040",
+          "DTXSID1029677",
+          "DTXSID0020573",
+          "DTXSID1029677",
+          "DTXSID3032040"
+        )[i],
+        preferredName = c("17beta-Estradiol", "Quartz (SiO2)", "Silica", "17beta-Estradiol", "Silica", "Quartz")[i],
         rank = 9L
       )
     },
@@ -160,4 +167,20 @@ test_that("a second element can conflict and possible mixtures go to composition
   expect_identical(out$action, c("would_hold", "review_composition"))
   expect_identical(out$missing_elements, c("Cl", "Na; S"))
   expect_true(all(is.na(out$trade_name)))
+})
+
+test_that("substrate is retained and a shorter query supplies review evidence only after a miss", {
+  input <- tibble::tibble(
+    chemical = c("Silica substrate", "Silica Substrate", "Silica", "Quartz substrate", "Substrate"),
+    registry = c("50-28-2", "14808-60-7", "7631-86-9", "14808-60-7", NA_character_)
+  )
+  out <- context_example(withr::local_tempdir(), input, headless = TRUE)
+  expect_identical(out$data$chemical, input$chemical)
+  audit <- out$data$name_lookup_audit_chemical
+  expect_match(audit[1], "Silica substrate.*Silica.*DTXSID1029677")
+  expect_match(audit[2], "Substrate")
+  expect_true(all(is.na(audit[c(3, 4, 5)])))
+  expect_identical(out$data$dtxsid_chemical[4], "DTXSID3032040")
+  expect_identical(out$data$consensus_dtxsid[2], "DTXSID3032040")
+  expect_identical(out$data$verification_reason[1], "cas_family_conflict")
 })

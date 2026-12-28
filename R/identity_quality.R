@@ -102,7 +102,7 @@ quality_review_rows <- function(df) {
 
 # Map primary lookup failures through the same keys used by search, including
 # synonym components. A failed conflict check is visible even on a local hit.
-primary_verification <- function(df, dedup) {
+primary_verification <- function(df, dedup, suffixes) {
   retry <- getOption("concert.lookup_session")$retry
   keys <- dedup$dedup_key_map
   keys <- keys[!is.na(keys$dedup_key) & nzchar(keys$dedup_key) & !keys$row_idx %in% dedup$skipped_rows, ]
@@ -128,6 +128,25 @@ primary_verification <- function(df, dedup) {
       name_failed &
         (!is.na(identity_col(names, "lookup_audit")) | has_composition(names$dedup_key))
     ]
+
+  # A broader label is consistent with more than one form of silica.
+  # In particular, a generic silica hit cannot displace an explicit quartz CAS.
+  attempt <- which(!is.na(names[["descriptor_id"]]))
+  if (length(attempt)) {
+    rows <- names$row_idx[attempt]
+    query <- tolower(names$fallback_query[attempt])
+    mismatch <- df$consensus_status[rows] %in% "single" & df$consensus_dtxsid[rows] != names$descriptor_id[attempt]
+    for (col in intersect(unique(cas$column_name), names(suffixes))) {
+      suffix <- suffixes[[col]]
+      id <- identity_col(df, paste0("dtxsid", suffix))[rows]
+      label <- tolower(identity_col(df, paste0("preferredName", suffix))[rows])
+      compatible <- stringr::str_detect(label, stringr::fixed(query)) %in%
+        TRUE |
+        (query == "silica" & grepl("quartz|cristobalite|tridymite|silicon dioxide", label))
+      held <- which(mismatch & !is.na(id) & id == df$consensus_dtxsid[rows] & !compatible)
+      df$verification_reason[rows[held]] <- "cas_family_conflict"
+    }
+  }
 
   # Group distinct CAS/identity pairs, never a self-join on repeated rows.
   id <- df$consensus_dtxsid[cas$row_idx]
