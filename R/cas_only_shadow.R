@@ -202,6 +202,8 @@ check_cas_family <- function(report) {
   )
   # Only split unambiguous suffixes, leaving other names intact.
   terms <- sub(r"(([a-z])(dichloride|acrylate)\b)", r"(\1 \2)", report$normalized_name, perl = TRUE)
+  # In “clay stabilizer” clay describes the application, not the substance.
+  terms <- sub(r"(\bclay\b(?=\s+\w))", "", terms, perl = TRUE)
   tokens <- stringr::str_extract_all(
     terms,
     paste0("\\b(?:", paste(names(elements), collapse = "|"), ")\\b")
@@ -218,7 +220,9 @@ check_cas_family <- function(report) {
   smiles <- as.character(forms$smiles)[j]
   complete <- grepl("^(?:[A-Z][a-z]?[0-9]*)+$", report$formula, perl = TRUE)
   usable <- !is.na(local_cas) & local_cas == report$casrn & complete & !grepl("[*| ]", smiles)
-  incompatible <- cas_family_mismatch(report, usable)
+  # A discrete-looking sum formula may combine the components of a resin.
+  discrete <- usable & !grepl(".", smiles, fixed = TRUE) & !grepl("--", report$preferred, fixed = TRUE)
+  incompatible <- cas_family_mismatch(report, discrete)
   report$family_check[incompatible] <- "incompatible_family"
   if (!length(i)) {
     return(report)

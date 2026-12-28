@@ -201,3 +201,61 @@ test_that("product context ranks held groups even when the optional CSV is off",
   expect_identical(groups$priority, c("high", "medium"))
   expect_identical(groups$source_rows, 2:1)
 })
+
+test_that("disconnected registry structures do not prove a resin is a discrete compound", {
+  dir <- withr::local_tempdir()
+  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = file.path(dir, "local.duckdb"))
+  DBI::dbWriteTable(
+    con,
+    "dsstox",
+    data.frame(
+      DTXSID = "DTXSID50960064",
+      parent_col = c("CASRN", "MOLECULAR_FORMULA", "SMILES"),
+      values = c("39382-25-7", "C25H32O8", "OC(=O)C=CC(O)=O.CC(C)(C1=CC=C(OCCCO)C=C1)C1=CC=C(OCCCO)C=C1")
+    )
+  )
+  DBI::dbDisconnect(con, shutdown = TRUE)
+  withr::local_options(
+    concert.chemical_cache = FALSE,
+    concert.cichem_path = FALSE,
+    ComptoxR.dsstox_path = file.path(dir, "local.duckdb")
+  )
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(query == "39382-25-7", "DTXSID50960064", NA_character_),
+        preferredName = "But-2-enedioic acid complex",
+        rank = 9L
+      )
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  result <- run_curation_pipeline(
+    data.frame(chemical = "Bisphenol A fumarate resin", registry = "39382-25-7"),
+    list(chemical = "Name", registry = "CASRN")
+  )$results
+  expect_false(result$verification_reason %in% "cas_family_conflict")
+})
+
+test_that("a clay stabilizer describes a purpose, not a mineral ingredient", {
+  dir <- withr::local_tempdir()
+  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = file.path(dir, "local.duckdb"))
+  DBI::dbWriteTable(
+    con,
+    "dsstox",
+    data.frame(
+      DTXSID = "DTXSID0020573",
+      parent_col = c("CASRN", "MOLECULAR_FORMULA"),
+      values = c("50-28-2", "C18H24O2")
+    )
+  )
+  DBI::dbDisconnect(con, shutdown = TRUE)
+  input <- tibble::tibble(
+    chemical = c("Organophilic Clay", "Green Clay Stabilizer", "Oganophilic Clay"),
+    registry = "50-28-2"
+  )
+  report <- context_example(dir, input, headless = TRUE)$cas_only_shadow
+  expect_identical(report$action, c("would_hold", "unassessed", "would_hold"))
+})
