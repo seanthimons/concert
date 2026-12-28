@@ -114,7 +114,7 @@ test_that("an original qualified name precedes a different stripped hit and a mi
   expect_identical(out$original_status, c("hit", "miss"))
   expect_identical(out$shadow_query, c(source[1], "Distillates"))
   expect_identical(out$shadow_ids, c("DTXSID2", "DTXSID1"))
-  expect_true(all(is.na(out$accepted_dtxsid)))
+  expect_identical(out$accepted_dtxsid, c("DTXSID2", NA_character_))
   missing <- run(NULL)
   expect_identical(missing$original_status[1:2], rep("unavailable", 2))
   expect_true(all(is.na(missing$shadow_query)))
@@ -146,8 +146,8 @@ test_that("broad aliases cannot silently narrow a class or overrule a qualified 
   )
   audit <- ambiguity_example(withr::local_tempdir(), names, remote, local)$name_ambiguity
   expect_identical(audit$shadow_ids[1], "DTXSID6")
-  expect_identical(audit$scope, c("narrower", "narrower", "class_match", "class_match", "narrower"))
-  expect_identical(audit$action, c("pending", "pending", "retain_class", "retain_class", "pending"))
+  expect_identical(audit$scope, c(NA_character_, "narrower", "class_match", "class_match", "narrower"))
+  expect_identical(audit$action, c("review_qualifier", "pending", "retain_class", "retain_class", "pending"))
 })
 
 test_that("an unavailable local check differs from a confirmed absence and a non-ambiguous query", {
@@ -208,4 +208,17 @@ test_that("an unavailable retry check cannot silently accept the local answer", 
   expect_true(is.na(a$state$accepted_identity_state$accepted_dtxsid))
   expect_true(a$state$resolution_state$name_lookup_failed)
   expect_true(nrow(a$recovery) > 0)
+})
+
+test_that("ambiguous qualified registry answers cannot be replaced by a lone remote alias", {
+  qualified <- c("Distillates (petroleum, hydrotreated light)", "Silicon dioxide (amorphous)")
+  local <- tibble::tibble(
+    query = rep(c("Distillates (petroleum), hydrotreated light", qualified[2]), each = 2),
+    id = rep(c("DTXSID1", "DTXSID2"), 2),
+    label = rep(c("Compound A", "Compound B"), 2)
+  )
+  remote <- dplyr::mutate(local[c(1, 3), ], type = "Synonym")
+  out <- ambiguity_example(withr::local_tempdir(), qualified, remote, local, iterate = TRUE)
+  expect_true(all(is.na(out$state$accepted_identity_state$accepted_dtxsid)))
+  expect_identical(out$state$resolution_state$tied_dtxsids, rep("DTXSID1; DTXSID2", 2))
 })

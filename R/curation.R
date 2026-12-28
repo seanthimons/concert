@@ -840,13 +840,14 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
 qualifier_lookup_name <- function(x) {
   suffix <- stringr::str_extract(x, r"((?:\([^()\[\]]*\)|\[[^()\[\]]*\])\s*$)")
   base <- stringr::str_remove(x, paste0("(?:,\\s*|\\s+)", TECHNICAL_QUALIFIER_PATTERN, "\\s*$"))
-  enclosed <- stringr::str_detect(suffix, ISOMER_OR_GRADE_PATTERN) %in% TRUE
+  enclosed <- stringr::str_detect(suffix, ISOMER_OR_GRADE_PATTERN) %in% TRUE | has_composition(x)
   base[enclosed] <- substr(x[enclosed], 1L, nchar(x[enclosed]) - nchar(suffix[enclosed]))
   # A source label takes priority over a terminal qualifier. Make just
   # one fallback from the original query, retaining the chemical suffix.
   prefixed <- grepl(source_prefix_pattern, x, perl = TRUE)
   base[prefixed] <- sub(source_prefix_pattern, "", x[prefixed], perl = TRUE)
   base[prefixed & !grepl("[[:alpha:]]", base)] <- NA_character_
+  base[enclosed] <- sub("[,; ]+$", "", base[enclosed])
   base[base == x] <- NA_character_
   base <- trimws(base)
   base[!nzchar(base)] <- NA_character_
@@ -854,15 +855,17 @@ qualifier_lookup_name <- function(x) {
 }
 
 search_name_candidates <- function(dedup, local = NULL) {
-  hits <- search_exact(setdiff(dedup$unique_names, local$searchValue))
-  if (NROW(local)) {
-    hits <- dplyr::bind_rows(local, hits)
-  }
-  retried <- retry_name_skeletons(hits, dedup)
+  exact <- qualified_exact(dedup, local)
+  retried <- retry_name_skeletons(exact$hits, dedup)
   hits <- retried$hits
   tied <- !is.na(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
   hits$source_tier <- ifelse(tied, "exact_tied", "exact")
   missed <- setdiff(dedup$unique_names, c(hits$searchValue[!is.na(hits$dtxsid) | tied], names(retried$queries)))
+  failed <- getOption("concert.lookup_session")$retry$exact_name
+  blocked <- c(failed[has_composition(failed)], names(exact$queries)[exact$queries %in% failed])
+  missed <- setdiff(missed, blocked)
+  retried$queries <- c(retried$queries, exact$queries)
+  retried$tie_shadow <- dplyr::bind_rows(retried$tie_shadow, exact$tie_shadow)
   keys <- dedup$dedup_key_map
   eligible <- keys$tag_type == "Name" & !keys$row_idx %in% dedup$skipped_rows
   qualified <- intersect(missed, keys$dedup_key[eligible])
@@ -891,7 +894,7 @@ search_name_candidates <- function(dedup, local = NULL) {
     hits = hits,
     missed = missed,
     tie_shadow = dplyr::bind_rows(extra$tie_shadow, retried$tie_shadow),
-    queries = c(retried$queries, stats::setNames(query, qualified)),
+    queries = c(stats::setNames(query, qualified), retried$queries),
     audit = retried$audit
   )
 }

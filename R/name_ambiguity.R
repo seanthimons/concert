@@ -116,17 +116,13 @@ name_ambiguity_report <- function(state) {
   key <- function(row, field, name) paste(row, field, sub("[,;*_-]+$", "", trimws(name)), sep = "\r")
   a <- match(key(rows$original_row_id, rows$column, rows$name), key(audit$row_id, audit$field, audit$new_value))
   rows$original_query <- audit$original_value[a]
-  content <- stringr::str_match(rows$original_query, r"(.*[\[(]([^()\[\]]+)[)\]]\s*$)")[, 2]
-  qualifies <- grepl(
-    r"((?i)\b(?:petroleum|naphtha|hydrotreated|hydrocracked|dewaxed|refined|paraffinic|naphthenic|cracked|fraction|crystalline|amorphous|copolymer|ethoxylated|propoxylated|mineral oil)\b)",
-    content,
-    perl = TRUE
-  )
-  rows$original_query[!qualifies] <- NA_character_
-  # A registry can put the process outside the feedstock parentheses.
-  variant <- sub(r"((?i)\((petroleum),\s*([^()]+)\)$)", r"((\1), \2)", rows$original_query, perl = TRUE)
-  variant[variant == rows$original_query] <- NA_character_
-  local <- ambiguity_local_hits(c(rows$original_query, variant, searchable_name(rows$name)))
+  kept <- has_composition(rows$name)
+  rows$original_query[kept] <- rows$name[kept]
+  rows$original_query[!has_composition(rows$original_query)] <- NA_character_
+  variant <- refining_variant(rows$original_query)
+  stripped <- rows$name
+  stripped[kept] <- strip_composition(rows$name[kept])
+  local <- ambiguity_local_hits(c(rows$original_query, variant, searchable_name(stripped)))
   first <- match(rows$original_query, local$query)
   second <- match(variant, local$query)
   rows$original_status <- local$status[first]
@@ -135,14 +131,14 @@ name_ambiguity_report <- function(state) {
   missing <- which(rows$original_status == "miss")
   chosen[missing] <- second[missing]
   fallback <- which(is.na(chosen) | local$status[chosen] == "miss")
-  chosen[fallback] <- match(rows$name[fallback], local$query)
+  chosen[fallback] <- match(stripped[fallback], local$query)
   rows$shadow_status <- local$status[chosen]
   rows$shadow_query <- local$query[chosen]
   rows$shadow_query[local$status[chosen] %in% "unavailable"] <- NA_character_
   rows$shadow_ids <- local$ids[chosen]
   rows$shadow_labels <- local$labels[chosen]
   rows$shadow_methods <- local$methods[chosen]
-  i <- match(rows$name, local$query)
+  i <- match(stripped, local$query)
   rows$local_status <- local$status[i]
   rows$local_n <- local$n[i]
   rows$local_ids <- local$ids[i]
@@ -166,10 +162,10 @@ name_ambiguity_report <- function(state) {
   )
   rows$in_local[is.na(rows$dtxsid) | rows$local_status != "hit"] <- NA
   rows$evidence <- dplyr::case_when(
-    !is.na(rows$name_lookup_audit) & is.na(rows$dtxsid) ~ "identifier_mismatch",
-    !is.na(rows$name_lookup_audit) ~ "lowercase_retry",
+    is.na(rows$original_query) & !is.na(rows$name_lookup_audit) & is.na(rows$dtxsid) ~ "identifier_mismatch",
+    is.na(rows$original_query) & !is.na(rows$name_lookup_audit) ~ "lowercase_retry",
     !is.na(rows$original_query) & is.na(rows$shadow_query) ~ "original_unavailable",
-    !is.na(rows$original_query) & rows$shadow_query != rows$name ~ "qualified_name",
+    !is.na(rows$original_query) & rows$shadow_query != strip_composition(rows$original_query) ~ "qualified_name",
     is.na(rows$dtxsid) ~ "no_unique_name_hit",
     !rows$in_local ~ "outside_local_set",
     rows$match_type %in% "Approved Name" & tolower(rows$name) == tolower(rows$preferred) ~ "approved_name",

@@ -117,7 +117,11 @@ primary_verification <- function(df, dedup) {
     names$row_idx[name_failed] |
     row %in% cas$row_idx[cas_key %in% retry$cichem_conflict]
 
-  alternate <- row %in% names$row_idx[name_failed & !is.na(identity_col(names, "lookup_audit"))]
+  alternate <- row %in%
+    names$row_idx[
+      name_failed &
+        (!is.na(identity_col(names, "lookup_audit")) | has_composition(names$dedup_key))
+    ]
 
   # Group distinct CAS/identity pairs, never a self-join on repeated rows.
   id <- df$consensus_dtxsid[cas$row_idx]

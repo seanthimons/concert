@@ -109,9 +109,12 @@ FORM_FRAGMENT <- paste0("^(?:", SCOPE_PATTERN, "|(?i:[a-z-]+ salt))$")
 
 # Preserve reporting-basis text without asserting individual-congener identity.
 # Any recognized token protects the whole enclosure, including annotation text.
+COMPOSITION_PATTERN <- r"((?i)\b(?:petroleum|naphtha|hydrotreated|hydrocracked|dewaxed|refined|paraffinic|naphthenic|cracked|fraction|crystalline|amorphous|copolymer|ethoxylated|propoxylated|mineral oil)\b)"
+
 is_protected_enclosure <- function(content) {
   is_identity_qualifier(content) |
     stringr::str_detect(content, SCOPE_PATTERN) |
+    stringr::str_detect(content, COMPOSITION_PATTERN) |
     stringr::str_detect(content, PCB_REPORTING_BASIS_PATTERN)
 }
 
