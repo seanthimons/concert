@@ -74,15 +74,37 @@ cas_only_evidence <- function(rs, tags, id) {
     identity_col(rs, "verification_status")[report$position] %in% "lookup_failed" ~ "retry_lookup",
     report$family_check == "missing_element" &
       grepl(
-        r"([/;,+&]|\b(?:and|with|solution|mixture|blend)\b)",
+        r"([/;+&]|(?<![0-9]),(?!\s*[0-9])|\b(?:and|with|solution|mixture|blend)\b)",
         report$normalized_name,
         perl = TRUE
       ) ~ "review_composition",
-    report$family_check == "missing_element" ~ "would_hold",
+    report$family_check %in% c("missing_element", "incompatible_family") ~ "would_hold",
     report$distinct_ids > 1L ~ "review_variants",
     TRUE ~ "unassessed"
   )
   report
+}
+
+# A CAS for a derivative or additive cannot identify a hydrocarbon stream.
+# Use positive evidence of another family, not low name similarity or a vote.
+cas_family_mismatch <- function(report, discrete) {
+  name <- report$normalized_name
+  label <- tolower(report$preferred)
+  hydrocarbon <- grepl(
+    r"(^(?:(?:n-)?olefins?|petroleum(?:,? oxidized| crude oil)?|(?:solvent )?naph?tha\b[^/;+&]*)$)",
+    name,
+    perl = TRUE
+  )
+  derivative <- grepl(
+    r"(sulfon|sulphon|sulfate|chloride|cellulose|acetate|benzoate|methanone|alcohol|methanol|amine\b)",
+    label,
+    perl = TRUE
+  )
+  resin <- grepl(r"(\b(?:resins?|copolymer)$)", name, perl = TRUE)
+  halide <- grepl("chlorides?$", name) & grepl("bromo|iodo|fluoro|bromide|iodide", label) & !grepl("chlor", label)
+  (resin & discrete & !grepl("poly|resin|copolymer|bakelite", label)) |
+    (hydrocarbon & derivative & !grepl(r"(petroleum|naph?tha|distillate)", label, perl = TRUE)) |
+    halide
 }
 
 # Product metadata can raise review priority, never establish identity. Match
@@ -116,7 +138,13 @@ rank_cas_context <- function(report, raw, input) {
 # a partial structure, an unverified CAS, or a polymer/repeating formula.
 check_cas_family <- function(report) {
   elements <- c(
+    clay = "Si",
     silica = "Si",
+    methanol = "O",
+    phenol = "O",
+    acrylate = "O",
+    dichloride = "Cl",
+    chlorides = "Cl",
     quartz = "Si",
     silicon = "Si",
     silicate = "Si",
@@ -139,25 +167,29 @@ check_cas_family <- function(report) {
     phosphonate = "P",
     chloride = "Cl"
   )
+  # Only split unambiguous suffixes, leaving other names intact.
+  terms <- sub(r"(([a-z])(dichloride|acrylate)\b)", r"(\1 \2)", report$normalized_name, perl = TRUE)
   tokens <- stringr::str_extract_all(
-    report$normalized_name,
+    terms,
     paste0("\\b(?:", paste(names(elements), collapse = "|"), ")\\b")
   )
   i <- rep(seq_len(nrow(report)), lengths(tokens))
-  wanted <- unique(report$dtxsid[i])
+  resin <- which(grepl(r"(\b(?:resins?|copolymer)$)", report$normalized_name, perl = TRUE))
+  wanted <- unique(report$dtxsid[c(i, resin)])
   forms <- tryCatch(scope_original_forms(wanted), error = function(e) NULL)
   j <- match(report$dtxsid, forms$dtxsid)
   report$formula <- as.character(forms$formula)[j]
   report$family_check <- rep("unknown", nrow(report))
   report$missing_elements <- report$expected_element <- rep(NA_character_, nrow(report))
-  if (!length(i)) {
-    return(report)
-  }
-
   local_cas <- as.character(forms$casrn)[j]
   smiles <- as.character(forms$smiles)[j]
   complete <- grepl("^(?:[A-Z][a-z]?[0-9]*)+$", report$formula, perl = TRUE)
   usable <- !is.na(local_cas) & local_cas == report$casrn & complete & !grepl("[*| ]", smiles)
+  incompatible <- cas_family_mismatch(report, usable)
+  report$family_check[incompatible] <- "incompatible_family"
+  if (!length(i)) {
+    return(report)
+  }
   required <- unname(elements[unlist(tokens, use.names = FALSE)])
   pattern <- paste0(required, "(?![a-z])")
   checks <- tibble::tibble(
@@ -175,6 +207,7 @@ check_cas_family <- function(report) {
   k <- checks$row
   report$expected_element[k] <- checks$expected
   report$family_check[k] <- dplyr::case_when(
+    incompatible[k] ~ "incompatible_family",
     !usable[k] | checks$conflict ~ "unavailable",
     nzchar(checks$missing) ~ "missing_element",
     TRUE ~ "element_present"
