@@ -1179,6 +1179,12 @@ curate_iterate <- function(
     done <- FALSE
   }
   state$completion <- review_completion(state, pending)
+  if (identical(getOption("concert.cas_only"), "shadow")) {
+    state$cas_only_shadow <- cas_only_shadow_report(state)
+    if (!is.null(state$cas_only_shadow)) {
+      readr::write_csv(state$cas_only_shadow, file.path(out_dir, "cas_only_shadow.csv"), na = "")
+    }
+  }
   if (identical(getOption("concert.name_ambiguity"), "shadow")) {
     state$name_ambiguity <- name_ambiguity_report(state)
     if (!is.null(state$name_ambiguity)) {

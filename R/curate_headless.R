@@ -298,6 +298,9 @@ curate_headless <- function(
     result$tie_shadow <- state$tie_shadow
     result$cas_evidence <- state$cas_evidence
     result$cas_shadow <- state$cas_shadow
+    if (identical(getOption("concert.cas_only"), "shadow")) {
+      result$cas_only_shadow <- cas_only_shadow_report(state)
+    }
     if (identical(getOption("concert.name_ambiguity"), "shadow")) {
       result$name_ambiguity <- name_ambiguity_report(state)
     }

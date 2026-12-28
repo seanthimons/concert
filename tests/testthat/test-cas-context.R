@@ -1,0 +1,157 @@
+context_example <- function(dir, input, enabled = TRUE, headless = FALSE, context = NULL) {
+  path <- file.path(dir, "input.csv")
+  readr::write_csv(input, path)
+  withr::local_options(
+    concert.cas_only = if (enabled) "shadow" else FALSE,
+    concert.cas_context = context,
+    concert.cichem_path = FALSE,
+    concert.chemical_cache = FALSE,
+    ComptoxR.dsstox_path = file.path(dir, "local.duckdb")
+  )
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      i <- match(query, c("50-28-2", "14808-60-7", "7631-86-9", "17beta-Estradiol"))
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = c("DTXSID0020573", "DTXSID3032040", "DTXSID1029677", "DTXSID0020573")[i],
+        preferredName = c("17beta-Estradiol", "Quartz (SiO2)", "Silica", "17beta-Estradiol")[i],
+        rank = 9L
+      )
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    ct_chemical_detail_search_by_dtxsid_bulk = function(...) tibble::tibble(),
+    dss_connect = function(...) stop("no local data"),
+    .package = "ComptoxR"
+  )
+  if (headless) {
+    return(curate_headless(
+      path,
+      tag_map = list(chemical = "Name", registry = "CASRN"),
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE
+    ))
+  }
+  decisions <- file.path(dir, "decisions.R")
+  writeLines(
+    c(
+      sprintf("input_path <- %s", deparse(path)),
+      'tag_map <- list(chemical = "Name", registry = "CASRN")',
+      "header_row <- 1L"
+    ),
+    decisions
+  )
+  curate_iterate(decisions, verbose = FALSE)
+}
+
+test_that("CAS-only diagnostics count distinct identities without changing pending or accepted decisions", {
+  dir <- withr::local_tempdir()
+  input <- tibble::tibble(
+    chemical = c("Silica Substrate", "Silica substrate", "Silica Substrate", "17beta-Estradiol"),
+    registry = c("50-28-2", "14808-60-7", "14808-60-7", "50-28-2"),
+    seq = 1:4
+  )
+  live <- context_example(dir, input, FALSE)
+  expect_null(live$state$cas_only_shadow)
+  expect_false(file.exists(file.path(dir, "cas_only_shadow.csv")))
+  shadow <- context_example(dir, input)
+  expect_identical(shadow$pending, live$pending)
+  expect_identical(shadow$state$accepted_identity_state, live$state$accepted_identity_state)
+  report <- shadow$state$cas_only_shadow
+  expect_true(file.exists(file.path(dir, "cas_only_shadow.csv")))
+  expect_identical(report$original_row_id, 1:3)
+  expect_identical(report$distinct_ids, rep(2L, 3))
+  expect_identical(report$original_cas, input$registry[1:3])
+  expect_identical(report$dtxsid, c("DTXSID0020573", "DTXSID3032040", "DTXSID3032040"))
+})
+
+test_that("original registry composition distinguishes a missing element from other forms and unknowns", {
+  dir <- withr::local_tempdir()
+  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = file.path(dir, "local.duckdb"))
+  DBI::dbWriteTable(
+    con,
+    "dsstox",
+    data.frame(
+      DTXSID = rep(c("DTXSID0020573", "DTXSID3032040"), each = 3),
+      parent_col = rep(c("CASRN", "MOLECULAR_FORMULA", "SMILES"), 2),
+      values = c("50-28-2", "C18H24O2", NA, "14808-60-7", "O2Si", "O=[Si]=O")
+    )
+  )
+  DBI::dbDisconnect(con, shutdown = TRUE)
+  report <- context_example(
+    dir,
+    tibble::tibble(
+      chemical = c("Unknown specimen", "Silica Substrate", "Silica substrate", "Silica Substrate", "Proprietary"),
+      registry = c("none", "50-28-2", "14808-60-7", "7631-86-9", "50-28-2")
+    ),
+    headless = TRUE
+  )$cas_only_shadow
+  expect_identical(report$family_check, c("missing_element", "element_present", "unavailable", "unknown"))
+  expect_identical(report$action, c("would_hold", "review_variants", "review_variants", "unassessed"))
+  expect_identical(report$expected_element, c("Si", "Si", "Si", NA_character_))
+})
+
+test_that("keyed product context raises priority without multiplying rows or deciding identity", {
+  dir <- withr::local_tempdir()
+  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = file.path(dir, "local.duckdb"))
+  DBI::dbWriteTable(
+    con,
+    "dsstox",
+    data.frame(
+      DTXSID = "DTXSID0020573",
+      parent_col = c("CASRN", "MOLECULAR_FORMULA"),
+      values = c("50-28-2", "C18H24O2")
+    )
+  )
+  DBI::dbDisconnect(con, shutdown = TRUE)
+  input <- tibble::tibble(
+    chemical = c("Silica Substrate", "Silica substrate", "Undisclosed carrier"),
+    registry = "50-28-2",
+    source_pair_id = c("first", "other", "third")
+  )
+  context <- tibble::tibble(
+    source_pair_id = c("third", "first"),
+    trade_name = c("Sand", "Sand (Proppant)"),
+    purpose = "Proppant"
+  )
+  out <- context_example(dir, input, headless = TRUE, context = context)$cas_only_shadow
+  expect_identical(out$trade_name, c("Sand (Proppant)", NA, "Sand"))
+  expect_identical(out$priority, c("high", "medium", "low"))
+  expect_identical(out$action, c("would_hold", "would_hold", "unassessed"))
+  expect_identical(out$purpose, c("Proppant", NA, "Proppant"))
+})
+
+test_that("a corroborated name and CAS produce a typed empty CAS-only report", {
+  out <- context_example(
+    withr::local_tempdir(),
+    tibble::tibble(chemical = "17beta-Estradiol", registry = "50-28-2"),
+    headless = TRUE
+  )
+  expect_equal(nrow(out$cas_only_shadow), 0)
+  expect_type(out$cas_only_shadow$action, "character")
+})
+
+test_that("a second element can conflict and possible mixtures go to composition review", {
+  dir <- withr::local_tempdir()
+  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = file.path(dir, "local.duckdb"))
+  DBI::dbWriteTable(
+    con,
+    "dsstox",
+    data.frame(DTXSID = "DTXSID3032040", parent_col = c("CASRN", "MOLECULAR_FORMULA"), values = c("14808-60-7", "O2Si"))
+  )
+  DBI::dbDisconnect(con, shutdown = TRUE)
+  input <- tibble::tibble(
+    chemical = c("Silicon chloride", "Sodium sulfate solution"),
+    registry = "14808-60-7",
+    source_pair_id = c("first", "second")
+  )
+  context <- tibble::tibble(
+    source_pair_id = c("first", "first"),
+    trade_name = c("Silicon chloride", "Sand"),
+    purpose = "Proppant"
+  )
+  out <- context_example(dir, input, headless = TRUE, context = context)$cas_only_shadow
+  expect_identical(out$action, c("would_hold", "review_composition"))
+  expect_identical(out$missing_elements, c("Cl", "Na; S"))
+  expect_true(all(is.na(out$trade_name)))
+})

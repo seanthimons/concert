@@ -149,6 +149,25 @@ with `shadow_query` and `shadow_ids` for the local search. Check
 `retain_class` supports only a class-level match. `review_alias` and
 `would_hold` are additional diagnostics. Read `pending.csv` for live holds.
 
+For accepted CAS-only matches, compare repeated names and check whether a
+local DSSTox formula lacks an element indicated by the name. Shadow mode
+leaves decisions unchanged and writes a private `cas_only_shadow.csv`.
+
+```r
+previous <- options(concert.cas_only = "shadow")
+review <- concert::curate_iterate("output/loop/decisions.R")
+options(previous)
+subset(review$state$cas_only_shadow, action == "would_hold")
+```
+
+Review high priority holds first. Their trade name or purpose also supports
+the input description. Medium priority holds have an element conflict alone.
+`review_variants` marks multiple IDs for a name, and `review_composition`
+flags possible mixtures. Missing or incomplete formulas cannot establish
+a conflict. Supply optional `trade_name` and `purpose` columns in the input
+or via `options(concert.cas_context = products)` with one row per
+`source_pair_id`. Keep product metadata private.
+
 ### CompTox API key
 
 Curation queries the EPA CompTox APIs and needs a free key. Register at
