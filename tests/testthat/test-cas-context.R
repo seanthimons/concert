@@ -202,6 +202,37 @@ test_that("product context ranks held groups even when the optional CSV is off",
   expect_identical(groups$source_rows, 2:1)
 })
 
+test_that("an unanswered primary search preserves prior qualifier evidence and skips descriptor stripping", {
+  withr::local_options(concert.chemical_cache = FALSE, concert.cichem_path = FALSE)
+  asked <- character()
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      asked <<- c(asked, query)
+      if (any(query %in% c("D-Limonene (technical grade)", "Silica Substrate"))) {
+        return(tibble::tibble())
+      }
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(query == "D-Limonene", "DTXSID1020778", "DTXSID3050496"),
+        preferredName = query,
+        rank = 9L
+      )
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  df <- data.frame(
+    chemical = c("D-Limonene (technical grade)", "Silica Substrate"),
+    registry = c("94266-47-4", NA_character_)
+  )
+  result <- suppressWarnings(run_curation_pipeline(df, list(chemical = "Name", registry = "CASRN")))$results
+  expect_true("D-Limonene" %in% asked)
+  expect_false("Silica" %in% asked)
+  expect_identical(result$dtxsid_chemical[1], "DTXSID1020778")
+  expect_true(is.na(result$consensus_dtxsid[1]))
+  expect_true(all(result$name_lookup_failed))
+})
+
 test_that("disconnected registry structures do not prove a resin is a discrete compound", {
   dir <- withr::local_tempdir()
   con <- DBI::dbConnect(duckdb::duckdb(), dbdir = file.path(dir, "local.duckdb"))
@@ -258,4 +289,31 @@ test_that("a clay stabilizer describes a purpose, not a mineral ingredient", {
   )
   report <- context_example(dir, input, headless = TRUE)$cas_only_shadow
   expect_identical(report$action, c("would_hold", "unassessed", "would_hold"))
+})
+
+test_that("a missing comparison remains retryable without contradicting the supplied CAS", {
+  withr::local_options(concert.chemical_cache = FALSE, concert.cichem_path = FALSE)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      if ("Crystalline silica" %in% query) {
+        return(tibble::tibble())
+      }
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(query == "14808-60-7", "DTXSID3032040", NA_character_),
+        preferredName = "Quartz",
+        rank = 9L
+      )
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  result <- suppressWarnings(run_curation_pipeline(
+    data.frame(chemical = "Crystalline silica substrate", registry = "14808-60-7"),
+    list(chemical = "Name", registry = "CASRN")
+  ))$results
+  expect_true(result$name_lookup_failed)
+  expect_identical(result$verification_status, "lookup_failed")
+  expect_identical(result$verification_reason, "name_check_failed")
+  expect_identical(result$consensus_dtxsid, "DTXSID3032040")
 })

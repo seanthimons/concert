@@ -841,6 +841,10 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
 # A second query never changes the cleaned name or strips nested nomenclature.
 descriptor_suffix <- r"((?i)\s+(?:substrate|coating|carrier)$)"
 
+is_descriptor_query <- function(x) {
+  grepl(descriptor_suffix, x, perl = TRUE) & !grepl(source_prefix_pattern, x, perl = TRUE)
+}
+
 qualifier_lookup_name <- function(x) {
   suffix <- stringr::str_extract(x, r"((?:\([^()\[\]]*\)|\[[^()\[\]]*\])\s*$)")
   base <- stringr::str_remove(x, paste0("(?:,\\s*|\\s+)", TECHNICAL_QUALIFIER_PATTERN, "\\s*$"))
@@ -866,7 +870,7 @@ search_name_candidates <- function(dedup, local = NULL) {
   retried <- retry_name_skeletons(exact$hits, dedup)
   hits <- retried$hits
   tied <- !is.na(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
-  hits$source_tier <- ifelse(tied, "exact_tied", "exact")
+  hits$source_tier <- dplyr::if_else(tied, "exact_tied", "exact")
   missed <- setdiff(dedup$unique_names, c(hits$searchValue[!is.na(hits$dtxsid) | tied], names(retried$queries)))
   failed <- getOption("concert.lookup_session")$retry$exact_name
   blocked <- c(failed[has_composition(failed)], names(exact$queries)[exact$queries %in% failed])
@@ -875,7 +879,10 @@ search_name_candidates <- function(dedup, local = NULL) {
   retried$tie_shadow <- dplyr::bind_rows(retried$tie_shadow, exact$tie_shadow)
   keys <- dedup$dedup_key_map
   eligible <- keys$tag_type == "Name" & !keys$row_idx %in% dedup$skipped_rows
-  qualified <- setdiff(intersect(missed, keys$dedup_key[eligible]), failed)
+  qualified <- intersect(missed, keys$dedup_key[eligible])
+  # Preserve existing grade and prefix evidence on degraded service. Only
+  # the additional product-role comparison requires a completed miss.
+  qualified <- qualified[!is_descriptor_query(qualified) | !qualified %in% failed]
   query <- searchable_name(qualifier_lookup_name(qualified))
   qualified <- qualified[!is.na(query)]
   query <- query[!is.na(query)]
@@ -890,10 +897,7 @@ search_name_candidates <- function(dedup, local = NULL) {
     (!is.na(candidates$dtxsid) | !is.na(candidates[["tied_dtxsids"]] %||% NA))
   # Removing a product role can identify a family, not a particular form.
   # Preserve this as comparison evidence, never a second consensus vote.
-  descriptor <- which(
-    grepl(descriptor_suffix, qualified, perl = TRUE) &
-      !grepl(source_prefix_pattern, qualified, perl = TRUE)
-  )
+  descriptor <- which(is_descriptor_query(qualified))
   if (length(descriptor)) {
     role <- stringr::str_extract(qualified[descriptor], descriptor_suffix)
     details <- paste(

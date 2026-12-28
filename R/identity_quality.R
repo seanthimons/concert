@@ -126,6 +126,7 @@ primary_verification <- function(df, dedup, suffixes) {
   alternate <- row %in%
     names$row_idx[
       name_failed &
+        !is_descriptor_query(names$dedup_key) &
         (!is.na(identity_col(names, "lookup_audit")) | has_composition(names$dedup_key))
     ]
 
@@ -137,6 +138,9 @@ primary_verification <- function(df, dedup, suffixes) {
     query <- tolower(names$fallback_query[attempt])
     mismatch <- df$consensus_status[rows] %in% "single" & df$consensus_dtxsid[rows] != names$descriptor_id[attempt]
     for (col in intersect(unique(cas$column_name), names(suffixes))) {
+      if (startsWith(col, "cas_extract_")) {
+        next
+      }
       suffix <- suffixes[[col]]
       id <- identity_col(df, paste0("dtxsid", suffix))[rows]
       label <- tolower(identity_col(df, paste0("preferredName", suffix))[rows])
