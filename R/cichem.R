@@ -76,7 +76,9 @@ cichem_matches <- function(dedup, path = cichem_path()) {
   )
   checked <- check_cichem_conflicts(matched)
   matched <- checked$matched
-  name_hits <- matched[matched$searchValue %in% dedup$unique_names, ]
+  # Route identifier-type mismatches through the same name retry as
+  # non-local queries. The cached POST still contains the rejected hit.
+  name_hits <- matched[matched$searchValue %in% setdiff(dedup$unique_names, checked$skeleton), ]
   # A synonym shaped like a CAS number cannot validate a CAS column.
   by_cas <- matched[grepl("(^|, )casrn(, |$)", hits$matched_by), ]
   pos <- match(cas, by_cas$searchValue)
@@ -163,7 +165,10 @@ check_cichem_conflicts <- function(matched) {
       prior <- dplyr::bind_rows(prior, top)
     }
   }
-  list(matched = apply_cichem_conflicts(matched, prior), tie_shadow = audit)
+  skeleton <- if ("searchName" %in% names(bulk)) {
+    bulk$searchValue[bulk$searchName %in% "InChIKey Skeleton"]
+  }
+  list(matched = apply_cichem_conflicts(matched, prior), tie_shadow = audit, skeleton = skeleton)
 }
 
 apply_cichem_conflicts <- function(matched, prior) {

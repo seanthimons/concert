@@ -52,7 +52,10 @@ assess_identity_quality <- function(df, tags, suffixes, synonym_queries = NULL) 
 }
 
 recheck_scored_identity <- function(df, rows, tags, fields, synonym_queries) {
-  rows <- rows[!identity_col(df, "verification_reason")[rows] %in% c("cas_lookup_failed", "inconsistent_cas_identity")]
+  rows <- rows[
+    !identity_col(df, "verification_reason")[rows] %in%
+      c("cas_lookup_failed", "inconsistent_cas_identity", "alternate_lookup_failed")
+  ]
   if (!length(rows)) {
     return(df)
   }
@@ -84,6 +87,7 @@ quality_review_rows <- function(df) {
       "generic_description",
       "ambiguous_abbreviation",
       "inconsistent_cas_identity",
+      "alternate_lookup_failed",
       "cas_lookup_failed"
     ) &
     !is.na(identity_col(df, "consensus_dtxsid"))
@@ -113,6 +117,8 @@ primary_verification <- function(df, dedup) {
     names$row_idx[name_failed] |
     row %in% cas$row_idx[cas_key %in% retry$cichem_conflict]
 
+  alternate <- row %in% names$row_idx[name_failed & !is.na(identity_col(names, "lookup_audit"))]
+
   # Group distinct CAS/identity pairs, never a self-join on repeated rows.
   id <- df$consensus_dtxsid[cas$row_idx]
   pairs <- unique(data.frame(cas = cas_key, id = id))
@@ -122,7 +128,7 @@ primary_verification <- function(df, dedup) {
   reason <- df$verification_reason
   df$verification_status <- dplyr::case_when(
     conflict | df$consensus_status %in% "disagree" ~ "conflicting_identity",
-    df$cas_lookup_failed ~ "lookup_failed",
+    df$cas_lookup_failed | alternate ~ "lookup_failed",
     !is.na(reason) ~ "insufficient_evidence",
     df$name_lookup_failed ~ "lookup_failed",
     df$consensus_status %in% "error" & attempted ~ "verified_no_match",
@@ -132,6 +138,7 @@ primary_verification <- function(df, dedup) {
   df$verification_reason <- dplyr::case_when(
     conflict ~ "inconsistent_cas_identity",
     df$cas_lookup_failed ~ "cas_lookup_failed",
+    alternate ~ "alternate_lookup_failed",
     !is.na(reason) ~ reason,
     df$name_lookup_failed ~ "name_check_failed",
     TRUE ~ NA_character_

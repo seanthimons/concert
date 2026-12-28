@@ -175,7 +175,8 @@ cas_shadow_report <- function(state) {
       lapply(state$synonym_queries, `[`, affected)
     )
     trial$split_suppression_reason <- quality$split_suppression_reason
-    keep <- trial$verification_reason %in% c("cas_lookup_failed", "inconsistent_cas_identity")
+    keep <- trial$verification_reason %in%
+      c("cas_lookup_failed", "inconsistent_cas_identity", "alternate_lookup_failed")
     trial$verification_reason[!keep] <- quality$verification_reason[!keep]
     status[affected] <- trial$consensus_status
     proposed[affected] <- identity_review_state(trial)$accepted_dtxsid

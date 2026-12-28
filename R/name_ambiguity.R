@@ -103,6 +103,7 @@ name_ambiguity_report <- function(state) {
       dtxsid = lookup("dtxsid"),
       preferred = lookup("preferredName"),
       match_type = lookup("searchName"),
+      name_lookup_audit = lookup("name_lookup_audit"),
       name_tier = lookup("source_tier"),
       consensus = identity_col(rs, "consensus_status"),
       accepted_dtxsid = state$accepted_identity_state$accepted_dtxsid
@@ -147,7 +148,7 @@ name_ambiguity_report <- function(state) {
   rows$local_ids <- local$ids[i]
   rows$local_labels <- local$labels[i]
   rows$local_methods <- local$methods[i]
-  skeleton <- rows$match_type %in% "InChIKey Skeleton"
+  skeleton <- rows$match_type %in% "InChIKey Skeleton" | !is.na(rows$name_lookup_audit)
   rows$scope <- name_scope(rows$name, rows$preferred)
   unavailable <- rows$local_status %in% "unavailable" & rows$name_tier %in% "exact"
   rows <- rows[
@@ -165,7 +166,8 @@ name_ambiguity_report <- function(state) {
   )
   rows$in_local[is.na(rows$dtxsid) | rows$local_status != "hit"] <- NA
   rows$evidence <- dplyr::case_when(
-    rows$match_type %in% "InChIKey Skeleton" ~ "identifier_mismatch",
+    !is.na(rows$name_lookup_audit) & is.na(rows$dtxsid) ~ "identifier_mismatch",
+    !is.na(rows$name_lookup_audit) ~ "lowercase_retry",
     !is.na(rows$original_query) & is.na(rows$shadow_query) ~ "original_unavailable",
     !is.na(rows$original_query) & rows$shadow_query != rows$name ~ "qualified_name",
     is.na(rows$dtxsid) ~ "no_unique_name_hit",

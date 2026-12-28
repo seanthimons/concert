@@ -858,30 +858,28 @@ search_name_candidates <- function(dedup, local = NULL) {
   if (NROW(local)) {
     hits <- dplyr::bind_rows(local, hits)
   }
+  retried <- retry_name_skeletons(hits, dedup)
+  hits <- retried$hits
   tied <- !is.na(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
   hits$source_tier <- ifelse(tied, "exact_tied", "exact")
-  missed <- setdiff(dedup$unique_names, hits$searchValue[!is.na(hits$dtxsid) | tied])
+  missed <- setdiff(dedup$unique_names, c(hits$searchValue[!is.na(hits$dtxsid) | tied], names(retried$queries)))
   keys <- dedup$dedup_key_map
   eligible <- keys$tag_type == "Name" & !keys$row_idx %in% dedup$skipped_rows
   qualified <- intersect(missed, keys$dedup_key[eligible])
   query <- searchable_name(qualifier_lookup_name(qualified))
-  if (all(is.na(query))) {
-    return(list(hits = hits, missed = missed))
+  qualified <- qualified[!is.na(query)]
+  query <- query[!is.na(query)]
+  if (!length(query)) {
+    retried$hits <- hits
+    retried$missed <- missed
+    return(retried)
   }
-  extra <- setdiff(query[!is.na(query)], dedup$unique_names)
-  extra_local <- NULL
-  candidates <- hits
-  if (length(extra)) {
-    extra_local <- cichem_matches(list(unique_names = extra, unique_cas = character()))
-    missing <- setdiff(extra, extra_local$names$searchValue)
-    remote <- if (length(missing)) search_exact(missing)
-    candidates <- dplyr::bind_rows(hits, extra_local$names, remote)
-  }
-  # Keep ties as evidence. Only a corroborating CAS can settle a fallback.
-  pos <- match(query, candidates$searchValue)
-  found <- !is.na(query) & (!is.na(candidates$dtxsid[pos]) | !is.na(candidates[["tied_dtxsids"]][pos] %||% NA))
+  extra <- alternate_exact(query, hits, dedup$unique_names)
+  candidates <- extra$hits
+  found <- !candidates$searchName %in% "InChIKey Skeleton" &
+    (!is.na(candidates$dtxsid) | !is.na(candidates[["tied_dtxsids"]] %||% NA))
   if (any(found)) {
-    fallback <- candidates[pos[found], ]
+    fallback <- candidates[found, ]
     fallback$searchName <- query[found]
     fallback$searchValue <- qualified[found]
     fallback$source_tier <- "qualifier_fallback"
@@ -889,7 +887,13 @@ search_name_candidates <- function(dedup, local = NULL) {
     shared <- keys$dedup_key[keys$tag_type %in% c("Other", "Synonym")]
     missed <- setdiff(missed, setdiff(qualified[found], shared))
   }
-  list(hits = hits, missed = missed, tie_shadow = extra_local$tie_shadow, queries = stats::setNames(query, qualified))
+  list(
+    hits = hits,
+    missed = missed,
+    tie_shadow = dplyr::bind_rows(extra$tie_shadow, retried$tie_shadow),
+    queries = c(retried$queries, stats::setNames(query, qualified)),
+    audit = retried$audit
+  )
 }
 
 #' Run tiered search: exact -> CAS -> starts-with (3-char min)
@@ -1085,7 +1089,7 @@ lookup_suffixes <- function(tag_cols, input_names) {
   # Reserve the entire owned WQX namespace even when this run has no WQX
   # matches. Otherwise raw input fields could share the generated ID suffix
   # and be mistaken for attributed vocabulary evidence by downstream readers.
-  reserved_fields <- c("dtxsid", wqx_candidate_fields())
+  reserved_fields <- c("dtxsid", "name_lookup_audit", wqx_candidate_fields())
 
   vapply(
     tag_cols,
@@ -1252,6 +1256,14 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       }
     }
 
+    if ("lookup_audit" %in% names(col_keys) && any(!is.na(col_keys$lookup_audit))) {
+      audit <- rep(NA_character_, input_rows)
+      details <- col_keys |>
+        dplyr::filter(!is.na(lookup_audit)) |>
+        dplyr::summarise(detail = paste(lookup_audit, collapse = "; "), .by = row_idx)
+      audit[details$row_idx] <- details$detail
+      df[[paste0("name_lookup_audit", suffix)]] <- audit
+    }
     if (NROW(pre_resolved) > 0L) {
       picks <- if (col %in% base_cols) pre_resolved else pre_resolved[pre_resolved$row_idx %in% rows, , drop = FALSE]
       idx <- picks$row_idx
@@ -1599,6 +1611,12 @@ run_curation_pipeline <- function(
       eligible <- keys$tag_type == "Name" & !keys$row_idx %in% search_skip_rows
       keys$fallback_query <- NA_character_
       keys$fallback_query[eligible] <- candidates$queries[keys$dedup_key[eligible]]
+      if (length(candidates$audit)) {
+        retry <- keys$tag_type %in% c("Name", "Synonym") & !keys$row_idx %in% search_skip_rows
+        keys$lookup_audit <- NA_character_
+        keys$lookup_audit[retry] <- candidates$audit[keys$dedup_key[retry]]
+        keys$fallback_query[retry] <- candidates$queries[keys$dedup_key[retry]]
+      }
       dedup_result$dedup_key_map <- keys
     }
     if (NROW(candidates$tie_shadow)) {

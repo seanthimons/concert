@@ -20,6 +20,10 @@ ambiguity_example <- function(dir, names, remote, local, iterate = FALSE, enable
   )
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
+      if (any(query %in% attr(remote, "failed"))) {
+        warning("API request to CTX failed: unavailable")
+        return(tibble::tibble())
+      }
       i <- match(query, remote$query)
       tibble::tibble(
         searchValue = query,
@@ -90,8 +94,8 @@ test_that("approved matches, synonym strengths, missing local candidates and ide
     out$evidence,
     c("approved_name", "validated_alias", "alias", "outside_local_set", "identifier_mismatch")
   )
-  expect_identical(out$action, c("retain", "review_alias", "review_alias", "pending", "would_hold"))
-  expect_identical(out$in_local, c(TRUE, TRUE, TRUE, FALSE, FALSE))
+  expect_identical(out$action, c("retain", "review_alias", "review_alias", "pending", "pending"))
+  expect_identical(out$in_local, c(TRUE, TRUE, TRUE, FALSE, NA))
 })
 
 test_that("an original qualified name precedes a different stripped hit and a miss permits fallback", {
@@ -158,4 +162,50 @@ test_that("an unavailable local check differs from a confirmed absence and a non
   expect_identical(disabled$local_status, c("unavailable", "unavailable"))
   expect_identical(disabled$action, rep("check_local", 2))
   expect_equal(nrow(run(remote)), 0)
+})
+
+test_that("only a skeleton hit on a name retries lowercase and retains rejected evidence", {
+  remote <- tibble::tibble(
+    query = c("CINNAMALDEHYDE", "cinnamaldehyde", "BENZALDEHYDE", "AABBCCDDEEFFGG", "aabbccddeeffgg"),
+    id = paste0("DTXSID", 1:5),
+    label = c("Derivative", "Aldehyde", "Benzaldehyde", "First", "Second"),
+    type = c("InChIKey Skeleton", "Approved Name", "Approved Name", "InChIKey Skeleton", "InChIKey Skeleton")
+  )
+  out <- ambiguity_example(withr::local_tempdir(), remote$query[c(1, 3, 4)], remote, NULL, iterate = TRUE)
+  rs <- out$state$resolution_state
+  expect_identical(rs$chemical, remote$query[c(1, 3, 4)])
+  expect_identical(rs$dtxsid, c("DTXSID2", "DTXSID3", NA_character_))
+  expect_match(rs$name_lookup_audit[1], "CINNAMALDEHYDE.*DTXSID1.*cinnamaldehyde.*DTXSID2")
+  expect_true(is.na(rs$name_lookup_audit[2]))
+  expect_match(rs$name_lookup_audit[3], "DTXSID4.*DTXSID5")
+  expect_true(is.na(out$state$accepted_identity_state$accepted_dtxsid[3]))
+})
+
+test_that("a local hit checked against a skeleton still requires a verified name retry", {
+  remote <- tibble::tibble(
+    query = c("CINNAMALDEHYDE", "cinnamaldehyde"),
+    id = c("DTXSID1", "DTXSID2"),
+    label = c("Derivative", "Aldehyde"),
+    type = c("InChIKey Skeleton", "Approved Name")
+  )
+  local <- remote[c(2, 2), ]
+  local$query <- remote$query
+  a <- ambiguity_example(withr::local_tempdir(), remote$query[1], remote, local, iterate = TRUE)
+  expect_identical(a$state$resolution_state$dtxsid, "DTXSID2")
+  expect_match(a$state$resolution_state$name_lookup_audit, "DTXSID1.*DTXSID2")
+})
+
+test_that("an unavailable retry check cannot silently accept the local answer", {
+  remote <- tibble::tibble(
+    query = c("CINNAMALDEHYDE", "cinnamaldehyde"),
+    id = c("DTXSID1", "DTXSID2"),
+    label = c("Derivative", "Aldehyde"),
+    type = c("InChIKey Skeleton", "Approved Name")
+  )
+  attr(remote, "failed") <- remote$query[2]
+  local <- remote[2, ]
+  a <- suppressWarnings(ambiguity_example(withr::local_tempdir(), remote$query[1], remote, local, iterate = TRUE))
+  expect_true(is.na(a$state$accepted_identity_state$accepted_dtxsid))
+  expect_true(a$state$resolution_state$name_lookup_failed)
+  expect_true(nrow(a$recovery) > 0)
 })
