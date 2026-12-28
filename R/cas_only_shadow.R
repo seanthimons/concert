@@ -2,7 +2,28 @@
 # from the name as an independent source. Count distinct IDs, not duplicate rows.
 cas_only_shadow_report <- function(state) {
   rs <- state$resolution_state
-  tags <- unlist(state$tag_map)
+  id <- state$accepted_identity_state$accepted_dtxsid
+  held <- which(identity_col(rs, "verification_reason") %in% "cas_family_conflict")
+  id[held] <- rs$consensus_dtxsid[held]
+  report <- cas_only_evidence(rs, state$tag_map, id)
+  if (is.null(report)) {
+    return(NULL)
+  }
+  raw <- state$clean_data
+  input <- if ("original_row_id" %in% names(raw)) {
+    match(report$original_row_id, raw$original_row_id)
+  } else {
+    report$original_row_id
+  }
+  for (col in unique(report$cas_column)) {
+    i <- which(report$cas_column == col)
+    report$original_cas[i] <- as.character(identity_col(raw, col)[input[i]])
+  }
+  rank_cas_context(report, raw, input)
+}
+
+cas_only_evidence <- function(rs, tags, id) {
+  tags <- unlist(tags)
   names_in <- intersect(names(tags)[tags == "Name"], names(rs))
   fields <- find_dtxsid_cols(rs)
   sources <- vapply(fields, tagged_lookup_source, character(1), column_tags = tags)
@@ -11,19 +32,12 @@ cas_only_shadow_report <- function(state) {
     return(NULL)
   }
 
-  id <- state$accepted_identity_state$accepted_dtxsid
   original <- rs$original_row_id %||% seq_len(nrow(rs))
-  input <- if ("original_row_id" %in% names(state$clean_data)) {
-    match(original, state$clean_data$original_row_id)
-  } else {
-    original
-  }
-  cas <- raw <- preferred <- source <- rep(NA_character_, nrow(rs))
+  cas <- preferred <- source <- rep(NA_character_, nrow(rs))
   for (field in cas_fields) {
     hit <- which(!is.na(id) & rs[[field]] == id)
     col <- sources[[field]]
     source[hit] <- col
-    raw[hit] <- as.character(identity_col(state$clean_data, col)[input[hit]])
     cas[hit] <- as.character(rs[[col]][hit])
     preferred[hit] <- identity_col(rs, source_field_column(field, "preferredName"))[hit]
   }
@@ -38,7 +52,7 @@ cas_only_shadow_report <- function(state) {
       name = name[i],
       normalized_name = tolower(stringr::str_squish(name)),
       cas_column = source[i],
-      original_cas = raw[i],
+      original_cas = cas[i],
       casrn = cas[i],
       dtxsid = id[i],
       preferred = preferred[i]
@@ -68,7 +82,7 @@ cas_only_shadow_report <- function(state) {
     report$distinct_ids > 1L ~ "review_variants",
     TRUE ~ "unassessed"
   )
-  rank_cas_context(report, state$clean_data, input[report$position])
+  report
 }
 
 # Product metadata can raise review priority, never establish identity. Match

@@ -1,5 +1,5 @@
 # Accepted identity policy is separate from lookup consensus.
-identity_policy_version <- function() "6"
+identity_policy_version <- function() "7"
 
 identity_col <- function(df, name, default = NA_character_) {
   df[[name]] %||% rep(default, nrow(df))

@@ -47,6 +47,11 @@ assess_identity_quality <- function(df, tags, suffixes, synonym_queries = NULL) 
     risk[hit & short & is.na(risk)] <- "ambiguous_abbreviation"
     risk[hit & (generic_description(value) | name_scope(value, preferred) %in% "narrower")] <- "generic_description"
   }
+  if (any(corroborated & df$consensus_status %in% "single")) {
+    evidence <- cas_only_evidence(df, tags, selected)
+    conflict <- evidence$position[evidence$action %in% "would_hold"]
+    risk[conflict] <- "cas_family_conflict"
+  }
   df$verification_reason <- risk
   df
 }
@@ -85,6 +90,7 @@ quality_review_rows <- function(df) {
   held <- identity_col(df, "verification_reason") %in%
     c(
       "generic_description",
+      "cas_family_conflict",
       "ambiguous_abbreviation",
       "inconsistent_cas_identity",
       "alternate_lookup_failed",
@@ -133,6 +139,7 @@ primary_verification <- function(df, dedup) {
   df$verification_status <- dplyr::case_when(
     conflict | df$consensus_status %in% "disagree" ~ "conflicting_identity",
     df$cas_lookup_failed | alternate ~ "lookup_failed",
+    df$name_lookup_failed & reason %in% "cas_family_conflict" ~ "lookup_failed",
     !is.na(reason) ~ "insufficient_evidence",
     df$name_lookup_failed ~ "lookup_failed",
     df$consensus_status %in% "error" & attempted ~ "verified_no_match",

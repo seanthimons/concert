@@ -78,14 +78,20 @@ test_that("original registry composition distinguishes a missing element from ot
     )
   )
   DBI::dbDisconnect(con, shutdown = TRUE)
-  report <- context_example(
+  result <- context_example(
     dir,
     tibble::tibble(
       chemical = c("Unknown specimen", "Silica Substrate", "Silica substrate", "Silica Substrate", "Proprietary"),
       registry = c("none", "50-28-2", "14808-60-7", "7631-86-9", "50-28-2")
     ),
-    headless = TRUE
-  )$cas_only_shadow
+    headless = FALSE
+  )
+  expect_identical(
+    result$state$accepted_identity_state$accepted_dtxsid[2:4],
+    c(NA_character_, "DTXSID3032040", "DTXSID1029677")
+  )
+  expect_match(result$state$accepted_identity_state$identity_blockers[2], "identity_verification")
+  report <- result$state$cas_only_shadow
   expect_identical(report$family_check, c("missing_element", "element_present", "unavailable", "unknown"))
   expect_identical(report$action, c("would_hold", "review_variants", "review_variants", "unassessed"))
   expect_identical(report$expected_element, c("Si", "Si", "Si", NA_character_))
