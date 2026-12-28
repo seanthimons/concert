@@ -840,14 +840,15 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
 qualifier_lookup_name <- function(x) {
   suffix <- stringr::str_extract(x, r"((?:\([^()\[\]]*\)|\[[^()\[\]]*\])\s*$)")
   base <- stringr::str_remove(x, paste0("(?:,\\s*|\\s+)", TECHNICAL_QUALIFIER_PATTERN, "\\s*$"))
-  enclosed <- stringr::str_detect(suffix, ISOMER_OR_GRADE_PATTERN) %in% TRUE | has_composition(x)
+  enclosed <- stringr::str_detect(suffix, ISOMER_OR_GRADE_PATTERN) %in% TRUE
   base[enclosed] <- substr(x[enclosed], 1L, nchar(x[enclosed]) - nchar(suffix[enclosed]))
+  composition <- has_composition(x)
+  base[composition] <- strip_composition(x[composition])
   # A source label takes priority over a terminal qualifier. Make just
   # one fallback from the original query, retaining the chemical suffix.
   prefixed <- grepl(source_prefix_pattern, x, perl = TRUE)
   base[prefixed] <- sub(source_prefix_pattern, "", x[prefixed], perl = TRUE)
   base[prefixed & !grepl("[[:alpha:]]", base)] <- NA_character_
-  base[enclosed] <- sub("[,; ]+$", "", base[enclosed])
   base[base == x] <- NA_character_
   base <- trimws(base)
   base[!nzchar(base)] <- NA_character_

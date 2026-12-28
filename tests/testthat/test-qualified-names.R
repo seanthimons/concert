@@ -86,3 +86,21 @@ test_that("unqualified ethanolamide families cannot imply a specific feedstock",
     c("generic_description", "generic_description", NA_character_, NA_character_)
   )
 })
+
+test_that("existing isomer fallback keys preserve their cached punctuation", {
+  withr::local_options(concert.cichem_path = FALSE, concert.chemical_cache = FALSE)
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(query == "Sorbitan,", "DTXSID1", NA_character_),
+        preferredName = query,
+        rank = 9L
+      )
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  rs <- run_curation_pipeline(tibble::tibble(name = "Sorbitan, (Z)"), list(name = "Name"))$results
+  expect_identical(rs$searchName, "Sorbitan,")
+})
