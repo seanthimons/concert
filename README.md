@@ -149,9 +149,17 @@ with `shadow_query` and `shadow_ids` for the local search. Check
 `retain_class` supports only a class-level match. `review_alias` and
 `would_hold` are additional diagnostics. Read `pending.csv` for live holds.
 
-For accepted CAS-only matches, compare repeated names and check whether a
-local DSSTox formula lacks an element indicated by the name. Shadow mode
-leaves decisions unchanged and writes a private `cas_only_shadow.csv`.
+Strong contradictions between a supplied CAS-only candidate and the name
+now go to pending review as `cas_family_conflict`. The reported CAS and
+candidate remain available. Checks use original DSSTox formulas and
+structure evidence when available, plus specific incompatible family
+labels. After an exact miss, a terminal substrate, carrier or coating can
+prompt a shorter comparison query. The lookup audit preserves the original
+name and the fallback. See the [EPA list comparison](docs/produced-water-curation.md)
+for the disclosure phrases that skip name searches and the 19 regression cases.
+
+Enable a private `cas_only_shadow.csv` for more detail. This option leaves
+the live safeguards unchanged.
 
 ```r
 previous <- options(concert.cas_only = "shadow")
@@ -160,11 +168,13 @@ options(previous)
 subset(review$state$cas_only_shadow, action == "would_hold")
 ```
 
-Review high priority holds first. Their trade name or purpose also supports
-the input description. Medium priority holds have an element conflict alone.
-`review_variants` marks multiple IDs for a name, and `review_composition`
-flags possible mixtures. Missing or incomplete formulas cannot establish
-a conflict. Supply optional `trade_name` and `purpose` columns in the input
+The report retains the `would_hold` label for comparisons. Check
+`pending.csv` for actual holds and retry failures. A `peer_conflict` flags a
+contradiction where another record with the same normalized name supports
+the reported family. Multiple IDs alone prompt `review_variants`, and
+`review_composition` flags possible mixtures. Trade name or purpose can
+raise grouped review priority without changing identity. Supply optional
+`trade_name` and `purpose` columns in the input
 or via `options(concert.cas_context = products)` with one row per
 `source_pair_id`. Keep product metadata private.
 
