@@ -95,9 +95,15 @@ quality_review_rows <- function(df) {
       "inconsistent_cas_identity",
       "alternate_lookup_failed",
       "cas_lookup_failed"
-    ) &
-    !is.na(identity_col(df, "consensus_dtxsid"))
-  held & !identity_col(df, "consensus_status") %in% "manual" & !identity_decision_current_rows(df)
+    )
+  reviewed <- identity_col(df, ".pinned", FALSE) %in%
+    TRUE &
+    identity_col(df, ".resolution_method") %in% c("manual", "user-pick")
+  held <- held | (unresolved_identity_conflicts(df) & !reviewed)
+  held &
+    !is.na(identity_col(df, "consensus_dtxsid")) &
+    !identity_col(df, "consensus_status") %in% "manual" &
+    !identity_decision_current_rows(df)
 }
 
 # Map primary lookup failures through the same keys used by search, including

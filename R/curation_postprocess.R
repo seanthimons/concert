@@ -114,7 +114,8 @@ postprocess_curation_candidates <- function(
       dtxsid_cols,
       column_tags,
       scores = scores,
-      synonym_queries = synonym_queries
+      synonym_queries = synonym_queries,
+      primary = TRUE
     )
   }
 

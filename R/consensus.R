@@ -732,7 +732,8 @@ candidate_scores <- function(state, cache, cols, tags, rows = which(state$consen
 #'
 #' For each disagree row, scores each candidate DTXSID by comparing the user's
 #' original Name-tagged column value against the candidate's preferredName and
-#' all cached synonyms. Returns the best (max) candidate score per row.
+#' all cached synonyms. Separately stored tied identities contribute to the
+#' comparison. Returns the best (max) candidate score per row.
 #' Non-disagree rows get NA_real_.
 #'
 #' @param resolution_state Data frame with consensus_status, dtxsid_*, preferredName_*, rank_* columns
@@ -797,14 +798,11 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
   df$.pinned[row_idx] <- TRUE
   df$.resolution_method[row_idx] <- "manual"
   # The reviewer overrode the hold; its reason no longer describes the row (#127).
-  if (
-    !is_wqx_evidence &&
-      df$.resolution_reason[row_idx] %in%
-        c(EXACT_CAS_HOLD, SCOPE_CAS_HOLD, QUALIFIED_CAS_HOLD, QUALIFIER_FALLBACK_HOLD, TIED_HOLD, TIED_CAS_HOLD)
-  ) {
+  held <- isTRUE(startsWith(df$.resolution_reason[row_idx], "held:"))
+  if (!is_wqx_evidence && unresolved_identity_conflicts(df)[row_idx]) {
     df$consensus_status[row_idx] <- "manual"
   }
-  if (isTRUE(startsWith(df$.resolution_reason[row_idx], "held:"))) {
+  if (held) {
     df$.resolution_reason[row_idx] <- NA_character_
   }
 
@@ -815,10 +813,33 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
 # apply_priority_chain
 # ============================================================================
 
+# Re-evaluate old automatic and bulk picks against the underlying lookup
+# evidence. A saved pin may predate both the hold reason and verification.
+unresolved_identity_conflicts <- function(df) {
+  identity_col(df, "verification_status") %in%
+    "conflicting_identity" |
+    identity_col(df, ".resolution_reason") %in%
+      c(
+        EXACT_CAS_HOLD,
+        SCOPE_CAS_HOLD,
+        QUALIFIED_CAS_HOLD,
+        QUALIFIER_FALLBACK_HOLD,
+        TIED_HOLD,
+        TIED_CAS_HOLD,
+        VERIFICATION_HOLD,
+        INCOMPLETE_HOLD
+      ) |
+    unresolved_lookup_ties(df, find_dtxsid_cols(df))
+}
+
 # Rows a bulk path (priority chain, accept-all) must leave for a reviewer (#132).
 bulk_blocked_rows <- function(df) {
   scope <- identity_scope_blockers(df)
-  scope$scope | scope$conflict | scope$stale | identity_col(df, "row_flag") %in% c("BAD", "FOLLOW-UP")
+  scope$scope |
+    scope$conflict |
+    scope$stale |
+    unresolved_identity_conflicts(df) |
+    identity_col(df, "row_flag") %in% c("BAD", "FOLLOW-UP")
 }
 
 #' Apply en masse column priority to resolve all non-pinned disagree rows
@@ -938,6 +959,8 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
   reason
 }
 
+INCOMPLETE_HOLD <- "held: incomplete comparison of competing identities"
+VERIFICATION_HOLD <- "held: conflicting identity evidence requires review"
 TIED_HOLD <- "held: unresolved tied lookup candidates"
 TIED_CAS_HOLD <- "held: CAS lookup conflicts with tied candidates"
 EXACT_CAS_HOLD <- "held: exact name and CAS lookup identify different substances"
@@ -951,6 +974,10 @@ QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS 
 #'   - Auto-resolve: best score >= 0.95 AND gap >= 0.15
 #'   - Suggest: best score >= 0.70 (but not auto-resolve eligible)
 #'   - Leave as disagree: best score < 0.70
+#'
+#' A winning margin requires two distinct scored DTXSIDs and no unscored
+#' competitors. A CAS outside an exact name tie requires manual review.
+#' Unresolved conflicts cannot be automatically accepted.
 #'
 #' Rows are also held as disagree, with the reason in `.resolution_reason`,
 #' when WQX name evidence conflicts with the DTXSID candidates, when a stripped
@@ -1000,7 +1027,8 @@ classify_scored_candidates <- function(
   gap_threshold = 0.15,
   suggest_threshold = 0.70,
   scores = NULL,
-  synonym_queries = NULL
+  synonym_queries = NULL,
+  primary = FALSE
 ) {
   resolution_state <- init_resolution_state(resolution_state)
 
@@ -1041,6 +1069,11 @@ classify_scored_candidates <- function(
 
   # Held rows stay disagree so bulk acceptance can never pick them. Reasons are
   # assigned after the loop: per-row data frame writes dominate its cost.
+  verification_conflict <- identity_col(resolution_state, "verification_status") %in% "conflicting_identity"
+  # Primary verification provisionally flags every disagreement. Only a
+  # freshly compared, complete win can clear that preliminary flag. A separate
+  # verification reason or a conflict replayed outside this stage still holds.
+  preliminary <- primary & verification_conflict & is.na(identity_col(resolution_state, "verification_reason"))
   held_reason <- cas_conflict_reasons(resolution_state, dtxsid_cols, column_tags, disagree_idx)
   fallback <- qualifier_fallback_holds(resolution_state, dtxsid_cols)
   wqx_conflict <- wqx_evidence_conflicts(resolution_state, dtxsid_cols, disagree_idx)
@@ -1072,12 +1105,9 @@ classify_scored_candidates <- function(
     }
 
     best_score <- scores$best[i]
-    if (is.na(best_score)) {
-      next
-    }
     best_col <- scores$column[i]
-    if (is.na(scores$runner_up[i]) || is.na(resolution_state[[best_col]][i])) {
-      held_reason[i] <- "held: incomplete comparison of competing identities"
+    if (is.na(best_score) || is.na(scores$runner_up[i]) || is.na(resolution_state[[best_col]][i])) {
+      held_reason[i] <- INCOMPLETE_HOLD
       next
     }
     gap <- best_score - scores$runner_up[i]
@@ -1094,6 +1124,12 @@ classify_scored_candidates <- function(
     }
 
     if (best_score >= auto_threshold && gap >= gap_threshold) {
+      # A review suggestion can still be informative, but similarity alone
+      # cannot certify a winner over unresolved conflicting evidence.
+      if (verification_conflict[i] && !preliminary[i]) {
+        held_reason[i] <- VERIFICATION_HOLD
+        next
+      }
       # Auto-resolve: clear winner with sufficient margin
       resolution_state$consensus_status[i] <- "auto_resolved"
       resolution_state$.pinned[i] <- TRUE
@@ -1129,6 +1165,10 @@ classify_scored_candidates <- function(
   resolution_state$.resolution_reason[held] <- held_reason[held]
   # A disagree row had no winner when initial identity checks ran.
   chosen <- disagree_idx[!is.na(resolution_state$.suggested_column[disagree_idx])]
+  resolved <- chosen[preliminary[chosen] & resolution_state$consensus_status[chosen] == "auto_resolved"]
+  if (length(resolved)) {
+    resolution_state$verification_status[resolved] <- NA_character_
+  }
   recheck_scored_identity(resolution_state, chosen, column_tags, dtxsid_cols, synonym_queries)
 }
 

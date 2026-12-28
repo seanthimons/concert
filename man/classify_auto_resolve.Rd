@@ -44,6 +44,10 @@ per-candidate scores and applies threshold logic (D-01/D-02/D-03):
 }
 }
 \details{
+A winning margin requires two distinct scored DTXSIDs and no unscored
+competitors. A CAS outside an exact name tie requires manual review.
+Unresolved conflicts cannot be automatically accepted.
+
 Rows are also held as disagree, with the reason in \code{.resolution_reason},
 when WQX name evidence conflicts with the DTXSID candidates, when a stripped
 name lacks CAS confirmation, when a CAS hit conflicts with an exact Name hit
