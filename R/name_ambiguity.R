@@ -70,7 +70,7 @@ ambiguity_family <- function(x) {
 
 name_scope <- function(name, preferred) {
   broad <- grepl(
-    r"((?i)^(?:[a-z]+(?:ates|ides|ites)|distillates?|(?:ethoxylated |aliphatic )?alcohols?|alcohol ethoxylates?|glycol(?: ethers?)?|ammonium salts?|fatty acids?|acrylic polymers?)$)",
+    r"((?i)^(?:[a-z]+(?:ates|ides|ites)|distillates?|(?:ethoxylated |aliphatic )?alcohols?|alcohol ethoxylates?|glycol(?: ethers?)?|ammonium salts?|(?:mono|di)?ethanolamides?|fatty acids?|acrylic polymers?)$)",
     name,
     perl = TRUE
   )

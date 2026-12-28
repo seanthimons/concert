@@ -58,3 +58,31 @@ test_that("nested descriptive annotations stay in the extraction audit, not in a
   expect_identical(out$cleaned_data$formula_extract_chemical, detail)
   expect_true(any(out$audit_trail$step == "strip_terminal_enclosures"))
 })
+
+test_that("unqualified ethanolamide families cannot imply a specific feedstock", {
+  withr::local_options(concert.cichem_path = FALSE, concert.chemical_cache = FALSE)
+  input <- tibble::tibble(name = c("Diethanolamide", "DIETHANOLAMIDE", "Coco amides", "Diethanolamides"))
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(query) {
+      skeleton <- query == "DIETHANOLAMIDE"
+      tibble::tibble(
+        searchValue = query,
+        dtxsid = ifelse(skeleton, "DTXSID1", "DTXSID2"),
+        preferredName = ifelse(
+          skeleton,
+          "Derivative",
+          ifelse(query == "Diethanolamides", "Diethanolamide", "Coco amides")
+        ),
+        searchName = ifelse(skeleton, "InChIKey Skeleton", "Synonym"),
+        rank = 9L
+      )
+    },
+    chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
+    .package = "ComptoxR"
+  )
+  out <- run_curation_pipeline(input, list(name = "Name"))$results
+  expect_identical(
+    out$verification_reason,
+    c("generic_description", "generic_description", NA_character_, NA_character_)
+  )
+})
