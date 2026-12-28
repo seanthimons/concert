@@ -120,22 +120,34 @@ each proposed `action`. Check `review_candidate` holds first and inspect
 checks and `manual_review` leaves scope unresolved. Keep the report private
 because it contains source names and identifiers.
 
-Name ambiguity shadow mode shows competing CICHEM candidates alongside
-the live match. It checks selected composition and refining qualifiers
-locally, giving the original name priority over the stripped fallback.
+CONCERT keeps composition and refining descriptors in the name and tries
+the qualified name before stripping them. It can move a refining process
+outside the petroleum parentheses without losing words. A stripped alias
+needs matching CAS evidence. A qualified match that contradicts a CAS
+goes to review, as does an unsupported class-to-substance match such as
+`Ammonium salt` to `Ammonium cation`.
+
+When CompTox interprets a name as an InChIKey skeleton, CONCERT rejects
+that hit and retries just that name in lowercase. It keeps the source
+spelling and records both answers in `name_lookup_audit` (with a column
+suffix for multiple fields). Failed checks remain retryable.
+
+Name ambiguity shadow mode adds a private comparison without changing
+those live decisions.
 
 ```r
 previous <- options(concert.name_ambiguity = "shadow")
 review <- concert::curate_iterate("output/loop/decisions.R")
 options(previous)
-subset(review$state$name_ambiguity, action == "would_hold" | !is.na(original_query))
+subset(review$state$name_ambiguity, !is.na(name_lookup_audit) |
+  !is.na(original_query) | action == "review_alias")
 ```
 
-In the private `name_ambiguity.csv`, compare `local_ids` for the cleaned
-name with `shadow_query` and `shadow_ids`. Check `match_type` and `evidence`
-for alias strength or identifier mismatches. `would_hold` flags an accepted
-match for review, `retain_class` supports only a class-level match and
-`check_local` means local evidence was unavailable. No live decisions change.
+In `name_ambiguity.csv`, compare `local_ids` for the stripped spelling
+with `shadow_query` and `shadow_ids` for the local search. Check
+`match_type` and `evidence` for alias strength and lowercase retries.
+`retain_class` supports only a class-level match. `review_alias` and
+`would_hold` are additional diagnostics. Read `pending.csv` for live holds.
 
 ### CompTox API key
 
