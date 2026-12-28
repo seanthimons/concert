@@ -1179,6 +1179,12 @@ curate_iterate <- function(
     done <- FALSE
   }
   state$completion <- review_completion(state, pending)
+  if (identical(getOption("concert.name_ambiguity"), "shadow")) {
+    state$name_ambiguity <- name_ambiguity_report(state)
+    if (!is.null(state$name_ambiguity)) {
+      readr::write_csv(state$name_ambiguity, file.path(out_dir, "name_ambiguity.csv"), na = "")
+    }
+  }
   if (identical(getOption("concert.identity_scope"), "shadow")) {
     state$scope_shadow <- scope_shadow_report(state)
     if (!is.null(state$scope_shadow)) {

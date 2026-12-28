@@ -120,6 +120,23 @@ each proposed `action`. Check `review_candidate` holds first and inspect
 checks and `manual_review` leaves scope unresolved. Keep the report private
 because it contains source names and identifiers.
 
+Name ambiguity shadow mode shows competing CICHEM candidates alongside
+the live match. It checks selected composition and refining qualifiers
+locally, giving the original name priority over the stripped fallback.
+
+```r
+previous <- options(concert.name_ambiguity = "shadow")
+review <- concert::curate_iterate("output/loop/decisions.R")
+options(previous)
+subset(review$state$name_ambiguity, action == "would_hold" | !is.na(original_query))
+```
+
+In the private `name_ambiguity.csv`, compare `local_ids` for the cleaned
+name with `shadow_query` and `shadow_ids`. Check `match_type` and `evidence`
+for alias strength or identifier mismatches. `would_hold` flags an accepted
+match for review, `retain_class` supports only a class-level match and
+`check_local` means local evidence was unavailable. No live decisions change.
+
 ### CompTox API key
 
 Curation queries the EPA CompTox APIs and needs a free key. Register at
