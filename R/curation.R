@@ -18,7 +18,9 @@ is_disclosure_name <- function(x) {
     "^(?:listed below(?: the green line)?|(?:MSDS and )?non-MSDS ingredients? (?:are )?listed below(?: the green line)?",
     "|(?:no |non[- ]?)hazardous(?: ingredients?| components?)?|other components below reportable levels",
     "|(?:proprietary|confidential|trade secret)(?: (?:chemical|ingredient|component))?",
-    "|not (?:disclosed|available|applicable)|unspecified|part [a-z]|n/a)\\.?$"
+    "|not (?:disclosed|available|applicable|listed|reported|provided|supplied)|unavailable|unknown|undisclosed",
+    "|tradesecret|propietary|confidential business information|miscelanious|miscellaneous|inerts|base fluid",
+    "|other ingredients?|no reportable ingredients?|unspecified|part [a-z]|n/a)\\.?$"
   )
   body %in%
     c("", "NA") |

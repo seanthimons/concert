@@ -44,7 +44,16 @@ test_that("anchored disclosure fields survive generic word removal and abstain f
     "NFIDB:FDP-S1047-12",
     "N/A",
     "MSDS and Non-MSDS Ingredients Listed Below",
-    "Other components below reportable levels"
+    "Other components below reportable levels",
+    "Not listed",
+    "Confidential business information",
+    "Propietary",
+    "Miscellaneous",
+    "Undisclosed",
+    "TradeSecret",
+    "Not supplied",
+    "Inerts",
+    "Base fluid"
   )
   input <- data.frame(name = c(placeholders, "Na", "NAD", "Listed Below Acid"))
   tags <- list(name = "Name")
