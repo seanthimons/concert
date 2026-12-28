@@ -45,7 +45,7 @@ assess_identity_quality <- function(df, tags, suffixes, synonym_queries = NULL) 
     hit <- !corroborated & !is.na(selected) & !is.na(id) & selected == id
     short <- grepl("^[A-Za-z]{2,5}$", value) & (is.na(preferred) | tolower(value) != tolower(trimws(preferred)))
     risk[hit & short & is.na(risk)] <- "ambiguous_abbreviation"
-    risk[hit & generic_description(value)] <- "generic_description"
+    risk[hit & (generic_description(value) | name_scope(value, preferred) %in% "narrower")] <- "generic_description"
   }
   df$verification_reason <- risk
   df

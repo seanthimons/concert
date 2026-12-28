@@ -72,7 +72,8 @@ test_that("an exact fallback preserves every distinct local candidate only in th
   audit <- shadow$state$name_ambiguity
   expect_identical(audit$local_ids, rep("DTXSID1; DTXSID2", 2))
   expect_identical(audit$local_labels, rep("Resin; Oil", 2))
-  expect_identical(audit$accepted_dtxsid, rep("DTXSID1", 2))
+  expect_true(all(is.na(audit$accepted_dtxsid)))
+  expect_equal(nrow(shadow$pending), 2)
   expect_true(file.exists(file.path(dir, "name_ambiguity.csv")))
 })
 
@@ -89,7 +90,7 @@ test_that("approved matches, synonym strengths, missing local candidates and ide
     out$evidence,
     c("approved_name", "validated_alias", "alias", "outside_local_set", "identifier_mismatch")
   )
-  expect_identical(out$action, c("retain", "review_alias", "review_alias", "would_hold", "would_hold"))
+  expect_identical(out$action, c("retain", "review_alias", "review_alias", "pending", "would_hold"))
   expect_identical(out$in_local, c(TRUE, TRUE, TRUE, FALSE, FALSE))
 })
 
@@ -109,7 +110,7 @@ test_that("an original qualified name precedes a different stripped hit and a mi
   expect_identical(out$original_status, c("hit", "miss"))
   expect_identical(out$shadow_query, c(source[1], "Distillates"))
   expect_identical(out$shadow_ids, c("DTXSID2", "DTXSID1"))
-  expect_identical(out$accepted_dtxsid, rep("DTXSID1", 2))
+  expect_true(all(is.na(out$accepted_dtxsid)))
   missing <- run(NULL)
   expect_identical(missing$original_status[1:2], rep("unavailable", 2))
   expect_true(all(is.na(missing$shadow_query)))
@@ -142,7 +143,7 @@ test_that("broad aliases cannot silently narrow a class or overrule a qualified 
   audit <- ambiguity_example(withr::local_tempdir(), names, remote, local)$name_ambiguity
   expect_identical(audit$shadow_ids[1], "DTXSID6")
   expect_identical(audit$scope, c("narrower", "narrower", "class_match", "class_match", "narrower"))
-  expect_identical(audit$action, c("would_hold", "would_hold", "retain_class", "retain_class", "would_hold"))
+  expect_identical(audit$action, c("pending", "pending", "retain_class", "retain_class", "pending"))
 })
 
 test_that("an unavailable local check differs from a confirmed absence and a non-ambiguous query", {

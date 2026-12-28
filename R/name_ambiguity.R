@@ -68,6 +68,20 @@ ambiguity_family <- function(x) {
   sub("s$", "", x)
 }
 
+name_scope <- function(name, preferred) {
+  broad <- grepl(
+    r"((?i)^(?:[a-z]+(?:ates|ides|ites)|distillates?|(?:ethoxylated |aliphatic )?alcohols?|alcohol ethoxylates?|glycol(?: ethers?)?|ammonium salts?|fatty acids?|acrylic polymers?)$)",
+    name,
+    perl = TRUE
+  )
+  dplyr::case_when(
+    !broad ~ NA_character_,
+    is.na(preferred) ~ "unknown",
+    ambiguity_family(name) == ambiguity_family(preferred) ~ "class_match",
+    TRUE ~ "narrower"
+  )
+}
+
 name_ambiguity_report <- function(state) {
   rs <- state$resolution_state
   tags <- unlist(state$tag_map)
@@ -134,20 +148,16 @@ name_ambiguity_report <- function(state) {
   rows$local_labels <- local$labels[i]
   rows$local_methods <- local$methods[i]
   skeleton <- rows$match_type %in% "InChIKey Skeleton"
-  broad <- grepl(
-    r"((?i)^(?:[a-z]+(?:ates|ides|ites)|distillates?|(?:ethoxylated |aliphatic )?alcohols?|alcohol ethoxylates?|glycol(?: ethers?)?|ammonium salts?|fatty acids?|acrylic polymers?)$)",
-    rows$name,
-    perl = TRUE
-  )
-  rows$scope <- dplyr::case_when(
-    !broad ~ NA_character_,
-    is.na(rows$preferred) ~ "unknown",
-    ambiguity_family(rows$name) == ambiguity_family(rows$preferred) ~ "class_match",
-    TRUE ~ "narrower"
-  )
+  rows$scope <- name_scope(rows$name, rows$preferred)
   unavailable <- rows$local_status %in% "unavailable" & rows$name_tier %in% "exact"
   rows <- rows[
-    which(rows$local_n > 1L | skeleton | unavailable | !is.na(rows$original_query) | (broad & !is.na(rows$dtxsid))),
+    which(
+      rows$local_n > 1L |
+        skeleton |
+        unavailable |
+        !is.na(rows$original_query) |
+        (!is.na(rows$scope) & !is.na(rows$dtxsid))
+    ),
   ]
   rows$in_local <- stringr::str_detect(
     paste0("; ", rows$local_ids, "; "),
