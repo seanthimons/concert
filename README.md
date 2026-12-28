@@ -430,6 +430,12 @@ alongside `verification_reason`. Failed CAS searches and conflicting assignments
 for one CAS hold automatic picks. An unavailable name check can still leave
 an accepted identity. Use `strict = TRUE` to require all lookups to complete.
 
+For a tied exact name, a CAS lookup can select a member of the tie. A CAS
+outside that set requires manual review, even when its synonyms match the
+input. Scoring compares distinct DTXSIDs, including tied candidates. An
+automatic win needs a scored runner-up and a complete comparison. Unresolved
+conflicts stay in review through bulk acceptance and replay of saved picks.
+
 Grouped review ranks pending cases by risk. The HTML also lists accepted
 low-similarity warnings from `similarity_groups.csv`. A preferred name in
 an apparent alias list lowers review priority without changing the match.
