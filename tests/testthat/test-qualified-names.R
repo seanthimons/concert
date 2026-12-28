@@ -49,3 +49,12 @@ test_that("qualified matches repair false disagreements and expose false agreeme
   expect_identical(out$consensus_status, c("agree", "disagree", "agree", "disagree"))
   expect_identical(out$source_tier_name, c("exact", "exact", "exact", "qualifier_fallback"))
 })
+
+test_that("nested descriptive annotations stay in the extraction audit, not in a literal query", {
+  detail <- "a refined petroleum fraction boiling from 100 deg c to 120 deg c (212 deg f to 248 deg f)."
+  name <- paste0("Distillates (petroleum), hydrotreated light [", detail, "]")
+  out <- run_cleaning_pipeline(tibble::tibble(chemical = name), tag_map = list(chemical = "Name"))
+  expect_identical(out$cleaned_data$chemical, "Distillates (petroleum), hydrotreated light")
+  expect_identical(out$cleaned_data$formula_extract_chemical, detail)
+  expect_true(any(out$audit_trail$step == "strip_terminal_enclosures"))
+})

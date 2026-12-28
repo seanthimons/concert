@@ -114,7 +114,7 @@ COMPOSITION_PATTERN <- r"((?i)\b(?:petroleum|naphtha|hydrotreated|hydrocracked|d
 is_protected_enclosure <- function(content) {
   is_identity_qualifier(content) |
     stringr::str_detect(content, SCOPE_PATTERN) |
-    stringr::str_detect(content, COMPOSITION_PATTERN) |
+    (stringr::str_detect(content, COMPOSITION_PATTERN) & !stringr::str_detect(content, r"([()\[\]])")) |
     stringr::str_detect(content, PCB_REPORTING_BASIS_PATTERN)
 }
 
