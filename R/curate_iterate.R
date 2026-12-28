@@ -841,7 +841,7 @@ iteration_tables <- function(state, early_dir = NULL) {
   pending <- pending_rows(state, grouped, early_dir)
   tables <- list(pending = pending)
   if (grouped) {
-    tables$groups <- summarize_pending_groups(pending)
+    tables$groups <- summarize_pending_groups(pending, state)
     tables$similarity <- similarity_groups(state)
     tables$advisories <- name_advisories(state)
   }

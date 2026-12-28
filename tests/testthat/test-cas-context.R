@@ -48,7 +48,7 @@ context_example <- function(dir, input, enabled = TRUE, headless = FALSE, contex
     ),
     decisions
   )
-  curate_iterate(decisions, verbose = FALSE)
+  curate_iterate(decisions, group_review = TRUE, verbose = FALSE)
 }
 
 test_that("CAS-only diagnostics count distinct identities without changing pending or accepted decisions", {
@@ -68,6 +68,7 @@ test_that("CAS-only diagnostics count distinct identities without changing pendi
   expect_true(file.exists(file.path(dir, "cas_only_shadow.csv")))
   expect_identical(report$original_row_id, 1:3)
   expect_identical(report$distinct_ids, rep(2L, 3))
+  expect_identical(report$peer_conflict, c(TRUE, FALSE, FALSE))
   expect_identical(report$original_cas, input$registry[1:3])
   expect_identical(report$dtxsid, c("DTXSID0020573", "DTXSID3032040", "DTXSID3032040"))
 })
@@ -183,4 +184,20 @@ test_that("substrate is retained and a shorter query supplies review evidence on
   expect_identical(out$data$dtxsid_chemical[4], "DTXSID3032040")
   expect_identical(out$data$consensus_dtxsid[2], "DTXSID3032040")
   expect_identical(out$data$verification_reason[1], "cas_family_conflict")
+})
+
+test_that("product context ranks held groups even when the optional CSV is off", {
+  dir <- withr::local_tempdir()
+  input <- tibble::tibble(
+    chemical = c("Silica Substrate", "Silica substrate", "Silica substrate"),
+    registry = c("50-28-2", "50-28-2", "14808-60-7"),
+    source_pair_id = c("f1", "f2", "f3")
+  )
+  context <- tibble::tibble(source_pair_id = "f2", purpose = "Proppant", trade_name = "Sand")
+  result <- context_example(dir, input, enabled = FALSE, context = context)
+  expect_setequal(result$pending$row_index, 1:2)
+  expect_true(all(grepl("DTXSID0020573", result$pending$candidates)))
+  groups <- read.csv(file.path(dir, "review_groups.csv"))
+  expect_identical(groups$priority, c("high", "medium"))
+  expect_identical(groups$source_rows, 2:1)
 })

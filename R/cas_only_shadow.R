@@ -18,6 +18,15 @@ cas_only_shadow_report <- function(state) {
   descriptor <- report$position %in% held & !report$action %in% c("would_hold", "protected", "retry_lookup")
   report$family_check[descriptor] <- "descriptor_conflict"
   report$action[descriptor] <- "would_hold"
+  # A repeated spelling is not a vote. Only mark peers with affirmative
+  # support for the reported family and a contradictory alternative.
+  consistent <- report$family_check == "element_present" |
+    (report$expected_element %in%
+      "Si" &
+      grepl("silica|quartz|cristobalite|tridymite|silicon dioxide", tolower(report$preferred)))
+  report$peer_conflict <- report$action == "would_hold" &
+    report$distinct_ids > 1L &
+    report$normalized_name %in% report$normalized_name[consistent]
   for (col in unique(report$cas_column)) {
     i <- which(report$cas_column == col)
     report$original_cas[i] <- as.character(identity_col(raw, col)[input[i]])
@@ -30,7 +39,7 @@ cas_only_evidence <- function(rs, tags, id) {
   names_in <- intersect(names(tags)[tags == "Name"], names(rs))
   fields <- find_dtxsid_cols(rs)
   sources <- vapply(fields, tagged_lookup_source, character(1), column_tags = tags)
-  cas_fields <- fields[sources %in% names(tags)[tags == "CASRN"]]
+  cas_fields <- fields[sources %in% names(tags)[tags == "CASRN"] & !startsWith(sources, "cas_extract_")]
   if (!length(names_in) || !length(cas_fields)) {
     return(NULL)
   }
@@ -110,6 +119,26 @@ cas_family_mismatch <- function(report, discrete) {
     halide
 }
 
+# Rank only the affected groups. Source context never enters decision keys.
+high_priority_cas_rows <- function(state, rows) {
+  if (!length(rows)) {
+    return(integer())
+  }
+  raw <- state$clean_data
+  rs <- state$resolution_state
+  original <- (rs$original_row_id %||% seq_len(nrow(rs)))[rows]
+  input <- if ("original_row_id" %in% names(raw)) match(original, raw$original_row_id) else original
+  tags <- unlist(state$tag_map)
+  high <- rep(FALSE, length(rows))
+  for (col in intersect(names(tags)[tags == "Name"], names(rs))) {
+    name <- tolower(stringr::str_squish(as.character(rs[[col]][rows])))
+    report <- tibble::tibble(normalized_name = name, action = "would_hold")
+    ranked <- rank_cas_context(report, raw, input)
+    high <- high | ranked$priority == "high"
+  }
+  rows[high]
+}
+
 # Product metadata can raise review priority, never establish identity. Match
 # an optional side table by an unambiguous source key, never by row order.
 rank_cas_context <- function(report, raw, input) {
@@ -124,8 +153,9 @@ rank_cas_context <- function(report, raw, input) {
   report$trade_name <- as.character(identity_col(raw, "trade_name")[input])
   report$purpose <- as.character(identity_col(raw, "purpose")[input])
   products <- tolower(paste(dplyr::coalesce(report$trade_name, ""), dplyr::coalesce(report$purpose, "")))
-  related <- stringr::str_detect(products, stringr::fixed(report$normalized_name)) |
-    (grepl("Si", report$expected_element, fixed = TRUE) &
+  related <- (!is_blank_text(report$normalized_name) &
+    stringr::str_detect(products, stringr::fixed(report$normalized_name))) |
+    (grepl(r"(\b(?:silica|quartz|silicon|silicate)\b)", report$normalized_name, perl = TRUE) &
       grepl(r"(\b(?:silica|quartz|sand|proppant)\b)", products, perl = TRUE))
   report$context_supports_name <- related
   report$priority <- dplyr::case_when(

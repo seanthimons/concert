@@ -112,7 +112,7 @@ review_details <- function(summary) {
   }
 }
 
-summarize_pending_groups <- function(pending) {
+summarize_pending_groups <- function(pending, state) {
   if (!nrow(pending)) {
     pending$review_group <- character()
   }
@@ -126,7 +126,11 @@ summarize_pending_groups <- function(pending) {
     "verification_status",
     "verification_reason"
   )
+  held <- pending$row_index[pending$verification_reason %in% "cas_family_conflict"]
+  high <- high_priority_cas_rows(state, held)
+  priority_groups <- pending$review_group[pending$row_index %in% high]
   pending$priority <- dplyr::case_when(
+    pending$review_group %in% priority_groups ~ "high",
     pending$verification_reason %in% "generic_description" ~ "critical",
     pending$verification_reason %in%
       "cas_lookup_failed" |
