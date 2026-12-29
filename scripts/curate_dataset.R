@@ -24,7 +24,7 @@ library(purrr)
 library(ComptoxR)
 
 # -- Path to concert repo (adjust for your machine) --
-CONCERT_ROOT <- here::here()  # works if you're inside the repo; otherwise hardcode
+CONCERT_ROOT <- here::here() # works if you're inside the repo; otherwise hardcode
 
 # Source the 4 pure-logic files
 source(file.path(CONCERT_ROOT, "R", "cleaning_pipeline.R"))
@@ -188,9 +188,15 @@ resolved_dtxsids <- unique(na.omit(curated_df$consensus_dtxsid))
 enrichment <- if (length(resolved_dtxsids) > 0) {
   enrich_candidates(resolved_dtxsids)
 } else {
-  list(cache = tibble(dtxsid = character(), casrn = character(),
-                      molecular_formula = character(), molecular_weight = numeric()),
-       failed_dtxsids = character())
+  list(
+    cache = tibble(
+      dtxsid = character(),
+      casrn = character(),
+      molecular_formula = character(),
+      molecular_weight = numeric()
+    ),
+    failed_dtxsids = character()
+  )
 }
 
 message(sprintf(

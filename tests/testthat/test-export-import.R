@@ -967,7 +967,7 @@ test_that("imports without baseline records reconstruct a full replay against ra
 
   # Review-decision columns are reset in the baseline so every imported
   # correction (dtxsid, flags, pins) becomes an explicit replay override.
-  expect_true(all(restored_baseline$.pinned == FALSE))
+  expect_true(!any(restored_baseline$.pinned))
   expect_true(all(is.na(restored_baseline$row_flag)))
   expect_false(isTRUE(all.equal(
     restored_baseline$consensus_dtxsid,
@@ -1242,16 +1242,26 @@ test_that("merge_reference_lists preserves all four reference list types", {
 
 test_that("Accepted Identities sheet preserves audit consensus and source data", {
   td <- create_test_data()
-  sheets <- build_export_sheets(td$raw, td$resolution_state, td$consensus_summary,
-    td$cleaning_audit, td$reference_lists, td$column_tags, td$detection, td$file_info)
+  sheets <- build_export_sheets(
+    td$raw,
+    td$resolution_state,
+    td$consensus_summary,
+    td$cleaning_audit,
+    td$reference_lists,
+    td$column_tags,
+    td$detection,
+    td$file_info
+  )
   expect_equal(sheets[["Curated Data"]]$consensus_dtxsid, td$resolution_state$consensus_dtxsid)
   expect_equal(sheets[["Accepted Identities"]]$chemical_name, "Acetone")
   expect_equal(sheets[["Accepted Identities"]]$accepted_dtxsid, "DTXSID3020001")
   path <- tempfile(fileext = ".xlsx")
   writexl::write_xlsx(sheets, path)
   restored <- hydrate_session_state(parse_concert_export(path))
-  expect_equal(identity_review_state(restored$state$resolution_state)$accepted_dtxsid,
-    c("DTXSID3020001", NA_character_, NA_character_))
+  expect_equal(
+    identity_review_state(restored$state$resolution_state)$accepted_dtxsid,
+    c("DTXSID3020001", NA_character_, NA_character_)
+  )
 })
 
 # ===== Large-session round trips (#94) =====
@@ -1261,8 +1271,11 @@ test_that("Accepted Identities sheet preserves audit consensus and source data",
 
 large_session_roundtrip <- function(rs) {
   sheets <- build_export_sheets(
-    raw = rs, resolution_state = rs, consensus_summary = list(n_agree = nrow(rs)),
-    cleaning_audit = NULL, reference_lists = list(),
+    raw = rs,
+    resolution_state = rs,
+    consensus_summary = list(n_agree = nrow(rs)),
+    cleaning_audit = NULL,
+    reference_lists = list(),
     column_tags = list(raw_name = "Name"),
     detection = list(method = "manual", header_row = 1L),
     file_info = list(name = "input.csv", size = 1),
@@ -1327,9 +1340,14 @@ test_that("100k-row export parses in budget with full-sheet type guessing", {
   # Measured 1.4s on a dev laptop (1.3s before full-sheet guessing); ceiling ~10x.
   rs <- large_session_rows(1e5L)
   sheets <- build_export_sheets(
-    raw = rs, resolution_state = rs, consensus_summary = list(n_agree = nrow(rs)),
-    cleaning_audit = NULL, reference_lists = list(), column_tags = list(raw_name = "Name"),
-    detection = list(method = "manual", header_row = 1L), file_info = list(name = "input.csv", size = 1)
+    raw = rs,
+    resolution_state = rs,
+    consensus_summary = list(n_agree = nrow(rs)),
+    cleaning_audit = NULL,
+    reference_lists = list(),
+    column_tags = list(raw_name = "Name"),
+    detection = list(method = "manual", header_row = 1L),
+    file_info = list(name = "input.csv", size = 1)
   )
   path <- tempfile(fileext = ".xlsx")
   on.exit(unlink(path))

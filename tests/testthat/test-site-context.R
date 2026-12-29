@@ -479,7 +479,9 @@ test_that("embedded site alias map literal omits default columns and round-trips
   env <- new.env(parent = globalenv())
   for (ex in parse(text = script)) {
     head_sym <- if (is.call(ex)) as.character(ex[[1]])[1] else ""
-    if (head_sym %in% c("library", "curate_headless")) next
+    if (head_sym %in% c("library", "curate_headless")) {
+      next
+    }
     eval(ex, envir = env)
   }
   expect_identical(

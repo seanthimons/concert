@@ -478,9 +478,15 @@ precheck_normalize_cas <- function(df, tag_map) {
     est_changes <- est_changes + as.integer(sum(unformatted | placeholders | non_cas_format, na.rm = TRUE))
     fix <- repair_cas_date_coercion(vals)
     idx <- which(fix$flagged)
-    date_coerced <- dplyr::bind_rows(date_coerced, tibble::tibble(
-      row = idx, column = col, value = as.character(vals[idx]), repair = fix$repair[idx]
-    ))
+    date_coerced <- dplyr::bind_rows(
+      date_coerced,
+      tibble::tibble(
+        row = idx,
+        column = col,
+        value = as.character(vals[idx]),
+        repair = fix$repair[idx]
+      )
+    )
   }
   # Always recommend when CASRN columns are tagged (validation catches check digit errors)
   has_cas_data <- any(vapply(cas_cols, function(col) !all(is.na(df[[col]])), logical(1)))
@@ -604,13 +610,22 @@ multi_analyte_separator_pattern <- function() {
 # Conservative extra detection for three or more unspaced chemical-name parts.
 # It only proposes review; units, ratios and parenthetical/chiral syntax stay intact.
 credible_unspaced_component_list <- function(x) {
-  vapply(as.character(x), function(value) {
-    if (is.na(value) || grepl("[()]", value) || !grepl("/", value, fixed = TRUE)) return(FALSE)
-    parts <- trimws(strsplit(value, "/", fixed = TRUE)[[1]])
-    qualifiers <- c("alpha", "beta", "gamma", "delta", "epsilon", "omega", "cis", "trans")
-    length(parts) >= 3L && all(nchar(parts) >= 5L) && !all(tolower(parts) %in% qualifiers) &&
-      all(grepl("^[[:alpha:]][[:alnum:] -]*[[:alpha:]]$", parts))
-  }, logical(1), USE.NAMES = FALSE)
+  vapply(
+    as.character(x),
+    function(value) {
+      if (is.na(value) || grepl("[()]", value) || !grepl("/", value, fixed = TRUE)) {
+        return(FALSE)
+      }
+      parts <- trimws(strsplit(value, "/", fixed = TRUE)[[1]])
+      qualifiers <- c("alpha", "beta", "gamma", "delta", "epsilon", "omega", "cis", "trans")
+      length(parts) >= 3L &&
+        all(nchar(parts) >= 5L) &&
+        !all(tolower(parts) %in% qualifiers) &&
+        all(grepl("^[[:alpha:]][[:alnum:] -]*[[:alpha:]]$", parts))
+    },
+    logical(1),
+    USE.NAMES = FALSE
+  )
 }
 
 has_multi_analyte_separator <- function(x) {
@@ -830,7 +845,9 @@ normalize_cas_fields <- function(df, tag_map) {
   date_coerced <- list()
   for (col_name in cas_cols) {
     fix <- repair_cas_date_coercion(df[[col_name]])
-    if (!any(fix$flagged)) next
+    if (!any(fix$flagged)) {
+      next
+    }
     df[[col_name]][fix$flagged] <- fix$repair[fix$flagged]
     date_coerced[[col_name]] <- fix$flagged
   }
@@ -1692,7 +1709,9 @@ split_synonyms <- function(df, name_cols, tag_map) {
     }
     # Split only outside enclosures, including nested parentheses/brackets.
     parts <- split_semicolon_cell(name)
-    if (identical(parts, name)) return(name)
+    if (identical(parts, name)) {
+      return(name)
+    }
     # Plausibility gate: a fragment that cannot stand alone as a chemical name
     # means the cell was one name, not a synonym list.
     if (length(parts) > 1 && any(nchar(parts) < 4 | stringr::str_detect(parts, SYNONYM_IMPLAUSIBLE_PART))) {
@@ -2695,8 +2714,14 @@ perform_unicode_qc <- function(df, skip_cols = NULL) {
 #' result <- run_cleaning_pipeline(df, tag_map)
 #' result$new_tags  # => list(cas_extract_name = "CASRN")
 #' @export
-run_cleaning_pipeline <- function(df, tag_map = NULL, reference_lists = NULL, use_dedup = TRUE, mask = NULL,
-                                  unicode_cols = NULL) {
+run_cleaning_pipeline <- function(
+  df,
+  tag_map = NULL,
+  reference_lists = NULL,
+  use_dedup = TRUE,
+  mask = NULL,
+  unicode_cols = NULL
+) {
   run_cleaning_pipeline_masked(
     df = df,
     tag_map = tag_map,
@@ -3800,17 +3825,27 @@ flag_measurement_qualifier <- function(df, name_cols) {
 
   for (col_name in intersect(name_cols, names(df))) {
     x <- as.character(df[[col_name]])
-    hit <- which(!is.na(x) & (grepl(MEASUREMENT_FRACTION_PATTERN, x, ignore.case = TRUE, perl = TRUE) |
-      grepl(REPORTING_BASIS_PATTERN, x, perl = TRUE)) & !grepl(MEASUREMENT_QUALIFIER_EXCEPTIONS, x, perl = TRUE))
-    if (length(hit) == 0) next
+    hit <- which(
+      !is.na(x) &
+        (grepl(MEASUREMENT_FRACTION_PATTERN, x, ignore.case = TRUE, perl = TRUE) |
+          grepl(REPORTING_BASIS_PATTERN, x, perl = TRUE)) &
+        !grepl(MEASUREMENT_QUALIFIER_EXCEPTIONS, x, perl = TRUE)
+    )
+    if (length(hit) == 0) {
+      next
+    }
 
-    terms <- vapply(hit, function(i) {
-      found <- c(
-        tolower(regmatches(x[i], gregexpr(MEASUREMENT_FRACTION_PATTERN, x[i], ignore.case = TRUE, perl = TRUE))[[1]]),
-        regmatches(x[i], gregexpr(REPORTING_BASIS_PATTERN, x[i], perl = TRUE))[[1]]
-      )
-      paste(unique(found), collapse = ", ")
-    }, character(1))
+    terms <- vapply(
+      hit,
+      function(i) {
+        found <- c(
+          tolower(regmatches(x[i], gregexpr(MEASUREMENT_FRACTION_PATTERN, x[i], ignore.case = TRUE, perl = TRUE))[[1]]),
+          regmatches(x[i], gregexpr(REPORTING_BASIS_PATTERN, x[i], perl = TRUE))[[1]]
+        )
+        paste(unique(found), collapse = ", ")
+      },
+      character(1)
+    )
     flag <- paste0(measurement_qualifier_warning_label(), " [", terms, "]")
     existing <- df$cleaning_flag[hit]
     df$cleaning_flag[hit] <- append_cleaning_flag(existing, flag)
@@ -3925,8 +3960,11 @@ suggest_multi_analyte_parts <- function(value) {
     return(character(0))
   }
 
-  normalized <- if (credible_unspaced_component_list(value)) gsub("/", "\n", value, fixed = TRUE) else
+  normalized <- if (credible_unspaced_component_list(value)) {
+    gsub("/", "\n", value, fixed = TRUE)
+  } else {
     gsub(multi_analyte_separator_pattern(), "\n", value, perl = TRUE)
+  }
   parts <- trimws(unlist(strsplit(normalized, "\n", fixed = TRUE)))
   parts <- parts[nzchar(parts)]
 
@@ -4107,10 +4145,13 @@ bulk_review_specs <- function(df, row_indices, name_cols, cas_cols, name_action,
       cas_parts = row_cas_values(df, ri, cas_cols),
       pairing = pairing
     )
-    trial <- tryCatch({
-      resolve_review_row(df[ri, , drop = FALSE], name_cols, 1L, spec, cas_cols)
-      NULL
-    }, error = conditionMessage)
+    trial <- tryCatch(
+      {
+        resolve_review_row(df[ri, , drop = FALSE], name_cols, 1L, spec, cas_cols)
+        NULL
+      },
+      error = conditionMessage
+    )
     if (is.null(trial)) {
       decisions[[as.character(ri)]] <- spec
     } else {
@@ -4223,8 +4264,10 @@ resolve_review_row <- function(df, name_cols, row_index, spec, cas_cols = charac
   source_cas <- if (length(cas_cols)) as.character(df_result[[cas_cols[1]]][row_index]) else NA_character_
   expanded$multi_analyte_source_cas <- source_cas
   exact_component_mapping <- assign_cas && length(cas_parts) == part_count && length(cas_parts) > 1L
-  expanded$component_cas_unresolved <- part_count > 1L && !is.na(source_cas) &&
-    nzchar(trimws(source_cas)) && !exact_component_mapping
+  expanded$component_cas_unresolved <- part_count > 1L &&
+    !is.na(source_cas) &&
+    nzchar(trimws(source_cas)) &&
+    !exact_component_mapping
   if (assign_cas) {
     expanded[[cas_cols[1]]] <- cas_vec
     for (extra_col in cas_cols[-1]) {
@@ -4319,8 +4362,7 @@ resolve_review_row <- function(df, name_cols, row_index, spec, cas_cols = charac
 #'   a repeated source CAS is recorded and requires component review.
 #' @return List with `cleaned_data` and `audit_trail`.
 #' @export
-resolve_multi_analyte_row <- function(df, name_cols, row_index, action, values = NULL,
-                                      cas_cols = character(0)) {
+resolve_multi_analyte_row <- function(df, name_cols, row_index, action, values = NULL, cas_cols = character(0)) {
   resolve_review_row(
     df,
     name_cols = name_cols,

@@ -1,9 +1,12 @@
 # Only pipeline-owned projections provide WQX review evidence. Raw input columns
 # with matching names do not acquire an evidence role through their names.
 wqx_review_columns <- function(df, fields = wqx_candidate_fields()) {
-  cols <- unlist(lapply(find_dtxsid_cols(df), function(col) {
-    vapply(fields, function(field) source_field_column(col, field), character(1))
-  }), use.names = FALSE)
+  cols <- unlist(
+    lapply(find_dtxsid_cols(df), function(col) {
+      vapply(fields, function(field) source_field_column(col, field), character(1))
+    }),
+    use.names = FALSE
+  )
   intersect(unique(cols), names(df))
 }
 

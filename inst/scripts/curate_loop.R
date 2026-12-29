@@ -53,7 +53,9 @@ if (args[1] == "--template") {
 
 flag <- function(name) {
   i <- match(name, args)
-  if (is.na(i) || i == length(args)) stop("missing ", name, call. = FALSE)
+  if (is.na(i) || i == length(args)) {
+    stop("missing ", name, call. = FALSE)
+  }
   args[i + 1]
 }
 if (args[1] == "record") {
@@ -61,9 +63,13 @@ if (args[1] == "record") {
   quit(status = 0)
 }
 if (args[1] == "reconfirm") {
-  reconfirm_identity_decisions(args[2], note = flag("--note"), expected = as.integer(flag("--expect")),
+  reconfirm_identity_decisions(
+    args[2],
+    note = flag("--note"),
+    expected = as.integer(flag("--expect")),
     recorded_by = flag("--by"),
-    rows = if ("--rows" %in% args) as.integer(strsplit(flag("--rows"), ",")[[1]]))
+    rows = if ("--rows" %in% args) as.integer(strsplit(flag("--rows"), ",")[[1]])
+  )
   quit(status = 0)
 }
 if (args[1] == "migrate") {

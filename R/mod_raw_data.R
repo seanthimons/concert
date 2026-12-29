@@ -28,7 +28,6 @@ mod_raw_data_ui <- function(id) {
 #' @export
 mod_raw_data_server <- function(id, data_store) {
   moduleServer(id, function(input, output, session) {
-
     # Output: Raw table
     output$raw_table <- reactable::renderReactable({
       req(data_store$raw)

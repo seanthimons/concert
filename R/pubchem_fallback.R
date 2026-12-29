@@ -8,11 +8,20 @@ fallback_rows <- function(df) {
 
 unresolved_name_queries <- function(df, name_cols, original_data = NULL) {
   name_cols <- intersect(name_cols, names(df))
-  empty <- list(rows = integer(), names = character(), role = character(), source_column = character(),
-                original_row_id = character())
-  if (!length(name_cols) || !nrow(df)) return(empty)
+  empty <- list(
+    rows = integer(),
+    names = character(),
+    role = character(),
+    source_column = character(),
+    original_row_id = character()
+  )
+  if (!length(name_cols) || !nrow(df)) {
+    return(empty)
+  }
   unresolved <- fallback_rows(df)
-  if (!length(unresolved)) return(empty)
+  if (!length(unresolved)) {
+    return(empty)
+  }
   # Query the first Name column, as the source wrote it when that row is known.
   # A split multi-analyte part keeps its own name, never the unsplit parent.
   column <- name_cols[1]
@@ -20,7 +29,9 @@ unresolved_name_queries <- function(df, name_cols, original_data = NULL) {
   if (!is.null(original_data) && column %in% names(original_data) && "original_row_id" %in% names(df)) {
     input_rows <- if ("original_row_id" %in% names(original_data)) {
       match(df$original_row_id[unresolved], original_data$original_row_id)
-    } else suppressWarnings(as.integer(df$original_row_id[unresolved]))
+    } else {
+      suppressWarnings(as.integer(df$original_row_id[unresolved]))
+    }
     valid <- !is.na(input_rows) & input_rows >= 1L & input_rows <= nrow(original_data)
     # Raw footnotes or enclosures can disguise an already identified disclosure.
     valid <- valid & (is_blank_text(original) | !is_disclosure_name(original))
@@ -214,7 +225,9 @@ add_pubchem_candidates <- function(
   info <- unresolved_name_queries(df, name_cols, original_data)
   keep <- !is.na(info$names) & nzchar(info$names)
   queries <- unique(info$names[keep])
-  if (!length(queries)) return(df)
+  if (!length(queries)) {
+    return(df)
+  }
   statuses <- stats::setNames(rep("no_hit", length(queries)), queries)
   cid_results <- candidate_results <- stats::setNames(vector("list", length(queries)), queries)
   if (!is.null(recorded)) {
@@ -324,14 +337,20 @@ add_pubchem_candidates <- function(
 }
 
 # Parent names are search suggestions only; a parent DTXSID never identifies its salt.
-add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
-                                       search_fn = ComptoxR::ct_chemical_search_equal_bulk) {
+add_salt_parent_candidates <- function(
+  df,
+  name_cols,
+  original_data = NULL,
+  search_fn = ComptoxR::ct_chemical_search_equal_bulk
+) {
   df$parent_name_candidate <- NA_character_
   df$parent_dtxsid_candidates <- NA_character_
   df$parent_lookup_status <- NA_character_
   queries_info <- unresolved_name_queries(df, name_cols, original_data)
   rows <- queries_info$rows
-  if (!length(rows)) return(df)
+  if (!length(rows)) {
+    return(df)
+  }
 
   # Whole terminal expressions only. Keep isotope labels, hydrates and any
   # remaining name components for review; prefix salts need manual handling.
@@ -339,12 +358,16 @@ add_salt_parent_candidates <- function(df, name_cols, original_data = NULL,
   query <- queries_info$names
   eligible <- !is.na(query) & grepl(pattern, query, perl = TRUE)
   rows <- rows[eligible]
-  if (!length(rows)) return(df)
+  if (!length(rows)) {
+    return(df)
+  }
   parent <- trimws(sub(pattern, "", query[eligible], perl = TRUE))
   valid <- nzchar(parent) & !grepl("(?i)(?:\\bcomplex|,\\s*basic)$", parent, perl = TRUE)
   rows <- rows[valid]
   parent <- parent[valid]
-  if (!length(rows)) return(df)
+  if (!length(rows)) {
+    return(df)
+  }
   df$parent_name_candidate[rows] <- parent
 
   # Keep the raw exact-search rows, including rank and explicit misses, so
@@ -486,8 +509,14 @@ desalt_standardize <- function(smiles, workflow) {
 }
 
 empty_parent_cache <- function() {
-  tibble::tibble(dtxsid = character(), workflow = character(), parent_dtxsid = character(),
-                 parent_name = character(), parent_casrn = character(), parent_status = character())
+  tibble::tibble(
+    dtxsid = character(),
+    workflow = character(),
+    parent_dtxsid = character(),
+    parent_name = character(),
+    parent_casrn = character(),
+    parent_status = character()
+  )
 }
 
 # One cache row per DTXSID and workflow. Statuses: self (single unlabelled
@@ -693,7 +722,9 @@ attach_structure_parents <- function(df, cache, workflows) {
 # Rows whose structure parent is "error" in any workflow (lookup or standardizer failure).
 structure_parent_error_rows <- function(df) {
   cols <- grep("^parent_status_", names(df), value = TRUE)
-  if (!length(cols)) return(0L)
+  if (!length(cols)) {
+    return(0L)
+  }
   sum(Reduce(`|`, lapply(cols, function(col) df[[col]] %in% "error")))
 }
 
@@ -878,17 +909,25 @@ add_resolver_candidates <- function(
   # (PP -> Diphosphane), so an InChIKey hit counts only for a query with a run of four lowercase
   # letters, and is marked structure_match for review. DUPLICATE still carries an attributed candidate.
   by_structure <- function(h) isTRUE(h$resolvedBy %in% "InChIKey") && grepl("[a-z]{4,}", as.character(h$query))
-  ok <- Filter(function(h) isTRUE(h$result %in% c("FOUND", "DUPLICATE")) && !is.null(h$chemical$sid) &&
-    (isTRUE(h$resolvedBy %in% c("Name", "CAS", "DTXSID")) || by_structure(h)), hits)
+  ok <- Filter(
+    function(h) {
+      isTRUE(h$result %in% c("FOUND", "DUPLICATE")) &&
+        !is.null(h$chemical$sid) &&
+        (isTRUE(h$resolvedBy %in% c("Name", "CAS", "DTXSID")) || by_structure(h))
+    },
+    hits
+  )
   hit <- tibble::tibble(
     query = vapply(ok, function(h) as.character(h$query), character(1)),
     sid = vapply(ok, function(h) as.character(h$chemical$sid), character(1)),
-    name = vapply(ok, function(h) as.character(h$chemical$name %||% NA_character_), character(1)))
+    name = vapply(ok, function(h) as.character(h$chemical$name %||% NA_character_), character(1))
+  )
   structure_queries <- unique(hit$query[vapply(ok, by_structure, logical(1))])
   hit <- hit[!duplicated(hit[c("query", "sid")]), ]
   if (nrow(hit)) {
     public <- tryCatch(public_fn(unique(hit$sid)), error = function(e) {
-      message("[resolver] Hits left unverified: ", conditionMessage(e)); e
+      message("[resolver] Hits left unverified: ", conditionMessage(e))
+      e
     })
   }
   response_errors <- vapply(hits, function(h) isTRUE(h$result %in% c("ERROR", "FAILED")), logical(1))
@@ -901,13 +940,25 @@ add_resolver_candidates <- function(
     if (nrow(selected)) {
       candidate_results[[query]] <- selected$sid
       name_results[[query]] <- selected$name
-      statuses[query] <- if (inherits(public, "error")) "unverified" else {
+      statuses[query] <- if (inherits(public, "error")) {
+        "unverified"
+      } else {
         n <- sum(selected$sid %in% public)
-        if (n == nrow(selected)) "public" else if (n == 0L) "not_public" else "some_public"
+        if (n == nrow(selected)) {
+          "public"
+        } else if (n == 0L) {
+          "not_public"
+        } else {
+          "some_public"
+        }
       }
-      if (query %in% structure_queries) statuses[query] <- paste(statuses[query], "structure_match", sep = "; ")
+      if (query %in% structure_queries) {
+        statuses[query] <- paste(statuses[query], "structure_match", sep = "; ")
+      }
       if (failed) statuses[query] <- paste(statuses[query], "error", sep = "; ")
-    } else if (failed) statuses[query] <- "error"
+    } else if (failed) {
+      statuses[query] <- "error"
+    }
   }
   statuses[failed_queries] <- "error"
   # Every hit at the best rank: both sources return ties, and none is chosen here.
@@ -985,11 +1036,23 @@ add_resolver_candidates <- function(
     if (length(candidates)) {
       # Local DSSTox and CTX candidates are public by construction and keep their own status.
       checked <- unique(unlist(chemi_candidates[query], use.names = FALSE))
-      status <- if (!length(checked)) character() else if (inherits(public, "error")) "unverified" else {
+      status <- if (!length(checked)) {
+        character()
+      } else if (inherits(public, "error")) {
+        "unverified"
+      } else {
         n <- sum(checked %in% public)
-        if (n == length(checked)) "public" else if (n == 0L) "not_public" else "some_public"
+        if (n == length(checked)) {
+          "public"
+        } else if (n == 0L) {
+          "not_public"
+        } else {
+          "some_public"
+        }
       }
-      if (any(query %in% structure_queries)) status <- c(status, "structure_match")
+      if (any(query %in% structure_queries)) {
+        status <- c(status, "structure_match")
+      }
       sources <- unlist(lapply(extra[query], names), use.names = FALSE)
       status <- c(status, intersect(c("dsstox_public", "ctx_public"), sources))
       if (any(grepl("error", statuses[query], fixed = TRUE))) status <- c(status, "error")

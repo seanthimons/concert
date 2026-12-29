@@ -142,8 +142,8 @@ test_that("Extract clean data works correctly", {
 
   clean_df <- extract_clean_data(raw_df, detection)
 
-  expect_equal(nrow(clean_df), 2)  # 2 data rows
-  expect_equal(ncol(clean_df), 3)  # 3 columns
+  expect_equal(nrow(clean_df), 2) # 2 data rows
+  expect_equal(ncol(clean_df), 3) # 3 columns
   expect_true("Chemical" %in% names(clean_df) || "col1" %in% names(clean_df))
 })
 
@@ -158,7 +158,7 @@ test_that("Merged cell handling fills down correctly", {
   result <- handle_merged_cells(df)
 
   # First column should be filled down
-  expect_false(any(is.na(result$Category)))
+  expect_false(anyNA(result$Category))
   expect_equal(result$Category[2], "Type A")
   expect_equal(result$Category[3], "Type A")
 })
@@ -179,7 +179,7 @@ test_that("File validation catches invalid files", {
   # Test oversized file
   large_file <- list(
     name = "test.csv",
-    size = 60 * 1024^2,  # 60MB
+    size = 60 * 1024^2, # 60MB
     datapath = "test.csv"
   )
 
@@ -215,34 +215,122 @@ test_that("Smart preview calculates correct row counts", {
 
 test_that("Type consistency does not promote data rows over clean CSV headers", {
   headers <- c(
-    "uat_detection_case", "uat_uncertainty_shape", "event_sample_id",
-    "sample_id", "site_id", "site_type", "river_km", "lat", "lon",
-    "dist_nearest_discharge_km", "dist_discharge_1_km",
-    "dist_discharge_2_km", "medium", "sample_date", "year", "month",
-    "analyte_id", "analyte", "cas", "domain", "family", "order",
-    "detection_class", "typical_conc_ug_l", "method_name", "reported_units",
-    "detected", "concentration", "reporting_limit", "result_qualifier",
-    "reported_result", "uncertainty", "uncertainty_coverage",
-    "bioassay_matrix", "ahr_fold_induction", "ahr_significant", "ahr_qc_flag"
+    "uat_detection_case",
+    "uat_uncertainty_shape",
+    "event_sample_id",
+    "sample_id",
+    "site_id",
+    "site_type",
+    "river_km",
+    "lat",
+    "lon",
+    "dist_nearest_discharge_km",
+    "dist_discharge_1_km",
+    "dist_discharge_2_km",
+    "medium",
+    "sample_date",
+    "year",
+    "month",
+    "analyte_id",
+    "analyte",
+    "cas",
+    "domain",
+    "family",
+    "order",
+    "detection_class",
+    "typical_conc_ug_l",
+    "method_name",
+    "reported_units",
+    "detected",
+    "concentration",
+    "reporting_limit",
+    "result_qualifier",
+    "reported_result",
+    "uncertainty",
+    "uncertainty_coverage",
+    "bioassay_matrix",
+    "ahr_fold_induction",
+    "ahr_significant",
+    "ahr_qc_flag"
   )
 
   chemical_row <- c(
-    "chemical_detect", NA, "SITE-01_201301", "SITE-01", "SITE-01",
-    "near_field", "0.5", "39.102370958447146", "-84.50394046692857",
-    "1.5", "1.5", "4.5", "surface_water", "2013-01-15", "2013", "1",
-    "6", "Benzene", "71-43-2", "VOCs", "Volatiles", "Organics",
-    "discharge_driven", "2.5", "SW-846 8260", "ug/L", "1", "1.97",
-    "0.45", NA, "1.97", NA, NA, "whole_water", "1.56", "TRUE", "Pass"
+    "chemical_detect",
+    NA,
+    "SITE-01_201301",
+    "SITE-01",
+    "SITE-01",
+    "near_field",
+    "0.5",
+    "39.102370958447146",
+    "-84.50394046692857",
+    "1.5",
+    "1.5",
+    "4.5",
+    "surface_water",
+    "2013-01-15",
+    "2013",
+    "1",
+    "6",
+    "Benzene",
+    "71-43-2",
+    "VOCs",
+    "Volatiles",
+    "Organics",
+    "discharge_driven",
+    "2.5",
+    "SW-846 8260",
+    "ug/L",
+    "1",
+    "1.97",
+    "0.45",
+    NA,
+    "1.97",
+    NA,
+    NA,
+    "whole_water",
+    "1.56",
+    "TRUE",
+    "Pass"
   )
   radionuclide_row <- c(
     "radionuclide_wide_flat_suspect",
     "reported_result = 0.8x RL; two_sigma_uncertainty = 0.5x RL",
-    "SITE-01_201301", "SITE-01", "SITE-01", "near_field", "0.5",
-    "39.102370958447146", "-84.50394046692857", "1.5", "1.5", "4.5",
-    "surface_water", "2013-01-15", "2013", "1", "54", "Gross Alpha",
-    "NA-GALPHA", "Radionuclides", "Radionuclides", "Radionuclides",
-    "ubiquitous", "8", "EPA 900.0/903.0", "pCi/L", "0", NA, "0.8",
-    "U", "0.64", "0.4", "two_sigma", NA, NA, NA, NA
+    "SITE-01_201301",
+    "SITE-01",
+    "SITE-01",
+    "near_field",
+    "0.5",
+    "39.102370958447146",
+    "-84.50394046692857",
+    "1.5",
+    "1.5",
+    "4.5",
+    "surface_water",
+    "2013-01-15",
+    "2013",
+    "1",
+    "54",
+    "Gross Alpha",
+    "NA-GALPHA",
+    "Radionuclides",
+    "Radionuclides",
+    "Radionuclides",
+    "ubiquitous",
+    "8",
+    "EPA 900.0/903.0",
+    "pCi/L",
+    "0",
+    NA,
+    "0.8",
+    "U",
+    "0.64",
+    "0.4",
+    "two_sigma",
+    NA,
+    NA,
+    NA,
+    NA
   )
 
   raw <- rbind(
@@ -263,7 +351,9 @@ test_that("Type consistency does not promote data rows over clean CSV headers", 
 })
 
 test_that("confidence ties go to heuristic, then pattern (#18)", {
-  stub <- function(method, row) function(df, ...) list(header_row = row, data_start_row = row + 1, method = method, confidence = 0.8)
+  stub <- function(method, row) {
+    function(df, ...) list(header_row = row, data_start_row = row + 1, method = method, confidence = 0.8)
+  }
   local_mocked_bindings(
     detect_data_start_heuristic = stub("heuristic", 1),
     detect_pattern_based = stub("pattern", 2),

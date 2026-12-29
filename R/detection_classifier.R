@@ -175,8 +175,11 @@ classify_detection_events <- function(
   result_flag <- positive_result & (rl_na | passes_reporting_limit)
 
   interval_above_reporting_limit <- !is.na(lower_2sigma) & !rl_na & lower_2sigma >= rl
-  interval_crosses_reporting_limit <- !is.na(lower_2sigma) & !is.na(upper_2sigma) &
-    !rl_na & lower_2sigma < rl & upper_2sigma >= rl
+  interval_crosses_reporting_limit <- !is.na(lower_2sigma) &
+    !is.na(upper_2sigma) &
+    !rl_na &
+    lower_2sigma < rl &
+    upper_2sigma >= rl
   interval_above_zero <- !is.na(lower_2sigma) & lower_2sigma > 0
   relative_uncertainty <- dplyr::if_else(!is.na(result) & result != 0 & has_unc, unc / abs(result), NA_real_)
   signal_to_uncertainty_ratio <- dplyr::if_else(has_unc & unc > 0, result / (unc / 2), NA_real_)
@@ -208,18 +211,24 @@ classify_detection_events <- function(
     invalid_uncertainty_flag ~ "invalid_negative_uncertainty",
     rl_na & positive_result ~ "positive_result_missing_reporting_limit",
     rl_na ~ "missing_reporting_limit",
-    result_flag & has_unc & interval_above_reporting_limit ~ "positive_result_above_reporting_limit_interval_above_limit",
+    result_flag &
+      has_unc &
+      interval_above_reporting_limit ~ "positive_result_above_reporting_limit_interval_above_limit",
     result_flag & has_unc ~ "positive_result_above_reporting_limit_interval_crosses_limit",
     result_flag ~ "positive_result_above_reporting_limit",
-    positive_result & has_unc & interval_crosses_reporting_limit ~ "result_below_reporting_limit_interval_overlaps_limit",
+    positive_result &
+      has_unc &
+      interval_crosses_reporting_limit ~ "result_below_reporting_limit_interval_overlaps_limit",
     positive_result & has_unc & interval_above_zero ~ "positive_result_below_reporting_limit",
     positive_result ~ "result_at_or_below_reporting_limit",
     TRUE ~ "non_positive_result"
   )
 
   coverage_chr <- tolower(trimws(dplyr::coalesce(as.character(coverage), "")))
-  unknown_coverage <- is_rad & has_unc & !(coverage_chr %in%
-    c("two_sigma", "2_sigma", "2sigma", "k=2", "one_sigma", "1_sigma", "1sigma", "k=1"))
+  unknown_coverage <- is_rad &
+    has_unc &
+    !(coverage_chr %in%
+      c("two_sigma", "2_sigma", "2sigma", "k=2", "one_sigma", "1_sigma", "1sigma", "k=1"))
 
   numeric_followup_reason <- combine_reason_flags(list(
     missing_result = result_na,
@@ -235,7 +244,8 @@ classify_detection_events <- function(
 
   detection_review_flag <- qualifier_followup_flag |
     numeric_followup_flag |
-    detection_event_class %in% c("review_required", "threshold_ambiguous", "positive_below_reporting_limit", "indeterminate")
+    detection_event_class %in%
+      c("review_required", "threshold_ambiguous", "positive_below_reporting_limit", "indeterminate")
 
   df %>%
     dplyr::mutate(
@@ -390,10 +400,19 @@ append_detection_fields <- function(df, row_detection, allow_existing_generated 
   out <- df[, setdiff(names(df), DETECTION_GENERATED_COLUMNS), drop = FALSE]
   row_match <- match(seq_len(nrow(df)), row_detection$orig_row_id)
   cols <- intersect(DETECTION_GENERATED_COLUMNS, names(row_detection))
-  cols <- setdiff(cols, c("lower_2sigma", "upper_2sigma", "above_reporting_limit",
-                          "interval_above_reporting_limit", "interval_crosses_reporting_limit",
-                          "interval_above_zero", "relative_uncertainty",
-                          "signal_to_uncertainty_ratio"))
+  cols <- setdiff(
+    cols,
+    c(
+      "lower_2sigma",
+      "upper_2sigma",
+      "above_reporting_limit",
+      "interval_above_reporting_limit",
+      "interval_crosses_reporting_limit",
+      "interval_above_zero",
+      "relative_uncertainty",
+      "signal_to_uncertainty_ratio"
+    )
+  )
 
   for (col in cols) {
     out[[col]] <- row_detection[[col]][row_match]

@@ -20,8 +20,12 @@ test_that("detect_bare_formulas identifies H2O as bare formula", {
   # acetone and ethanol should NOT be blocked
   expect_equal(result$cleaned_data$chemical_name[2], "acetone")
   expect_equal(result$cleaned_data$chemical_name[3], "ethanol")
-  expect_true(is.na(result$cleaned_data$cleaning_flag[2]) || result$cleaned_data$cleaning_flag[2] != "BLOCK: bare formula")
-  expect_true(is.na(result$cleaned_data$cleaning_flag[3]) || result$cleaned_data$cleaning_flag[3] != "BLOCK: bare formula")
+  expect_true(
+    is.na(result$cleaned_data$cleaning_flag[2]) || result$cleaned_data$cleaning_flag[2] != "BLOCK: bare formula"
+  )
+  expect_true(
+    is.na(result$cleaned_data$cleaning_flag[3]) || result$cleaned_data$cleaning_flag[3] != "BLOCK: bare formula"
+  )
 
   # Check audit trail
   expect_true(nrow(result$audit_trail) > 0)
@@ -58,7 +62,9 @@ test_that("detect_bare_formulas does NOT detect acetone as formula", {
   expect_equal(result$cleaned_data$chemical_name[3], "methanol")
 
   # No blocking flags
-  expect_true(all(is.na(result$cleaned_data$cleaning_flag) | result$cleaned_data$cleaning_flag != "BLOCK: bare formula"))
+  expect_true(all(
+    is.na(result$cleaned_data$cleaning_flag) | result$cleaned_data$cleaning_flag != "BLOCK: bare formula"
+  ))
 })
 
 test_that("detect_bare_formulas does NOT detect mixed text as formula", {
@@ -153,7 +159,9 @@ test_that("detect_bare_formulas does NOT flag valid chemical names as formulas",
   expect_equal(result$cleaned_data$chemical_name[4], "Methanol")
 
   # No blocking flags
-  expect_true(all(is.na(result$cleaned_data$cleaning_flag) | result$cleaned_data$cleaning_flag != "BLOCK: bare formula"))
+  expect_true(all(
+    is.na(result$cleaned_data$cleaning_flag) | result$cleaned_data$cleaning_flag != "BLOCK: bare formula"
+  ))
 })
 
 test_that("detect_bare_formulas does NOT flag abbreviations as formulas", {
@@ -170,7 +178,9 @@ test_that("detect_bare_formulas does NOT flag abbreviations as formulas", {
   expect_equal(result$cleaned_data$chemical_name[4], "PCB")
 
   # No blocking flags
-  expect_true(all(is.na(result$cleaned_data$cleaning_flag) | result$cleaned_data$cleaning_flag != "BLOCK: bare formula"))
+  expect_true(all(
+    is.na(result$cleaned_data$cleaning_flag) | result$cleaned_data$cleaning_flag != "BLOCK: bare formula"
+  ))
 })
 
 test_that("detect_bare_formulas still correctly identifies true bare formulas after fix", {

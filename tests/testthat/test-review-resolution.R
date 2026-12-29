@@ -289,8 +289,11 @@ test_that("rows without any CASRN stage and apply without error (#46)", {
 
 test_that("Rows Needing Review stages one bulk action for every selected row (#46)", {
   df <- review_fixture()
-  ds <- shiny::reactiveValues(clean = df, cleaned_data = df,
-    column_tags = list(analyte = "Name", casrn = "CASRN", cas_extract_casrn_2 = "CASRN"))
+  ds <- shiny::reactiveValues(
+    clean = df,
+    cleaned_data = df,
+    column_tags = list(analyte = "Name", casrn = "CASRN", cas_extract_casrn_2 = "CASRN")
+  )
   local_mocked_bindings(getReactableState = function(...) 1:2, .package = "reactable")
   local_mocked_bindings(showNotification = function(...) invisible(), .package = "concert")
   suppressMessages(shiny::testServer(mod_clean_data_server, args = list(data_store = ds), {
@@ -389,7 +392,12 @@ test_that("lineage replay recovers notes and the reader rejects a date-like cas_
   noted <- apply_multi_analyte_resolutions(
     review_fixture(),
     "analyte",
-    tibble::tibble(name = review_fixture()$analyte[1], casrn = "13252-13-6", action = "keep", note = "one product (GenX)"),
+    tibble::tibble(
+      name = review_fixture()$analyte[1],
+      casrn = "13252-13-6",
+      action = "keep",
+      note = "one product (GenX)"
+    ),
     lineage_cas_cols
   )
   expect_equal(lineage_table(noted)$note, "one product (GenX)")

@@ -213,10 +213,18 @@ test_that("curation reference cache resolves bundled source cache", {
 
 test_that("pre-resolved isotope rows carry the DSSTox name, and a failed name lookup leaves it blank (#203)", {
   local_mocked_bindings(
-    search_exact = function(names) tibble::tibble(searchValue = names, dtxsid = NA_character_,
-      preferredName = NA_character_, searchName = NA_character_, rank = NA_integer_),
-    load_wqx_dictionary = function(...) tibble::tibble(name = character(), canonical_name = character(),
-      type = character(), cas_number = character()),
+    search_exact = function(names) {
+      tibble::tibble(
+        searchValue = names,
+        dtxsid = NA_character_,
+        preferredName = NA_character_,
+        searchName = NA_character_,
+        rank = NA_integer_
+      )
+    },
+    load_wqx_dictionary = function(...) {
+      tibble::tibble(name = character(), canonical_name = character(), type = character(), cas_number = character())
+    },
     add_resolver_candidates = function(df, ...) df
   )
   clean_data <- tibble::tibble(
@@ -243,7 +251,11 @@ test_that("pre-resolved isotope rows carry the DSSTox name, and a failed name lo
   expect_false("isotope_names" %in% search_failure_summary(result)$lookup)
   expect_identical(isotope_preferred_names("DTXSID1", function(ids) tibble::tibble(dtxsid = ids)), NA_character_)
   # The count-only preview never looks names up.
-  preview <- run_curation_pipeline(clean_data, list(Chemical = "Name"), dedup_only = TRUE,
-    source_lookup_fn = function(ids) stop("the preview must not look up names"))
+  preview <- run_curation_pipeline(
+    clean_data,
+    list(Chemical = "Name"),
+    dedup_only = TRUE,
+    source_lookup_fn = function(ids) stop("the preview must not look up names")
+  )
   expect_identical(preview$dedup_summary$n_names, 0L)
 })

@@ -78,7 +78,7 @@ alkane_formulations <- function(context, report, key) {
       dplyr::n() >= 2L &
       !anyDuplicated(n) &
       dplyr::n() == max(n) - min(n) + 1L &
-      any(!is.na(range)) &
+      !all(is.na(range)) &
       all(is.na(range) | range == paste(min(n), max(n))),
     .by = formulation
   )

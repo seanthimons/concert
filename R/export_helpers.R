@@ -96,7 +96,9 @@ build_export_sheets <- function(
   cleaning_steps = NULL
 ) {
   toxval_identity_mode <- match.arg(toxval_identity_mode)
-  if (!is.null(cleaning_steps)) validate_portable_cleaning_steps(cleaning_steps)
+  if (!is.null(cleaning_steps)) {
+    validate_portable_cleaning_steps(cleaning_steps)
+  }
   # Sheet 1: Raw Data (detected table with user-facing column names)
   raw_data_sheet <- detected_data %||% raw
 
@@ -177,9 +179,7 @@ build_export_sheets <- function(
   )
 
   # Sheet 4: Cleaning Audit (may be NULL)
-  cleaning_audit_sheet <- if (!is.null(cleaning_audit)) {
-    cleaning_audit
-  } else {
+  cleaning_audit_sheet <- cleaning_audit %||%
     tibble::tibble(
       row_id = integer(),
       field = character(),
@@ -188,7 +188,6 @@ build_export_sheets <- function(
       new_value = character(),
       reason = character()
     )
-  }
 
   # Sheet 5: Reference Lists (combined with type column)
   functional_categories <- normalize_reference_list_tbl(
@@ -253,18 +252,26 @@ build_export_sheets <- function(
       tibble::tibble(key = "baseline_cells", value = as.character(nrow(baseline_diff_rows)))
     )
   }
-  config_sheet <- dplyr::bind_rows(config_sheet, tibble::tibble(
-    key = "ignored_identifier_cols",
-    value = as.character(jsonlite::toJSON(ignored_identifier_cols, auto_unbox = FALSE))))
+  config_sheet <- dplyr::bind_rows(
+    config_sheet,
+    tibble::tibble(
+      key = "ignored_identifier_cols",
+      value = as.character(jsonlite::toJSON(ignored_identifier_cols, auto_unbox = FALSE))
+    )
+  )
 
   # Sheet 8: Session State (internal review state + serialized summary)
   session_state_sheet <- build_session_state_sheet(
     resolution_state,
     consensus_summary,
     baseline_diff_rows,
-    portable_inputs = list(review_decision_evidence = review_decision_evidence,
-      identity_decisions = identity_decisions, candidate_validation = candidate_validation,
-      toxval_identity_mode = toxval_identity_mode, cleaning_steps = cleaning_steps)
+    portable_inputs = list(
+      review_decision_evidence = review_decision_evidence,
+      identity_decisions = identity_decisions,
+      candidate_validation = candidate_validation,
+      toxval_identity_mode = toxval_identity_mode,
+      cleaning_steps = cleaning_steps
+    )
   )
 
   # Sheet 9: ToxVal Output (always present per D-09)
@@ -315,9 +322,15 @@ build_export_sheets <- function(
     sheets[["Harmonization Audit"]] <- harmonize_audit
   }
 
-  reports <- list("Review Reconciliation" = review_reconciliation, "Candidate Review" = candidate_review,
-    "Source ID Evidence" = source_identifier_evidence, "Identifier Diagnostics" = identifier_diagnostics)
-  for (name in names(reports)) if (!is.null(reports[[name]])) sheets[[name]] <- reports[[name]]
+  reports <- list(
+    "Review Reconciliation" = review_reconciliation,
+    "Candidate Review" = candidate_review,
+    "Source ID Evidence" = source_identifier_evidence,
+    "Identifier Diagnostics" = identifier_diagnostics
+  )
+  for (name in names(reports)) {
+    if (!is.null(reports[[name]])) sheets[[name]] <- reports[[name]]
+  }
 
   media_map <- media_map %||% reference_lists$media_map
   if (!is.null(media_map)) {
@@ -326,17 +339,25 @@ build_export_sheets <- function(
     sheets[["Media Snapshot"]] <- tibble::tibble(key = fields, value = unlist(snapshot[fields], use.names = FALSE))
     sheets[["Media Overrides"]] <- tibble::tibble(
       term = snapshot$overrides$term,
-      row_json = vapply(seq_len(nrow(snapshot$overrides)), function(i) {
-        jsonlite::serializeJSON(snapshot$overrides[i, ], digits = NA)
-      }, character(1))
+      row_json = vapply(
+        seq_len(nrow(snapshot$overrides)),
+        function(i) {
+          jsonlite::serializeJSON(snapshot$overrides[i, ], digits = NA)
+        },
+        character(1)
+      )
     )
   }
   if (!is.null(media_results)) {
     sheets[["Media Audit"]] <- media_results
     # Typed records preserve empty strings, missing values and original whitespace.
-    sheets[["Media Audit"]]$row_json <- vapply(seq_len(nrow(media_results)), function(i) {
-      jsonlite::serializeJSON(media_results[i, ], digits = NA)
-    }, character(1))
+    sheets[["Media Audit"]]$row_json <- vapply(
+      seq_len(nrow(media_results)),
+      function(i) {
+        jsonlite::serializeJSON(media_results[i, ], digits = NA)
+      },
+      character(1)
+    )
   }
   if (!is.null(method_results)) {
     sheets[["Method Audit"]] <- method_results
@@ -490,8 +511,12 @@ build_baseline_diff_rows <- function(script_baseline_state, resolution_state) {
   )
 }
 
-build_session_state_sheet <- function(resolution_state, consensus_summary, baseline_diff_rows = NULL,
-                                      portable_inputs = list()) {
+build_session_state_sheet <- function(
+  resolution_state,
+  consensus_summary,
+  baseline_diff_rows = NULL,
+  portable_inputs = list()
+) {
   state_cols <- c(
     ".pinned",
     ".manual_entry",
@@ -567,22 +592,39 @@ build_session_state_sheet <- function(resolution_state, consensus_summary, basel
 serialize_session_inputs <- function(inputs, chunk_size = 30000L) {
   rows <- lapply(names(inputs), function(key) {
     value <- inputs[[key]]
-    if (is.null(value)) return(NULL)
-    if (key == "review_decision_evidence") validate_review_evidence(value)
-    if (key == "cleaning_steps") validate_portable_cleaning_steps(value)
+    if (is.null(value)) {
+      return(NULL)
+    }
+    if (key == "review_decision_evidence") {
+      validate_review_evidence(value)
+    }
+    if (key == "cleaning_steps") {
+      validate_portable_cleaning_steps(value)
+    }
     payload <- as.character(jsonlite::serializeJSON(value, digits = 17))
     starts <- seq.int(1L, nchar(payload), by = chunk_size)
-    tibble::tibble(record_type = "portable_input_v1", row_index = seq_along(starts),
-      key = key, value = substring(payload, starts, pmin(starts + chunk_size - 1L, nchar(payload))))
+    tibble::tibble(
+      record_type = "portable_input_v1",
+      row_index = seq_along(starts),
+      key = key,
+      value = substring(payload, starts, pmin(starts + chunk_size - 1L, nchar(payload)))
+    )
   })
   dplyr::bind_rows(rows)
 }
 
 validate_portable_cleaning_steps <- function(mask) {
   allowed <- names(default_cleaning_step_mask())
-  if (!is.list(mask) || !length(mask) || is.null(names(mask)) || anyNA(names(mask)) ||
-      any(!nzchar(names(mask))) || anyDuplicated(names(mask)) || any(!names(mask) %in% allowed) ||
-      any(!vapply(mask, function(x) is.logical(x) && length(x) == 1L && !is.na(x), logical(1)))) {
+  if (
+    !is.list(mask) ||
+      !length(mask) ||
+      is.null(names(mask)) ||
+      anyNA(names(mask)) ||
+      !all(nzchar(names(mask))) ||
+      anyDuplicated(names(mask)) ||
+      !all(names(mask) %in% allowed) ||
+      !all(vapply(mask, function(x) is.logical(x) && length(x) == 1L && !is.na(x), logical(1)))
+  ) {
     stop("Unsupported portable cleaning steps: expected named logical cleaning switches.", call. = FALSE)
   }
   invisible(mask)

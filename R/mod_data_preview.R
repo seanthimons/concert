@@ -37,7 +37,6 @@ mod_data_preview_ui <- function(id) {
 #' @export
 mod_data_preview_server <- function(id, data_store, preview_rows) {
   moduleServer(id, function(input, output, session) {
-
     # Filtered data based on column selection
     filtered_data <- reactive({
       req(data_store$clean)

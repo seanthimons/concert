@@ -384,7 +384,10 @@ test_that("set_row_flags updates multiple rows and rejects invalid input", {
 
   result <- set_row_flags(df, c(2L, 4L), "verified", reason = "audited duplicate group")
   expect_equal(result$row_flag, c(NA_character_, "VERIFIED", NA_character_, "VERIFIED"))
-  expect_equal(result$row_flag_reason, c(NA_character_, "audited duplicate group", NA_character_, "audited duplicate group"))
+  expect_equal(
+    result$row_flag_reason,
+    c(NA_character_, "audited duplicate group", NA_character_, "audited duplicate group")
+  )
 
   expect_error(set_row_flag(result, 1L, "MAYBE"), "Valid flags")
   expect_error(set_row_flags(result, 5L, "BAD"), "valid 1-based")
@@ -1589,8 +1592,10 @@ test_that("unsuffixed dtxsid column is scored on its preferredName and rank (#12
 })
 
 test_that("normalize_identity_evidence_name keeps uppercase letters", {
-  expect_equal(normalize_identity_evidence_name(c("Nitrogen", "Total Phosphorus, mixed forms", NA)),
-               c("nitrogen", "totalphosphorusmixedforms", NA))
+  expect_equal(
+    normalize_identity_evidence_name(c("Nitrogen", "Total Phosphorus, mixed forms", NA)),
+    c("nitrogen", "totalphosphorusmixedforms", NA)
+  )
 })
 
 test_that("classify_auto_resolve: holds stay within time budget at 2k disagree rows", {
@@ -1787,11 +1792,22 @@ test_that("find_name_ties binds responses whose other columns differ in type or 
   .search_failures$rows <- list()
   # An all-NA column arrives logical; the next response has it as character.
   stub <- fanout_stub(function(name) {
-    switch(name,
-      PFOA = tibble::tibble(searchValue = "Pfoa", dtxsid = c("DTXSID8031865", "DTXSID40892486"),
-        preferredName = c("Perfluorooctanoic acid", "Perfluorooctanoate"), rank = c(15, 15), smiles = c("C", "CC")),
-      Atrazine = tibble::tibble(searchValue = "atrazine", dtxsid = "DTXSID9020112", preferredName = "Atrazine",
-        rank = 15L, smiles = NA),
+    switch(
+      name,
+      PFOA = tibble::tibble(
+        searchValue = "Pfoa",
+        dtxsid = c("DTXSID8031865", "DTXSID40892486"),
+        preferredName = c("Perfluorooctanoic acid", "Perfluorooctanoate"),
+        rank = c(15, 15),
+        smiles = c("C", "CC")
+      ),
+      Atrazine = tibble::tibble(
+        searchValue = "atrazine",
+        dtxsid = "DTXSID9020112",
+        preferredName = "Atrazine",
+        rank = 15L,
+        smiles = NA
+      ),
       Lead = tibble::tibble(searchValue = "lead", dtxsid = c("DTXSID2024161", "DTXSID0000002"), rank = c(10L, 10L)),
       Nothing = tibble::tibble()
     )
@@ -1821,17 +1837,47 @@ test_that("cached_lookup stores a response whose all-NA column differs in type f
 test_that("VERIFIED decisions require a current identity and preserve reviewed WQX names", {
   state <- tibble::tibble(
     row_flag = c(rep("VERIFIED", 12), "FOLLOW-UP", "BAD"),
-    consensus_status = c("error", "unresolvable", "disagree", "suggested", "manual", "single",
-                         "agree", "wqx", "wqx", "error", NA, "manual", "error", "error"),
-    consensus_dtxsid = c(NA, "DTXSID1", "DTXSID1", "DTXSID1", "DTXSID1", "DTXSID1",
-                         "DTXSID1", NA, NA, NA, NA, "  ", NA, NA),
+    consensus_status = c(
+      "error",
+      "unresolvable",
+      "disagree",
+      "suggested",
+      "manual",
+      "single",
+      "agree",
+      "wqx",
+      "wqx",
+      "error",
+      NA,
+      "manual",
+      "error",
+      "error"
+    ),
+    consensus_dtxsid = c(
+      NA,
+      "DTXSID1",
+      "DTXSID1",
+      "DTXSID1",
+      "DTXSID1",
+      "DTXSID1",
+      "DTXSID1",
+      NA,
+      NA,
+      NA,
+      NA,
+      "  ",
+      NA,
+      NA
+    ),
     consensus_name = c(rep(NA_character_, 7), "Carbon", "  ", "Carbon", NA, NA, NA, NA),
     .pinned = TRUE,
     row_flag_reason = "Historical review"
   )
   before <- state
-  expect_equal(verified_unresolved_rows(state),
-               c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE))
+  expect_equal(
+    verified_unresolved_rows(state),
+    c(TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE)
+  )
   expect_identical(state, before)
   expect_identical(verified_unresolved_rows(data.frame()), logical())
   expect_false(verified_unresolved_rows(data.frame(name = "Unknown")))
@@ -1925,7 +1971,10 @@ test_that("audit_bulk_accepted falls back to the candidate carrying the pinned D
   # A suggestion whose column no longer carries the pinned DTXSID is not trusted,
   # and a state saved without .suggested_column still audits.
   df$.suggested_column <- "dtxsid_Chemical"
-  expect_equal(audit_bulk_accepted(df, c("dtxsid_Chemical", "dtxsid_CAS"), list(Chemical = "Name"))$accepted_name, "Phosphorus-31")
+  expect_equal(
+    audit_bulk_accepted(df, c("dtxsid_Chemical", "dtxsid_CAS"), list(Chemical = "Name"))$accepted_name,
+    "Phosphorus-31"
+  )
   df$.suggested_column <- NULL
   expect_equal(nrow(audit_bulk_accepted(df, c("dtxsid_Chemical", "dtxsid_CAS"), list(Chemical = "Name"))), 1L)
 })

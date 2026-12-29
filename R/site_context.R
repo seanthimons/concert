@@ -109,7 +109,7 @@ site_context_coalesce_chr <- function(...) {
     return(character())
   }
 
-  n <- max(vapply(values, length, integer(1)), 0L)
+  n <- max(lengths(values), 0L)
   result <- rep(NA_character_, n)
   for (value in values) {
     value <- site_context_chr(value, n)
@@ -166,8 +166,10 @@ site_context_score_site_id <- function(name, values) {
   score <- 0
   if (header %in% exact) {
     score <- 100
-  } else if (grepl("(site|station|location).*(id|identifier|code)$", header) ||
-    grepl("^(id|identifier|code).*(site|station|location)", header)) {
+  } else if (
+    grepl("(site|station|location).*(id|identifier|code)$", header) ||
+      grepl("^(id|identifier|code).*(site|station|location)", header)
+  ) {
     score <- 90
   } else if (header %in% c("site", "station")) {
     score <- 55
@@ -201,8 +203,10 @@ site_context_score_site_label <- function(name, values) {
   score <- 0
   if (header %in% exact) {
     score <- 105
-  } else if (grepl("(site|station|location).*(label|name|description)$", header) ||
-    grepl("^(label|name|description).*(site|station|location)", header)) {
+  } else if (
+    grepl("(site|station|location).*(label|name|description)$", header) ||
+      grepl("^(label|name|description).*(site|station|location)", header)
+  ) {
     score <- 90
   } else if (grepl("(sample|sampling).*(site|station|location)", header)) {
     score <- 85
@@ -229,8 +233,10 @@ site_context_score_site_name <- function(name, values) {
   score <- 0
   if (header %in% exact) {
     score <- 100
-  } else if (grepl("(site|station|location).*(name|description)$", header) ||
-    grepl("^(name|description).*(site|station|location)", header)) {
+  } else if (
+    grepl("(site|station|location).*(name|description)$", header) ||
+      grepl("^(name|description).*(site|station|location)", header)
+  ) {
     score <- 85
   }
 
@@ -293,15 +299,21 @@ site_context_score_longitude <- function(name, values) {
 
 site_context_grouping_type <- function(name) {
   header <- site_context_header(name)
-  if (header %in% c("watershed", "basin", "subbasin", "sub_basin", "catchment", "huc", "huc8", "huc_8") ||
-    grepl("(watershed|catchment|subbasin|sub_basin)", header)) {
+  if (
+    header %in%
+      c("watershed", "basin", "subbasin", "sub_basin", "catchment", "huc", "huc8", "huc_8") ||
+      grepl("(watershed|catchment|subbasin|sub_basin)", header)
+  ) {
     return("watershed")
   }
   if (grepl("(treatment_train|treatment_process|process_stage|unit_process)", header)) {
     return("treatment_train")
   }
-  if (header %in% c("site_group", "location_group", "station_group", "group", "region", "area", "zone") ||
-    grepl("(site|location|station)_group", header)) {
+  if (
+    header %in%
+      c("site_group", "location_group", "station_group", "group", "region", "area", "zone") ||
+      grepl("(site|location|station)_group", header)
+  ) {
     return("group")
   }
   NA_character_
@@ -374,7 +386,10 @@ detect_site_columns <- function(df) {
     longitude = longitude,
     grouping = grouping,
     grouping_type = grouping_type,
-    has_site_context = !is.na(site_label) || !is.na(site_id) || !is.na(site_name) || (!is.na(latitude) && !is.na(longitude))
+    has_site_context = !is.na(site_label) ||
+      !is.na(site_id) ||
+      !is.na(site_name) ||
+      (!is.na(latitude) && !is.na(longitude))
   )
 }
 

@@ -3,16 +3,31 @@
 # Create mock data_store matching app.R's reactiveValues structure
 create_test_store <- function() {
   shiny::reactiveValues(
-    raw = NULL, clean = NULL, detection = NULL, file_info = NULL,
-    selected_columns = NULL, column_tags = NULL, suggested_column_tags = NULL,
-    cleaning_audit = NULL, cleaned_data = NULL, reference_lists = NULL,
-    curation_results = NULL, curation_report = NULL, curation_status = NULL,
-    dedup_preview = NULL, consensus_data = NULL, consensus_summary = NULL,
-    resolution_state = NULL, script_baseline_state = NULL,
-    dtxsid_cols = NULL, priority_order = NULL,
+    raw = NULL,
+    clean = NULL,
+    detection = NULL,
+    file_info = NULL,
+    selected_columns = NULL,
+    column_tags = NULL,
+    suggested_column_tags = NULL,
+    cleaning_audit = NULL,
+    cleaned_data = NULL,
+    reference_lists = NULL,
+    curation_results = NULL,
+    curation_report = NULL,
+    curation_status = NULL,
+    dedup_preview = NULL,
+    consensus_data = NULL,
+    consensus_summary = NULL,
+    resolution_state = NULL,
+    script_baseline_state = NULL,
+    dtxsid_cols = NULL,
+    priority_order = NULL,
     review_visible_cols = NULL,
-    error_filter_active = FALSE, display_row_map = NULL,
-    selected_error_rows = NULL, manual_queue = list(),
+    error_filter_active = FALSE,
+    display_row_map = NULL,
+    selected_error_rows = NULL,
+    manual_queue = list(),
     qc_results = NULL,
     enrichment_cache = NULL,
     enrichment_failed = NULL,
@@ -46,51 +61,71 @@ create_test_store <- function() {
 }
 
 test_that("mod_file_upload_server initializes without error", {
-  shiny::testServer(mod_file_upload_server, args = list(
-    data_store = create_test_store(),
-    reset_all_downstream = function() {}
-  ), {
-    session$flushReact()
-    expect_true(TRUE)  # Reaching here means no init error
-  })
+  shiny::testServer(
+    mod_file_upload_server,
+    args = list(
+      data_store = create_test_store(),
+      reset_all_downstream = function() {}
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE) # Reaching here means no init error
+    }
+  )
 })
 
 test_that("mod_data_preview_server initializes without error", {
-  shiny::testServer(mod_data_preview_server, args = list(
-    data_store = create_test_store(),
-    preview_rows = shiny::reactive(10)
-  ), {
-    session$flushReact()
-    expect_true(TRUE)
-  })
+  shiny::testServer(
+    mod_data_preview_server,
+    args = list(
+      data_store = create_test_store(),
+      preview_rows = shiny::reactive(10)
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE)
+    }
+  )
 })
 
 test_that("mod_detection_info_server initializes without error", {
-  shiny::testServer(mod_detection_info_server, args = list(
-    data_store = create_test_store()
-  ), {
-    session$flushReact()
-    expect_true(TRUE)
-  })
+  shiny::testServer(
+    mod_detection_info_server,
+    args = list(
+      data_store = create_test_store()
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE)
+    }
+  )
 })
 
 test_that("mod_raw_data_server initializes without error", {
-  shiny::testServer(mod_raw_data_server, args = list(
-    data_store = create_test_store()
-  ), {
-    session$flushReact()
-    expect_true(TRUE)
-  })
+  shiny::testServer(
+    mod_raw_data_server,
+    args = list(
+      data_store = create_test_store()
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE)
+    }
+  )
 })
 
 test_that("mod_clean_data_server initializes without error", {
-  shiny::testServer(mod_clean_data_server, args = list(
-    data_store = create_test_store(),
-    on_cleaning_complete = NULL
-  ), {
-    session$flushReact()
-    expect_true(TRUE)
-  })
+  shiny::testServer(
+    mod_clean_data_server,
+    args = list(
+      data_store = create_test_store(),
+      on_cleaning_complete = NULL
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE)
+    }
+  )
 })
 
 test_that("mod_clean_data_server renders reference editor accordion with rich titles", {
@@ -102,16 +137,20 @@ test_that("mod_clean_data_server renders reference editor accordion with rich ti
     strip_terms = tibble::tibble(term = character(), source = character(), active = logical())
   )
 
-  shiny::testServer(mod_clean_data_server, args = list(
-    data_store = data_store,
-    on_cleaning_complete = NULL
-  ), {
-    session$flushReact()
-    section <- NULL
+  shiny::testServer(
+    mod_clean_data_server,
+    args = list(
+      data_store = data_store,
+      on_cleaning_complete = NULL
+    ),
+    {
+      session$flushReact()
+      section <- NULL
 
-    expect_error(section <- output$reference_editors_section, NA)
-    expect_false(is.null(section))
-  })
+      expect_error(section <- output$reference_editors_section, NA)
+      expect_false(is.null(section))
+    }
+  )
 })
 
 test_that("mod_clean_data_server renders review section with generated CAS column", {
@@ -130,26 +169,34 @@ test_that("mod_clean_data_server renders review section with generated CAS colum
     multi_cas_count = 2L
   )
 
-  shiny::testServer(mod_clean_data_server, args = list(
-    data_store = data_store,
-    on_cleaning_complete = NULL
-  ), {
-    session$flushReact()
-    section <- NULL
+  shiny::testServer(
+    mod_clean_data_server,
+    args = list(
+      data_store = data_store,
+      on_cleaning_complete = NULL
+    ),
+    {
+      session$flushReact()
+      section <- NULL
 
-    expect_error(section <- output$review_section, NA)
-    expect_false(is.null(section))
-  })
+      expect_error(section <- output$review_section, NA)
+      expect_false(is.null(section))
+    }
+  )
 })
 
 test_that("mod_tag_columns_server initializes without error", {
-  shiny::testServer(mod_tag_columns_server, args = list(
-    data_store = create_test_store(),
-    on_tags_applied = NULL
-  ), {
-    session$flushReact()
-    expect_true(TRUE)
-  })
+  shiny::testServer(
+    mod_tag_columns_server,
+    args = list(
+      data_store = create_test_store(),
+      on_tags_applied = NULL
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE)
+    }
+  )
 })
 
 test_that("mod_tag_columns_server suggests tags for selected columns", {
@@ -162,17 +209,21 @@ test_that("mod_tag_columns_server suggests tags for selected columns", {
   data_store$clean <- clean_df
   data_store$selected_columns <- names(clean_df)
 
-  shiny::testServer(mod_tag_columns_server, args = list(
-    data_store = data_store,
-    on_tags_applied = NULL
-  ), {
-    session$setInputs(suggest_tags = 1)
-    session$flushReact()
+  shiny::testServer(
+    mod_tag_columns_server,
+    args = list(
+      data_store = data_store,
+      on_tags_applied = NULL
+    ),
+    {
+      session$setInputs(suggest_tags = 1)
+      session$flushReact()
 
-    expect_equal(data_store$suggested_column_tags$chemical_name, "Name")
-    expect_equal(data_store$suggested_column_tags$cas_number, "CASRN")
-    expect_equal(data_store$suggested_column_tags$notes, "")
-  })
+      expect_equal(data_store$suggested_column_tags$chemical_name, "Name")
+      expect_equal(data_store$suggested_column_tags$cas_number, "CASRN")
+      expect_equal(data_store$suggested_column_tags$notes, "")
+    }
+  )
 })
 
 test_that("mod_tag_columns_server clears assigned and suggested tags", {
@@ -192,50 +243,66 @@ test_that("mod_tag_columns_server clears assigned and suggested tags", {
   data_store$dedup_preview <- tibble::tibble(row = 1)
   clear_called <- FALSE
 
-  shiny::testServer(mod_tag_columns_server, args = list(
-    data_store = data_store,
-    on_tags_applied = NULL,
-    on_tags_cleared = function() clear_called <<- TRUE
-  ), {
-    session$setInputs(clear_tags = 1)
-    session$flushReact()
+  shiny::testServer(
+    mod_tag_columns_server,
+    args = list(
+      data_store = data_store,
+      on_tags_applied = NULL,
+      on_tags_cleared = function() clear_called <<- TRUE
+    ),
+    {
+      session$setInputs(clear_tags = 1)
+      session$flushReact()
 
-    expect_null(data_store$column_tags)
-    expect_null(data_store$numeric_tags)
-    expect_null(data_store$metadata_tags)
-    expect_null(data_store$study_type_tags)
-    expect_null(data_store$suggested_column_tags)
-    expect_null(data_store$dedup_preview)
-    expect_true(clear_called)
-  })
+      expect_null(data_store$column_tags)
+      expect_null(data_store$numeric_tags)
+      expect_null(data_store$metadata_tags)
+      expect_null(data_store$study_type_tags)
+      expect_null(data_store$suggested_column_tags)
+      expect_null(data_store$dedup_preview)
+      expect_true(clear_called)
+    }
+  )
 })
 
 test_that("mod_run_curation_server initializes without error", {
-  shiny::testServer(mod_run_curation_server, args = list(
-    data_store = create_test_store(),
-    on_curation_complete = NULL
-  ), {
-    session$flushReact()
-    expect_true(TRUE)
-  })
+  shiny::testServer(
+    mod_run_curation_server,
+    args = list(
+      data_store = create_test_store(),
+      on_curation_complete = NULL
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE)
+    }
+  )
 })
 
 test_that("mod_review_results_server initializes without error", {
-  shiny::testServer(mod_review_results_server, args = list(
-    data_store = create_test_store()
-  ), {
-    session$flushReact()
-    expect_true(TRUE)
-  })
+  shiny::testServer(
+    mod_review_results_server,
+    args = list(
+      data_store = create_test_store()
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE)
+    }
+  )
 })
 
 test_that("mod_harmonize_server initializes without error", {
-  shiny::testServer(mod_harmonize_server, args = list(
-    data_store = create_test_store()
-  ), {
-    session$flushReact()
-    expect_true(TRUE)  # Reaching here means no init error
-  })
+  shiny::testServer(
+    mod_harmonize_server,
+    args = list(
+      data_store = create_test_store()
+    ),
+    {
+      session$flushReact()
+      expect_true(TRUE) # Reaching here means no init error
+    }
+  )
 })
 
 # Note: Return value tests skipped due to testServer() limitations
@@ -309,7 +376,11 @@ test_that("UIPOL-03: unlist(queue) is wrapped with unname() to prevent jsonlite 
   expect_true(length(unname_unlist_lines) > 0, info = "unname(unlist(...)) must be present in mod_review_results.R")
   # The unfixed pattern must NOT be present (bare unlist(queue) without unname)
   bare_unlist_lines <- grep("^\\s*all_dtxsids\\s*<-\\s*unlist\\(queue\\)", src)
-  expect_equal(length(bare_unlist_lines), 0, info = "bare unlist(queue) without unname() must not be present at the all_dtxsids assignment")
+  expect_equal(
+    length(bare_unlist_lines),
+    0,
+    info = "bare unlist(queue) without unname() must not be present at the all_dtxsids assignment"
+  )
 })
 
 test_that("UIPOL-04: re-tag modal uses named list choices to avoid jsonlite warning", {
@@ -324,14 +395,23 @@ test_that("UIPOL-04: re-tag modal uses named list choices to avoid jsonlite warn
   )
   matched <- regmatches(src, regexec(pattern, src, perl = TRUE))[[1]]
   expect_length(matched, 2L)
-  if (length(matched) != 2L) return(invisible(NULL))
+  if (length(matched) != 2L) {
+    return(invisible(NULL))
+  }
 
   choices <- eval(parse(text = matched[2]), envir = baseenv())
   expect_type(choices, "list")
-  expect_identical(choices, list(
-    "(none)" = "", "Name" = "Name", "CASRN" = "CASRN", "Source DTXSID" = "DTXSID",
-    "Other" = "Other", "Synonym list" = "Synonym"
-  ))
+  expect_identical(
+    choices,
+    list(
+      "(none)" = "",
+      "Name" = "Name",
+      "CASRN" = "CASRN",
+      "Source DTXSID" = "DTXSID",
+      "Other" = "Other",
+      "Synonym list" = "Synonym"
+    )
+  )
 })
 
 test_that("Review Results renders replay Code controls after curation completion", {
@@ -398,19 +478,30 @@ test_that("File Upload detects full CONCERT exports before raw processing", {
 
 write_frontmatter_csv <- function() {
   path <- tempfile(fileext = ".csv")
-  writeLines(c(
-    "Water quality report,,", ",,",
-    "Chemical Name,CAS Number,Result",
-    "acetone,67-64-1,1", "benzene,71-43-2,2", "toluene,108-88-3,3"
-  ), path)
+  writeLines(
+    c(
+      "Water quality report,,",
+      ",,",
+      "Chemical Name,CAS Number,Result",
+      "acetone,67-64-1,1",
+      "benzene,71-43-2,2",
+      "toluene,108-88-3,3"
+    ),
+    path
+  )
   path
 }
 
 upload_csv <- function(session, path) {
   session$setInputs(detection_mode = "auto")
-  session$setInputs(file_upload = data.frame(
-    name = basename(path), size = file.info(path)$size, type = "text/csv", datapath = path
-  ))
+  session$setInputs(
+    file_upload = data.frame(
+      name = basename(path),
+      size = file.info(path)$size,
+      type = "text/csv",
+      datapath = path
+    )
+  )
 }
 
 render_tagging_html <- function(data_store) {

@@ -1,17 +1,36 @@
 fingerprint_fixture <- function() {
-  tibble::tibble(original_row_id = 27L, name = "Registered combination", cas = "1-23-4",
-    consensus_dtxsid = "DTXSID123", consensus_status = "single", consensus_source = "cas",
-    dtxsid_cas = "DTXSID123", multi_analyte_resolution = "keep_combined",
-    identity_conflict = "source_name_cas", source_file = "batch-inventory.csv",
-    source_context = "Reviewed composition lot A", source_id = "DTXSID123",
-    media = "stormwater", study_date = "2015-03-15", duration = 2, duration_unit = "day")
+  tibble::tibble(
+    original_row_id = 27L,
+    name = "Registered combination",
+    cas = "1-23-4",
+    consensus_dtxsid = "DTXSID123",
+    consensus_status = "single",
+    consensus_source = "cas",
+    dtxsid_cas = "DTXSID123",
+    multi_analyte_resolution = "keep_combined",
+    identity_conflict = "source_name_cas",
+    source_file = "batch-inventory.csv",
+    source_context = "Reviewed composition lot A",
+    source_id = "DTXSID123",
+    media = "stormwater",
+    study_date = "2015-03-15",
+    duration = 2,
+    duration_unit = "day"
+  )
 }
 
 fingerprint_decision <- function(df) {
-  list(selector = list(original_row_id = 27L, name = df$name, cas = df$cas),
-    action = "accept", scope = "registered_mixture", conflict = "none", selected_dtxsid = "DTXSID123",
-    correspondence = TRUE, reason = "Reviewed registered composition and original source context",
-    evidence_reference = "mock:registry-and-source", evidence_fingerprint = identity_evidence_fingerprint(df, 1))
+  list(
+    selector = list(original_row_id = 27L, name = df$name, cas = df$cas),
+    action = "accept",
+    scope = "registered_mixture",
+    conflict = "none",
+    selected_dtxsid = "DTXSID123",
+    correspondence = TRUE,
+    reason = "Reviewed registered composition and original source context",
+    evidence_reference = "mock:registry-and-source",
+    evidence_fingerprint = identity_evidence_fingerprint(df, 1)
+  )
 }
 
 test_that("scoped registered mixture remains accepted through actual harmonization and workbook", {
@@ -19,15 +38,42 @@ test_that("scoped registered mixture remains accepted through actual harmonizati
     tibble::tibble(dtxsid = dtxsids, is_valid = TRUE)
   })
   before <- fingerprint_fixture()
-  reviewed <- apply_identity_decisions(list(resolution_state = before), list(fingerprint_decision(before)))$resolution_state
+  reviewed <- apply_identity_decisions(
+    list(resolution_state = before),
+    list(fingerprint_decision(before))
+  )$resolution_state
   expect_true(identity_review_state(reviewed)$identity_eligible)
-  units <- tibble::tibble(from_unit = "day", to_unit = "hr", multiplier = 24,
-    category = "duration", confidence = "HIGH", source = "test")
-  media <- tibble::tibble(term = "stormwater", canonical = "surface water", canonical_term = "surface water",
-    envo_id = "ENVO:00002042", parent = NA_character_, media_category = "aqueous", source = "user", active = TRUE)
-  runtime <- run_harmonization_runtime(reviewed,
-    list(name = "Name", cas = "CASRN", media = "Media", study_date = "StudyDate",
-         duration = "Duration", duration_unit = "DurationUnit"), units, media_map = media)
+  units <- tibble::tibble(
+    from_unit = "day",
+    to_unit = "hr",
+    multiplier = 24,
+    category = "duration",
+    confidence = "HIGH",
+    source = "test"
+  )
+  media <- tibble::tibble(
+    term = "stormwater",
+    canonical = "surface water",
+    canonical_term = "surface water",
+    envo_id = "ENVO:00002042",
+    parent = NA_character_,
+    media_category = "aqueous",
+    source = "user",
+    active = TRUE
+  )
+  runtime <- run_harmonization_runtime(
+    reviewed,
+    list(
+      name = "Name",
+      cas = "CASRN",
+      media = "Media",
+      study_date = "StudyDate",
+      duration = "Duration",
+      duration_unit = "DurationUnit"
+    ),
+    units,
+    media_map = media
+  )
   expect_identical(runtime$data$media, "surface water")
   expect_equal(runtime$data$study_duration_value, 48)
   expect_equal(runtime$data$year, 2015)
@@ -81,12 +127,24 @@ test_that("captured source context and new chemical evidence still invalidate de
     tibble::tibble(dtxsid = dtxsids, is_valid = TRUE)
   })
   before <- fingerprint_fixture()
-  reviewed <- apply_identity_decisions(list(resolution_state = before), list(fingerprint_decision(before)))$resolution_state
-  changes <- list(cas = "9-87-6", name = "Other entity", source_context = "Different composition lot",
-    source_file = "different-inventory.csv", source_id = "DTXSID456", dtxsid_cas = "DTXSID456",
-    resolver_dtxsid_candidate = "DTXSID456", pubchem_dtxsid_candidates = "12:DTXSID456",
-    source_id_source_validation_status = "unavailable", parent_dtxsid_candidates = "DTXSID456",
-    multi_analyte_part_index = 2L, source_cas = "9-87-6")
+  reviewed <- apply_identity_decisions(
+    list(resolution_state = before),
+    list(fingerprint_decision(before))
+  )$resolution_state
+  changes <- list(
+    cas = "9-87-6",
+    name = "Other entity",
+    source_context = "Different composition lot",
+    source_file = "different-inventory.csv",
+    source_id = "DTXSID456",
+    dtxsid_cas = "DTXSID456",
+    resolver_dtxsid_candidate = "DTXSID456",
+    pubchem_dtxsid_candidates = "12:DTXSID456",
+    source_id_source_validation_status = "unavailable",
+    parent_dtxsid_candidates = "DTXSID456",
+    multi_analyte_part_index = 2L,
+    source_cas = "9-87-6"
+  )
   for (col in names(changes)) {
     changed <- reviewed
     changed[[col]] <- changes[[col]]
@@ -103,7 +161,10 @@ test_that("old v1 records retain conservative verification without inferred scop
     tibble::tibble(dtxsid = dtxsids, is_valid = TRUE)
   })
   before <- fingerprint_fixture()
-  reviewed <- apply_identity_decisions(list(resolution_state = before), list(fingerprint_decision(before)))$resolution_state
+  reviewed <- apply_identity_decisions(
+    list(resolution_state = before),
+    list(fingerprint_decision(before))
+  )$resolution_state
   record <- jsonlite::fromJSON(reviewed$identity_decision_record)
   record$version <- "1"
   record$evidence_columns <- NULL
@@ -138,8 +199,12 @@ test_that("explicit legacy replay decisions require their exact prior evidence a
 
 
 test_that("malformed persisted identity versions fail closed", {
-  df <- tibble::tibble(consensus_dtxsid = "DTXSID123", consensus_status = "manual",
-    identity_scope = "registered_mixture", identity_decision_fingerprint = "identity-v2:invalid")
+  df <- tibble::tibble(
+    consensus_dtxsid = "DTXSID123",
+    consensus_status = "manual",
+    identity_scope = "registered_mixture",
+    identity_decision_fingerprint = "identity-v2:invalid"
+  )
   for (record in c('{}', '{"version":null}', '{"version":["1","2"]}')) {
     df$identity_decision_record <- record
     expect_false(identity_decision_current_rows(df))

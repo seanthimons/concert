@@ -4,7 +4,9 @@
 LEDGER_FIELDS <- c("evidence", "recorded_by", "recorded_at", "replaces", "note")
 
 strip_ledger_fields <- function(decisions) {
-  if (!length(decisions)) return(decisions)
+  if (!length(decisions)) {
+    return(decisions)
+  }
   lapply(decisions, function(x) x[setdiff(names(x), LEDGER_FIELDS)])
 }
 
@@ -17,7 +19,9 @@ ledger_key <- function(selector) ledger_json(selector[order(names(selector))])
 ledger_now <- function() format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
 
 read_identity_ledger <- function(path) {
-  if (!file.exists(path)) return(list())
+  if (!file.exists(path)) {
+    return(list())
+  }
   lines <- readLines(path, encoding = "UTF-8", warn = FALSE)
   lines <- lines[nzchar(trimws(lines))]
   decisions <- lapply(seq_along(lines), function(n) {
@@ -26,10 +30,20 @@ read_identity_ledger <- function(path) {
       stop(sprintf("%s line %d is not a decision record.", basename(path), n), call. = FALSE)
     }
     # JSON null is a missing value here, never an absent field.
-    d$selector <- lapply(d$selector, function(v) if (is.null(v)) NA else v)
+    d$selector <- lapply(d$selector, function(v) v %||% NA)
     for (key in intersect(c("gui_review_input", "gui_replay_input"), names(d))) {
-      d[[key]] <- Map(function(v, col) if (!is.null(v)) v else if (col == ".pinned") NA else NA_character_,
-        d[[key]], names(d[[key]]))
+      d[[key]] <- Map(
+        function(v, col) {
+          v %||%
+            if (col == ".pinned") {
+              NA
+            } else {
+              NA_character_
+            }
+        },
+        d[[key]],
+        names(d[[key]])
+      )
     }
     d
   })
@@ -48,23 +62,33 @@ append_identity_ledger <- function(path, decisions) {
 
 # What a recorded fingerprint depends on besides the ledger itself.
 ledger_run_stamp <- function(decisions_path, input_path) {
-  c(decisions = digest::digest(file = decisions_path, algo = "sha256"),
+  c(
+    decisions = digest::digest(file = decisions_path, algo = "sha256"),
     input = digest::digest(file = input_path, algo = "sha256"),
-    concert = as.character(utils::packageVersion("concert")))
+    concert = as.character(utils::packageVersion("concert"))
+  )
 }
 
 ledger_context <- function(decisions_path, out_dir, need_run = TRUE) {
   d <- read_decisions(decisions_path)
   if (is.null(d$identity_ledger_path)) {
-    stop("decisions.R must point at a ledger file: identity_decisions <- \"identity_decisions.jsonl\". ",
-      "Convert existing list-form decisions with migrate_identity_ledger().", call. = FALSE)
+    stop(
+      "decisions.R must point at a ledger file: identity_decisions <- \"identity_decisions.jsonl\". ",
+      "Convert existing list-form decisions with migrate_identity_ledger().",
+      call. = FALSE
+    )
   }
-  if (!need_run) return(list(ledger = d$identity_ledger_path))
+  if (!need_run) {
+    return(list(ledger = d$identity_ledger_path))
+  }
   state_path <- file.path(out_dir, "cache", "identity_state.rds")
   run <- if (file.exists(state_path)) readRDS(state_path)
   if (is.null(run) || !identical(run$stamp, ledger_run_stamp(decisions_path, d$input_path))) {
-    stop("No current run to record against: decisions.R, the input file or concert changed since the last ",
-      "complete run. Run curate_iterate() first.", call. = FALSE)
+    stop(
+      "No current run to record against: decisions.R, the input file or concert changed since the last ",
+      "complete run. Run curate_iterate() first.",
+      call. = FALSE
+    )
   }
   list(ledger = d$identity_ledger_path, run = run)
 }
@@ -121,37 +145,74 @@ record_identity_decision <- function(decisions_path, decisions, recorded_by, out
   now <- ledger_now()
   new <- lapply(seq_len(nrow(decisions)), function(k) {
     if (identical(field("action", k), "withdraw")) {
-      hit <- Filter(function(d) {
-        as.integer(d$selector$original_row_id) %in% suppressWarnings(as.integer(field("row_index", k))) &&
-          (is.na(field("name", k)) || field("name", k) %in% unlist(d$selector))
-      }, live)
+      hit <- Filter(
+        function(d) {
+          as.integer(d$selector$original_row_id) %in%
+            suppressWarnings(as.integer(field("row_index", k))) &&
+            (is.na(field("name", k)) || field("name", k) %in% unlist(d$selector))
+        },
+        live
+      )
       if (length(hit) != 1L) {
-        stop(sprintf("Nothing to withdraw: row_index %s has %d recorded decisions. For a split row, add `name`.",
-          field("row_index", k), length(hit)), call. = FALSE)
+        stop(
+          sprintf(
+            "Nothing to withdraw: row_index %s has %d recorded decisions. For a split row, add `name`.",
+            field("row_index", k),
+            length(hit)
+          ),
+          call. = FALSE
+        )
       }
-      if (is.na(field("reason", k))) stop("Withdrawing a decision requires a reason.", call. = FALSE)
-      return(list(selector = hit[[1]]$selector, action = "withdraw", reason = field("reason", k),
-        recorded_by = recorded_by, recorded_at = now))
+      if (is.na(field("reason", k))) {
+        stop("Withdrawing a decision requires a reason.", call. = FALSE)
+      }
+      return(list(
+        selector = hit[[1]]$selector,
+        action = "withdraw",
+        reason = field("reason", k),
+        recorded_by = recorded_by,
+        recorded_at = now
+      ))
     }
     rows <- which(df$original_row_id %in% suppressWarnings(as.integer(field("row_index", k))))
-    if (!is.na(field("name", k)) && !is.na(name_col)) rows <- rows[df[[name_col]][rows] %in% field("name", k)]
-    if (length(rows) != 1L) {
-      stop(sprintf("row_index %s matches %d rows. For a split row, add `name` as shown in pending.csv.",
-        field("row_index", k), length(rows)), call. = FALSE)
+    if (!is.na(field("name", k)) && !is.na(name_col)) {
+      rows <- rows[df[[name_col]][rows] %in% field("name", k)]
     }
-    decision <- list(selector = gui_identity_selector(df, rows, ctx$run$tags), action = field("action", k),
-      scope = field("scope", k), conflict = field("conflict", k), selected_dtxsid = field("selected_dtxsid", k),
-      correspondence = as.logical(field("correspondence", k)), reason = field("reason", k),
+    if (length(rows) != 1L) {
+      stop(
+        sprintf(
+          "row_index %s matches %d rows. For a split row, add `name` as shown in pending.csv.",
+          field("row_index", k),
+          length(rows)
+        ),
+        call. = FALSE
+      )
+    }
+    decision <- list(
+      selector = gui_identity_selector(df, rows, ctx$run$tags),
+      action = field("action", k),
+      scope = field("scope", k),
+      conflict = field("conflict", k),
+      selected_dtxsid = field("selected_dtxsid", k),
+      correspondence = as.logical(field("correspondence", k)),
+      reason = field("reason", k),
       evidence_reference = field("evidence_reference", k),
       evidence_fingerprint = identity_evidence_fingerprint(df, rows),
-      evidence = identity_evidence_snapshot(df, rows), recorded_by = recorded_by, recorded_at = now)
+      evidence = identity_evidence_snapshot(df, rows),
+      recorded_by = recorded_by,
+      recorded_at = now
+    )
     decision[!vapply(decision, function(v) length(v) == 1L && is.na(v), logical(1))]
   })
   keys <- vapply(new, function(d) ledger_key(d$selector), character(1))
-  if (anyDuplicated(keys)) stop("Two decisions name the same source row.", call. = FALSE)
+  if (anyDuplicated(keys)) {
+    stop("Two decisions name the same source row.", call. = FALSE)
+  }
   withdraw <- vapply(new, function(d) identical(d$action, "withdraw"), logical(1))
   # Dry run: every hard stop the next iteration would raise fires here, before anything is written.
-  if (any(!withdraw)) apply_identity_decisions(list(resolution_state = df), new[!withdraw])
+  if (!all(withdraw)) {
+    apply_identity_decisions(list(resolution_state = df), new[!withdraw])
+  }
   append_identity_ledger(ctx$ledger, new)
   message(sprintf("[ledger] recorded %d decision(s) in %s. Run curate_iterate() to apply.", length(new), ctx$ledger))
   invisible(ctx$ledger)
@@ -173,8 +234,14 @@ record_identity_decision <- function(decisions_path, decisions, recorded_by, out
 #'   drifted decision.
 #' @return Invisibly, the ledger path.
 #' @export
-reconfirm_identity_decisions <- function(decisions_path, note, expected, recorded_by, rows = NULL,
-                                         out_dir = dirname(decisions_path)) {
+reconfirm_identity_decisions <- function(
+  decisions_path,
+  note,
+  expected,
+  recorded_by,
+  rows = NULL,
+  out_dir = dirname(decisions_path)
+) {
   recorded_by <- ledger_who(recorded_by)
   if (!is.character(note) || length(note) != 1L || is.na(note) || !nzchar(trimws(note))) {
     stop("A note is required: say why the decisions still hold.", call. = FALSE)
@@ -184,22 +251,32 @@ reconfirm_identity_decisions <- function(decisions_path, note, expected, recorde
   }
   ctx <- ledger_context(decisions_path, out_dir)
   drift <- ctx$run$drift
-  if (!NROW(drift)) drift <- tibble::tibble(original_row_id = integer(), decision = list())
+  if (!NROW(drift)) {
+    drift <- tibble::tibble(original_row_id = integer(), decision = list())
+  }
   if (!is.null(rows)) {
     missing <- setdiff(rows, drift$original_row_id)
-    if (length(missing)) stop("Not drifted: row_index ", paste(missing, collapse = ", "), ".", call. = FALSE)
+    if (length(missing)) {
+      stop("Not drifted: row_index ", paste(missing, collapse = ", "), ".", call. = FALSE)
+    }
     drift <- drift[drift$original_row_id %in% rows, , drop = FALSE]
   }
   # A second call on the same run finds its own lines and has nothing left to do.
   live <- read_identity_ledger(ctx$ledger)
   names(live) <- vapply(live, function(d) ledger_key(d$selector), character(1))
-  stale <- vapply(seq_len(nrow(drift)), function(k) {
-    identical(live[[ledger_key(drift$decision[[k]]$selector)]]$evidence_fingerprint, drift$recorded_fingerprint[k])
-  }, logical(1))
+  stale <- vapply(
+    seq_len(nrow(drift)),
+    function(k) {
+      identical(live[[ledger_key(drift$decision[[k]]$selector)]]$evidence_fingerprint, drift$recorded_fingerprint[k])
+    },
+    logical(1)
+  )
   drift <- drift[stale, , drop = FALSE]
   if (nrow(drift) != expected) {
-    stop(sprintf("%d drifted decision(s) to re-confirm, expected %s. Nothing recorded.", nrow(drift), expected),
-      call. = FALSE)
+    stop(
+      sprintf("%d drifted decision(s) to re-confirm, expected %s. Nothing recorded.", nrow(drift), expected),
+      call. = FALSE
+    )
   }
   now <- ledger_now()
   new <- lapply(seq_len(nrow(drift)), function(k) {
@@ -213,9 +290,15 @@ reconfirm_identity_decisions <- function(decisions_path, note, expected, recorde
     decision
   })
   # Dry run, as in record_identity_decision(): a decision that no longer validates is not re-confirmed.
-  if (length(new)) apply_identity_decisions(list(resolution_state = init_resolution_state(ctx$run$resolution_state)), new)
+  if (length(new)) {
+    apply_identity_decisions(list(resolution_state = init_resolution_state(ctx$run$resolution_state)), new)
+  }
   append_identity_ledger(ctx$ledger, new)
-  message(sprintf("[ledger] re-confirmed %d decision(s) in %s. Run curate_iterate() to apply.", length(new), ctx$ledger))
+  message(sprintf(
+    "[ledger] re-confirmed %d decision(s) in %s. Run curate_iterate() to apply.",
+    length(new),
+    ctx$ledger
+  ))
   invisible(ctx$ledger)
 }
 
@@ -236,12 +319,21 @@ migrate_identity_ledger <- function(decisions_path, ledger = "identity_decisions
   if (!is.null(d$identity_ledger_path) || file.exists(path)) {
     stop("A ledger already exists; nothing to migrate.", call. = FALSE)
   }
-  if (!length(d$identity_decisions)) stop("decisions.R has no list-form identity_decisions to migrate.", call. = FALSE)
+  if (!length(d$identity_decisions)) {
+    stop("decisions.R has no list-form identity_decisions to migrate.", call. = FALSE)
+  }
   now <- ledger_now()
-  append_identity_ledger(path, lapply(d$identity_decisions, function(x) {
-    c(x, list(recorded_by = "migrated", recorded_at = now))
-  }))
-  message(sprintf("[ledger] wrote %d decision(s) to %s. Now set identity_decisions <- \"%s\" in decisions.R.",
-    length(d$identity_decisions), path, ledger))
+  append_identity_ledger(
+    path,
+    lapply(d$identity_decisions, function(x) {
+      c(x, list(recorded_by = "migrated", recorded_at = now))
+    })
+  )
+  message(sprintf(
+    "[ledger] wrote %d decision(s) to %s. Now set identity_decisions <- \"%s\" in decisions.R.",
+    length(d$identity_decisions),
+    path,
+    ledger
+  ))
   invisible(path)
 }

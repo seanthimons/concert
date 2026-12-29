@@ -30,7 +30,7 @@ test_that("load_stop_words returns tibble with provenance columns", {
 
     # All stop words should have source = "app_default" and active = TRUE
     expect_true(all(result$source == "app_default"))
-    expect_true(all(result$active == TRUE))
+    expect_true(all(result$active))
   })
 })
 
@@ -58,7 +58,7 @@ test_that("load_block_patterns returns tibble with provenance columns", {
 
     # All block patterns should have source = "app_default" and active = TRUE
     expect_true(all(result$source == "app_default"))
-    expect_true(all(result$active == TRUE))
+    expect_true(all(result$active))
   })
 })
 
@@ -83,7 +83,7 @@ test_that("load_functional_categories returns tibble with provenance columns whe
     # If not available, should be empty tibble with correct columns
     if (nrow(result) > 0) {
       expect_true(all(grepl("^comptoxr", result$source, ignore.case = TRUE)))
-      expect_true(all(result$active == TRUE))
+      expect_true(all(result$active))
     }
   })
 })

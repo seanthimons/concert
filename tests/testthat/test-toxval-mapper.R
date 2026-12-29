@@ -425,7 +425,7 @@ test_that("all audit columns present (18 with _original suffix + original_year)"
 test_that("source_hash is non-NA character for each row", {
   result <- map_to_toxval_schema(curated_fixture, harmonized_fixture)
 
-  expect_false(any(is.na(result$source_hash)))
+  expect_false(anyNA(result$source_hash))
   expect_equal(typeof(result$source_hash), "character")
 })
 

@@ -153,8 +153,13 @@ as_cas <- function(x) {
 #' # character(0)
 extract_cas <- function(x) {
   x <- gsub(product_code_pattern, " ", x, perl = TRUE)
-  x <- gsub("\\b(?:EC|EINECS|ELINCS)(?:[\\h\\p{Pd}]*(?:No\\.?|Nr\\.?|numbers?))?\\h*[:#]?\\h*[0-9-]+\\b", " ", x,
-    ignore.case = TRUE, perl = TRUE)
+  x <- gsub(
+    "\\b(?:EC|EINECS|ELINCS)(?:[\\h\\p{Pd}]*(?:No\\.?|Nr\\.?|numbers?))?\\h*[:#]?\\h*[0-9-]+\\b",
+    " ",
+    x,
+    ignore.case = TRUE,
+    perl = TRUE
+  )
   # Candidates are "words" of 5 to 12 digits and hyphens: well-formatted,
   # unhyphenated and zero-padded CASRNs. as_cas() validates them in one pass.
   candidates_list <- stringr::str_extract_all(x, "\\b[0-9-]{5,12}\\b")

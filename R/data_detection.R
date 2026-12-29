@@ -343,12 +343,20 @@ manual_header_row_error <- function(row, n_rows) {
 #' @details The method with the highest confidence wins. Ties go to the
 #'   earlier method in the order heuristic, pattern, type_consistency.
 #' @export
-detect_data_start <- function(df, mode = "auto", manual_row = NULL,
-                              min_filled_ratio = 0.7, min_cols = 3, scan_rows = 50) {
+detect_data_start <- function(
+  df,
+  mode = "auto",
+  manual_row = NULL,
+  min_filled_ratio = 0.7,
+  min_cols = 3,
+  scan_rows = 50
+) {
   # Manual override
   if (mode == "manual" && !is.null(manual_row)) {
     err <- manual_header_row_error(manual_row, nrow(df))
-    if (!is.null(err)) stop(err, call. = FALSE)
+    if (!is.null(err)) {
+      stop(err, call. = FALSE)
+    }
     return(list(
       header_row = manual_row,
       data_start_row = manual_row + 1,

@@ -212,14 +212,18 @@ get_blocked_cleaning_rows <- function(clean_data) {
   }
 
   flags <- as.character(clean_data$cleaning_flag)
-  blocked <- vapply(flags, function(flag) {
-    if (is.na(flag) || !nzchar(flag)) {
-      return(FALSE)
-    }
+  blocked <- vapply(
+    flags,
+    function(flag) {
+      if (is.na(flag) || !nzchar(flag)) {
+        return(FALSE)
+      }
 
-    tokens <- trimws(strsplit(flag, ";", fixed = TRUE)[[1]])
-    any(startsWith(tokens, "BLOCK:"))
-  }, logical(1))
+      tokens <- trimws(strsplit(flag, ";", fixed = TRUE)[[1]])
+      any(startsWith(tokens, "BLOCK:"))
+    },
+    logical(1)
+  )
 
   which(blocked)
 }
@@ -294,7 +298,9 @@ search_exact <- function(unique_names) {
   result$tied_dtxsids <- ties$tied_dtxsids[tie_idx]
   result$dtxsid[tied] <- NA_character_
   result$preferredName[tied] <- ties$tied_names[tie_idx[tied]]
-  if (any(tied)) message(sprintf("Exact search: %d names tie between equally ranked DTXSIDs", sum(tied)))
+  if (any(tied)) {
+    message(sprintf("Exact search: %d names tie between equally ranked DTXSIDs", sum(tied)))
+  }
 
   result
 }
@@ -343,8 +349,12 @@ search_equal_each <- function(queries, get_fn = ComptoxR::ct_chemical_search_equ
   }
   rows <- equal_rows(hit, if ("searchValue" %in% names(hit)) as.character(hit$searchValue) else NA_character_)
   keys <- tibble::tibble(.key = tolower(together), .asked = together)
-  rows <- dplyr::inner_join(dplyr::mutate(rows, .key = tolower(searchValue)), keys, by = ".key",
-    relationship = "many-to-many")
+  rows <- dplyr::inner_join(
+    dplyr::mutate(rows, .key = tolower(searchValue)),
+    keys,
+    by = ".key",
+    relationship = "many-to-many"
+  )
   rows$searchValue <- rows$.asked
   rows <- rows[c("searchValue", "dtxsid", "rank", "preferredName")]
   # Neither answered nor dropped: an empty answer, or rows whose echo matched no asked name.
@@ -368,7 +378,12 @@ muffle_equal_miss <- function(w) {
 # arrives logical in one response and character in the next.
 equal_rows <- function(hit, search_value) {
   if (!NROW(hit)) {
-    return(tibble::tibble(searchValue = character(), dtxsid = character(), rank = integer(), preferredName = character()))
+    return(tibble::tibble(
+      searchValue = character(),
+      dtxsid = character(),
+      rank = integer(),
+      preferredName = character()
+    ))
   }
   col <- function(name, as) if (name %in% names(hit)) as(hit[[name]]) else as(rep(NA, NROW(hit)))
   tibble::tibble(
@@ -567,7 +582,9 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
         })
       }
       # Binding drops attributes. The retry asked every failed value, so its list is the final one.
-      if (!is.null(named)) attr(raw, "failed") <- if (is.null(again)) named else attr(again, "failed")
+      if (!is.null(named)) {
+        attr(raw, "failed") <- if (is.null(again)) named else attr(again, "failed")
+      }
       got <- answered(raw, v)
     }
     if (!is.null(failure)) {
@@ -800,7 +817,9 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
     rank = NA_integer_
   )
 
-  if (preserve_candidates) result$lookup_status <- ifelse(result$is_valid %in% TRUE, "not_found", "invalid")
+  if (preserve_candidates) {
+    result$lookup_status <- ifelse(result$is_valid %in% TRUE, "not_found", "invalid")
+  }
 
   # Lookup DTXSID for valid CAS numbers
   valid_cas_values <- result$validated_cas[!is.na(result$validated_cas) & result$is_valid]
@@ -818,9 +837,12 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
         if (preserve_candidates && !is.null(attr(cas_lookup, "failed"))) {
           result$lookup_status[result$validated_cas %in% attr(cas_lookup, "failed")] <- "unavailable"
         }
-        if (preserve_candidates && (!is.data.frame(cas_lookup) ||
-          !any(grepl("^search.?value$", names(cas_lookup), ignore.case = TRUE)) ||
-          !any(grepl("^dtxsid$", names(cas_lookup), ignore.case = TRUE)))) {
+        if (
+          preserve_candidates &&
+            (!is.data.frame(cas_lookup) ||
+              !any(grepl("^search.?value$", names(cas_lookup), ignore.case = TRUE)) ||
+              !any(grepl("^dtxsid$", names(cas_lookup), ignore.case = TRUE)))
+        ) {
           result$lookup_status[result$is_valid %in% TRUE] <- "unavailable"
         }
 
@@ -1117,7 +1139,9 @@ pick_synonym_hit <- function(hits) {
     candidates <- unique(hits$dtxsid[definite])
     if (length(candidates) > 0L) {
       # A tie that includes a definite hit supports it; a disjoint tie competes.
-      for (ties in tie_sets) if (!any(ties %in% candidates)) candidates <- union(candidates, ties)
+      for (ties in tie_sets) {
+        if (!any(ties %in% candidates)) candidates <- union(candidates, ties)
+      }
     } else {
       candidates <- Reduce(intersect, tie_sets)
       if (length(candidates) == 0L) candidates <- unique(unlist(tie_sets))
@@ -1126,8 +1150,12 @@ pick_synonym_hit <- function(hits) {
       pos <- best(definite[hits$dtxsid[definite] == candidates])
       return(list(pos = pos, tied = NA_character_, tier = NA_character_))
     }
-    return(list(pos = NA_integer_, tied = paste(candidates, collapse = "; "), tier = "exact_tied",
-      names = synonym_tie_names(hits, candidates)))
+    return(list(
+      pos = NA_integer_,
+      tied = paste(candidates, collapse = "; "),
+      tier = "exact_tied",
+      names = synonym_tie_names(hits, candidates)
+    ))
   }
 
   loose <- which(!is.na(hits$dtxsid) & tier == "starts_with")
@@ -1150,7 +1178,9 @@ synonym_tie_names <- function(hits, ids) {
   tied_col <- as.character(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
   for (r in seq_len(nrow(hits))) {
     name <- as.character(hits$preferredName[r])
-    if (is.na(name)) next
+    if (is.na(name)) {
+      next
+    }
     if (!is.na(hits$dtxsid[r])) {
       known[hits$dtxsid[r]] <- name
     } else if (!is.na(tied_col[r])) {
@@ -1281,7 +1311,9 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       search_vec[ridx] <<- lookup_deduped$searchName[match_pos]
       rank_vec[ridx] <<- lookup_deduped$rank[match_pos]
       tier_vec[ridx] <<- lookup_deduped$source_tier[match_pos]
-      for (field in wqx_fields) wqx_vectors[[field]][ridx] <<- lookup_deduped[[field]][match_pos]
+      for (field in wqx_fields) {
+        wqx_vectors[[field]][ridx] <<- lookup_deduped[[field]][match_pos]
+      }
       if ("wqx_confidence" %in% names(lookup_deduped)) {
         wqx_conf_vec[ridx] <<- lookup_deduped$wqx_confidence[match_pos]
       }
@@ -1306,7 +1338,9 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       fast <- pairs[pairs$row %in% fast_rows, , drop = FALSE]
       fast <- fast[order(fast$row, is.na(fast$rank), fast$rank), , drop = FALSE]
       fast <- fast[!duplicated(fast$row), , drop = FALSE]
-      if (nrow(fast) > 0L) assign_hit(fast$row, fast$pos)
+      if (nrow(fast) > 0L) {
+        assign_hit(fast$row, fast$pos)
+      }
 
       slow <- pairs[!pairs$row %in% fast_rows, , drop = FALSE]
       by_row <- split(slow$pos, slow$row)
@@ -1342,7 +1376,7 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       }
     }
 
-    if ("lookup_audit" %in% names(col_keys) && any(!is.na(col_keys$lookup_audit))) {
+    if ("lookup_audit" %in% names(col_keys) && !all(is.na(col_keys$lookup_audit))) {
       audit <- rep(NA_character_, input_rows)
       details <- col_keys |>
         dplyr::filter(!is.na(lookup_audit)) |>
@@ -1449,7 +1483,9 @@ isotope_preferred_names <- function(ids, lookup_fn) {
 
 collected_search_failures <- function() {
   rows <- dplyr::bind_rows(.search_failures$rows)
-  if (!nrow(rows)) return(tibble::tibble(lookup = character(), n_queries = integer(), message = character()))
+  if (!nrow(rows)) {
+    return(tibble::tibble(lookup = character(), n_queries = integer(), message = character()))
+  }
   rows |>
     dplyr::group_by(lookup) |>
     dplyr::summarise(n_queries = sum(n_queries), message = dplyr::first(message), .groups = "drop")
@@ -1469,10 +1505,15 @@ search_failure_summary <- function(pipeline_result) {
   # Status cells can hold several "; "-joined statuses, one per query.
   failed_rows <- function(cols, statuses) {
     cols <- intersect(cols, names(rs))
-    if (!length(cols)) return(0L)
-    sum(Reduce(`|`, lapply(cols, function(col) {
-      vapply(strsplit(as.character(rs[[col]]), "; ", fixed = TRUE), function(x) any(x %in% statuses), logical(1))
-    })))
+    if (!length(cols)) {
+      return(0L)
+    }
+    sum(Reduce(
+      `|`,
+      lapply(cols, function(col) {
+        vapply(strsplit(as.character(rs[[col]]), "; ", fixed = TRUE), function(x) any(x %in% statuses), logical(1))
+      })
+    ))
   }
   searched <- pipeline_result$search_failures
   status <- tibble::tibble(
@@ -1494,11 +1535,14 @@ search_failure_summary <- function(pipeline_result) {
 
 # NULL when nothing failed, else one line naming each failed lookup and count.
 search_failure_message <- function(summary, hint) {
-  if (!NROW(summary)) return(NULL)
+  if (!NROW(summary)) {
+    return(NULL)
+  }
   paste0(
     "Degraded curation search: ",
     paste(sprintf("%s %d %s", summary$lookup, as.integer(summary$n), summary$unit), collapse = ", "),
-    " failed. ", hint
+    " failed. ",
+    hint
   )
 }
 
@@ -1616,9 +1660,14 @@ run_curation_pipeline <- function(
   }
   source_tags <- column_tags
   identifier_diagnostics <- unused_source_identifier_diagnostics(clean_data, column_tags, ignored_identifier_cols)
-  if (nrow(identifier_diagnostics)) warning("Unused source identifier columns: ",
-    paste(identifier_diagnostics$column, collapse = ", "),
-    ". Assign DTXSID role or configure ignored_identifier_cols.", call. = FALSE)
+  if (nrow(identifier_diagnostics)) {
+    warning(
+      "Unused source identifier columns: ",
+      paste(identifier_diagnostics$column, collapse = ", "),
+      ". Assign DTXSID role or configure ignored_identifier_cols.",
+      call. = FALSE
+    )
+  }
   synonym_diagnostics <- synonym_delimiter_diagnostics(clean_data, column_tags)
   warn_synonym_delimiter(synonym_diagnostics)
   column_tags <- column_tags[unlist(column_tags) %in% c("Name", "CASRN", "Other", "Synonym")]
@@ -2279,13 +2328,17 @@ find_related_parent_candidates <- function(df, row_idx, dtxsid_cols, relationshi
     return(empty_result)
   }
 
-  candidate_dtxsids <- unique(vapply(dtxsid_cols, function(col) {
-    value <- df[[col]][row_idx]
-    if (length(value) != 1 || is.na(value)) {
-      return(NA_character_)
-    }
-    trimws(as.character(value))
-  }, character(1)))
+  candidate_dtxsids <- unique(vapply(
+    dtxsid_cols,
+    function(col) {
+      value <- df[[col]][row_idx]
+      if (length(value) != 1 || is.na(value)) {
+        return(NA_character_)
+      }
+      trimws(as.character(value))
+    },
+    character(1)
+  ))
   candidate_dtxsids <- candidate_dtxsids[!is.na(candidate_dtxsids) & nzchar(candidate_dtxsids)]
 
   if (length(candidate_dtxsids) < 2) {
@@ -2352,15 +2405,18 @@ find_related_parent_candidates <- function(df, row_idx, dtxsid_cols, relationshi
 
   parent_candidates <- dplyr::left_join(
     parent_candidates,
-    detail_cache[, c(
-      "parent_dtxsid",
-      "preferredName",
-      "casrn",
-      "molecular_formula",
-      "molecular_weight",
-      "rank",
-      "isMarkush"
-    ), drop = FALSE],
+    detail_cache[,
+      c(
+        "parent_dtxsid",
+        "preferredName",
+        "casrn",
+        "molecular_formula",
+        "molecular_weight",
+        "rank",
+        "isMarkush"
+      ),
+      drop = FALSE
+    ],
     by = "parent_dtxsid"
   )
 
@@ -2484,9 +2540,13 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
     returned_dtxsids <- if ("dtxsid" %in% names(raw)) raw$dtxsid else character(0)
 
     # Flatten each row's tiers into a pipe-joined string
-    syn_strings <- vapply(seq_len(nrow(raw)), function(i) {
-      flatten_synonym_tiers(raw[i, , drop = FALSE])
-    }, character(1))
+    syn_strings <- vapply(
+      seq_len(nrow(raw)),
+      function(i) {
+        flatten_synonym_tiers(raw[i, , drop = FALSE])
+      },
+      character(1)
+    )
 
     new_syn_cache <- tibble::tibble(
       dtxsid = returned_dtxsids,
@@ -2558,15 +2618,28 @@ get_dedup_preview <- function(clean_data, column_tags) {
 #'   validation_status. Unavailable, not_found, ambiguous and returned_id_mismatch
 #'   remain distinct; only an exact unique requested/returned ID is valid.
 #' @export
-validate_manual_dtxsids <- function(dtxsids, batch_size = 20, delay_sec = 1,
-                                    lookup_fn = ComptoxR::ct_chemical_search_equal_bulk) {
+validate_manual_dtxsids <- function(
+  dtxsids,
+  batch_size = 20,
+  delay_sec = 1,
+  lookup_fn = ComptoxR::ct_chemical_search_equal_bulk
+) {
   ids <- unique(as.character(dtxsids[!is.na(dtxsids) & nzchar(dtxsids)]))
-  result <- tibble::tibble(searchValue = ids, dtxsid = rep(NA_character_, length(ids)),
-    preferredName = rep(NA_character_, length(ids)), rank = rep(NA_integer_, length(ids)),
-    is_valid = rep(FALSE, length(ids)), validation_status = rep("invalid_format", length(ids)))
-  if (!length(ids)) return(result)
-  if (length(batch_size) != 1L || is.na(batch_size) || batch_size < 1L) stop("batch_size must be positive.")
-  eligible <- which(grepl("^DTXSID[0-9]+$", ids))
+  result <- tibble::tibble(
+    searchValue = ids,
+    dtxsid = rep(NA_character_, length(ids)),
+    preferredName = rep(NA_character_, length(ids)),
+    rank = rep(NA_integer_, length(ids)),
+    is_valid = rep(FALSE, length(ids)),
+    validation_status = rep("invalid_format", length(ids))
+  )
+  if (!length(ids)) {
+    return(result)
+  }
+  if (length(batch_size) != 1L || is.na(batch_size) || batch_size < 1L) {
+    stop("batch_size must be positive.")
+  }
+  eligible <- grep("^DTXSID[0-9]+$", ids)
   batches <- split(eligible, ceiling(seq_along(eligible) / batch_size))
   for (batch_idx in seq_along(batches)) {
     rows <- batches[[batch_idx]]
@@ -2595,13 +2668,22 @@ validate_manual_dtxsids <- function(dtxsids, batch_size = 20, delay_sec = 1,
       } else {
         for (row in rows) {
           hits <- which(!is.na(raw[[search_col]]) & as.character(raw[[search_col]]) == ids[row])
-          status <- if (!length(hits)) "not_found" else if (length(hits) != 1L) "ambiguous" else
-            if (is.na(raw[[id_col]][hits]) || as.character(raw[[id_col]][hits]) != ids[row]) "returned_id_mismatch" else "validated"
+          status <- if (!length(hits)) {
+            "not_found"
+          } else if (length(hits) != 1L) {
+            "ambiguous"
+          } else if (is.na(raw[[id_col]][hits]) || as.character(raw[[id_col]][hits]) != ids[row]) {
+            "returned_id_mismatch"
+          } else {
+            "validated"
+          }
           result$validation_status[row] <- status
           if (status == "validated") {
             result$dtxsid[row] <- ids[row]
             result$is_valid[row] <- TRUE
-            if (!is.na(pref_col)) result$preferredName[row] <- as.character(raw[[pref_col]][hits])
+            if (!is.na(pref_col)) {
+              result$preferredName[row] <- as.character(raw[[pref_col]][hits])
+            }
             if (!is.na(rank_col)) result$rank[row] <- suppressWarnings(as.integer(raw[[rank_col]][hits]))
           }
         }

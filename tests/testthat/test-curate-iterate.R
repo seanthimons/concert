@@ -101,8 +101,16 @@ test_that("curate_iterate loops from pending to done and reuses the search cache
   expect_equal(first$pending$pending_type, "disagree")
   expect_equal(first$pending$name, "Chromium")
   expect_match(first$pending$candidates, "DTXSID1020322 | Chromium | Exact match", fixed = TRUE)
-  expect_true(all(c("pubchem_query", "pubchem_cid_candidates", "pubchem_dtxsid_candidates",
-                    "parent_name_candidate", "parent_dtxsid_candidates") %in% names(first$pending)))
+  expect_true(all(
+    c(
+      "pubchem_query",
+      "pubchem_cid_candidates",
+      "pubchem_dtxsid_candidates",
+      "parent_name_candidate",
+      "parent_dtxsid_candidates"
+    ) %in%
+      names(first$pending)
+  ))
   expect_equal(first$pending$pubchem_dtxsid_candidates, "23951:DTXSID1020322")
   expect_equal(first$pending$parent_dtxsid_candidates, "DTXSID1020322")
   expect_equal(calls, 1L)
@@ -177,8 +185,7 @@ test_that("stage_review rejects unknown DTXSIDs", {
 test_that("review_picks takes a WQX name and narrows by an input column", {
   dir <- withr::local_tempdir()
   input <- file.path(dir, "in.csv")
-  readr::write_csv(tibble::tibble(chemical_name = c("Chromium", "Chromium", "Lead"),
-    site = c("a", "b", "a")), input)
+  readr::write_csv(tibble::tibble(chemical_name = c("Chromium", "Chromium", "Lead"), site = c("a", "b", "a")), input)
   local_mocked_bindings(run_curation_pipeline = mock_pipeline_result, validate_manual_dtxsids = mock_validate)
   state <- stage_ingest(input, tag_map = list(chemical_name = "Name"))
   state <- suppressMessages(stage_curate(suppressMessages(stage_clean(state))))
@@ -211,18 +218,32 @@ test_that("review_picks takes a WQX name and narrows by an input column", {
 
   # A narrowed flag is captured under its own id and then settles.
   expect_true(out$review_reconciliation$actionable)
-  evidence <- capture_review_state(out, "Chromium", disposition = "no_hit", flag = "FOLLOW-UP", scope = list(site = "a"))
-  settled <- review(row_flags = tibble::tibble(name = "Chromium", site = "a", flag = "FOLLOW-UP"),
-    review_decision_evidence = evidence)$review_reconciliation
+  evidence <- capture_review_state(
+    out,
+    "Chromium",
+    disposition = "no_hit",
+    flag = "FOLLOW-UP",
+    scope = list(site = "a")
+  )
+  settled <- review(
+    row_flags = tibble::tibble(name = "Chromium", site = "a", flag = "FOLLOW-UP"),
+    review_decision_evidence = evidence
+  )$review_reconciliation
   expect_equal(settled$decision_id, review_decision_key("Chromium", scope = list(site = "a")))
   expect_false(settled$actionable)
 
-  expect_error(review(review_picks = tibble::tibble(name = "Chromium", wqx_name = "Not a characteristic")),
-    "not a WQX characteristic: Not a characteristic")
-  expect_error(review(review_picks = tibble::tibble(name = "Chromium", dtxsid = "DTXSID1020322", wqx_name = "pH")),
-    "exactly one of dtxsid or wqx_name")
-  expect_error(review(review_picks = tibble::tibble(name = "Chromium", dtxsid = NA, wqx_name = NA)),
-    "exactly one of dtxsid or wqx_name")
+  expect_error(
+    review(review_picks = tibble::tibble(name = "Chromium", wqx_name = "Not a characteristic")),
+    "not a WQX characteristic: Not a characteristic"
+  )
+  expect_error(
+    review(review_picks = tibble::tibble(name = "Chromium", dtxsid = "DTXSID1020322", wqx_name = "pH")),
+    "exactly one of dtxsid or wqx_name"
+  )
+  expect_error(
+    review(review_picks = tibble::tibble(name = "Chromium", dtxsid = NA, wqx_name = NA)),
+    "exactly one of dtxsid or wqx_name"
+  )
 })
 
 test_that("curate_iterate writes an error status when a stage fails", {
@@ -361,7 +382,9 @@ test_that("captured candidate work reopens iteration and exact acknowledgments s
   fail <- FALSE
   local_mocked_bindings(
     run_curation_pipeline = function(cleaned_data, ...) {
-      if (fail) stop("fixture outage")
+      if (fail) {
+        stop("fixture outage")
+      }
       out <- mock_pipeline_result(cleaned_data)
       rs <- out$results
       rs$consensus_status <- c("single", "single", "unresolvable")
@@ -371,12 +394,20 @@ test_that("captured candidate work reopens iteration and exact acknowledgments s
       rs$resolver_lookup_status <- c(NA, NA, if (discovered) "unverified" else "no_hit")
       out$results <- rs
       out
-    }, postprocess_curation_candidates = mock_postprocess, enrich_candidates = mock_enrich, validate_manual_dtxsids = mock_validate
+    },
+    postprocess_curation_candidates = mock_postprocess,
+    enrich_candidates = mock_enrich,
+    validate_manual_dtxsids = mock_validate
   )
   decisions <- file.path(fx$dir, "decisions.R")
-  writeLines(c(sprintf("input_path <- %s", deparse(fx$input_path)),
-    "tag_map <- list(chemical_name = 'Name', cas_number = 'CASRN')",
-    "row_flags <- data.frame(name='Lead', flag='FOLLOW-UP', reason='Deliberate unresolved disposition')"), decisions)
+  writeLines(
+    c(
+      sprintf("input_path <- %s", deparse(fx$input_path)),
+      "tag_map <- list(chemical_name = 'Name', cas_number = 'CASRN')",
+      "row_flags <- data.frame(name='Lead', flag='FOLLOW-UP', reason='Deliberate unresolved disposition')"
+    ),
+    decisions
+  )
   first <- curate_iterate(decisions, verbose = FALSE)
   expect_true(first$queue_complete)
   expect_false(first$reconciliation_complete)
@@ -396,8 +427,14 @@ test_that("captured candidate work reopens iteration and exact acknowledgments s
   rows <- which(rs$chemical_name == "Lead")
   cols <- review_scope_columns(second$state)
   scope <- review_evidence_scope(second$state$review_automated_state, rows, cols)
-  current <- review_evidence_snapshot(second$state$review_automated_state, rs, rows,
-    second$state$candidate_validation, "source_dtxsid", cols)
+  current <- review_evidence_snapshot(
+    second$state$review_automated_state,
+    rs,
+    rows,
+    second$state$candidate_validation,
+    "source_dtxsid",
+    cols
+  )
   ack <- acknowledge_review_evidence(evidence, review_decision_key("Lead"), 1L, scope, current)
   cat("\nreview_decision_evidence <- ", script_literal(ack), "\n", file = decisions, append = TRUE)
   third <- curate_iterate(decisions, verbose = FALSE)
@@ -407,7 +444,11 @@ test_that("captured candidate work reopens iteration and exact acknowledgments s
   expect_equal(third$state$resolution_state$row_flag[3], "FOLLOW-UP")
   env <- new.env(parent = globalenv())
   replay_result <- NULL
-  suppressMessages(for (expr in parse(file.path(fx$dir, "replay.R"))) replay_result <- eval(expr, env))
+  suppressMessages(
+    for (expr in parse(file.path(fx$dir, "replay.R"))) {
+      replay_result <- eval(expr, env)
+    }
+  )
   expect_identical(env$review_decision_evidence, ack)
   expect_equal(replay_result$data$row_flag[3], "FOLLOW-UP")
   path <- file.path(fx$dir, "curated.xlsx")
@@ -540,7 +581,11 @@ test_that("read_decision_table stops on a casrn a spreadsheet rewrote as a date"
   expect_false(any(grepl("read_decision_table", append_decision_table(character(), "review_picks", odd))))
 
   # Text that would close the raw string, blanks, and line breaks come back as written.
-  awkward <- tibble::tibble(name = c("a )---\" b", "two\nlines", "NA"), casrn = c("67-64-1", NA, NA), note = c(NA, "", "x"))
+  awkward <- tibble::tibble(
+    name = c("a )---\" b", "two\nlines", "NA"),
+    casrn = c("67-64-1", NA, NA),
+    note = c(NA, "", "x")
+  )
   block <- append_decision_table(character(), "awkward", awkward)
   expect_true(is_blank_text(eval(parse(text = block))$note[2]))
   expect_equal(eval(parse(text = block))[c("name", "casrn")], awkward[c("name", "casrn")])
@@ -556,9 +601,15 @@ test_that("curate_iterate reports drifted identity decisions as pending rows ins
   )
   decisions <- file.path(fx$dir, "decisions.R")
   ledger <- function(row, name) {
-    list(selector = list(original_row_id = row, chemical_name = name), action = "retain_unresolved",
-      scope = "substance", conflict = "none", reason = "Reviewed against an older build",
-      evidence_reference = "fixture", evidence_fingerprint = "identity-v2:stale")
+    list(
+      selector = list(original_row_id = row, chemical_name = name),
+      action = "retain_unresolved",
+      scope = "substance",
+      conflict = "none",
+      reason = "Reviewed against an older build",
+      evidence_reference = "fixture",
+      evidence_fingerprint = "identity-v2:stale"
+    )
   }
   base <- c(
     sprintf("input_path <- %s", deparse(fx$input_path)),
@@ -580,8 +631,10 @@ test_that("curate_iterate reports drifted identity decisions as pending rows ins
   expect_equal(out$identity_drift$current_fingerprint, out$pending$drift_current_fingerprint)
   expect_false("identity_decision_record" %in% names(out$state$resolution_state))
   expect_match(paste(readLines(file.path(fx$dir, "status.md")), collapse = "\n"), "## Drifted decisions")
-  expect_equal(readr::read_csv(file.path(fx$dir, "pending.csv"), show_col_types = FALSE)$pending_type,
-    rep("identity_drift", 2))
+  expect_equal(
+    readr::read_csv(file.path(fx$dir, "pending.csv"), show_col_types = FALSE)$pending_type,
+    rep("identity_drift", 2)
+  )
 
   # Re-confirming with the reported fingerprint clears the row; a malformed decision still stops.
   stale[[1]]$evidence_fingerprint <- out$pending$drift_current_fingerprint[1]
@@ -606,15 +659,24 @@ test_that("the identity ledger is recorded, drifts, is re-confirmed and withdraw
   )
   decisions <- file.path(fx$dir, "decisions.R")
   ledger <- file.path(fx$dir, "identity_decisions.jsonl")
-  writeLines(c(
-    sprintf("input_path <- %s", deparse(fx$input_path)),
-    "tag_map <- list(chemical_name = \"Name\", cas_number = \"CASRN\", result = \"Result\", unit = \"Unit\")",
-    "header_row <- 1L",
-    "review_picks <- tibble::tibble(name = \"Chromium\", casrn = NA_character_, dtxsid = \"DTXSID1020322\")",
-    "identity_decisions <- \"identity_decisions.jsonl\""
-  ), decisions)
-  batch <- tibble::tibble(row_index = 3L, action = "retain_unresolved", scope = "aggregate", conflict = "scope",
-    reason = "Total lead, not the element", evidence_reference = "owner review")
+  writeLines(
+    c(
+      sprintf("input_path <- %s", deparse(fx$input_path)),
+      "tag_map <- list(chemical_name = \"Name\", cas_number = \"CASRN\", result = \"Result\", unit = \"Unit\")",
+      "header_row <- 1L",
+      "review_picks <- tibble::tibble(name = \"Chromium\", casrn = NA_character_, dtxsid = \"DTXSID1020322\")",
+      "identity_decisions <- \"identity_decisions.jsonl\""
+    ),
+    decisions
+  )
+  batch <- tibble::tibble(
+    row_index = 3L,
+    action = "retain_unresolved",
+    scope = "aggregate",
+    conflict = "scope",
+    reason = "Total lead, not the element",
+    evidence_reference = "owner review"
+  )
 
   expect_error(record_identity_decision(decisions, batch, "owner"), "Run curate_iterate")
   curate_iterate(decisions, verbose = FALSE)
@@ -654,10 +716,15 @@ test_that("the identity ledger is recorded, drifts, is re-confirmed and withdraw
 
   # A withdrawal needs no current run, so it can remove a line that stops the run.
   unlink(file.path(fx$dir, "cache", "identity_state.rds"))
-  record_identity_decision(decisions, tibble::tibble(row_index = 3L, action = "withdraw", reason = "Recorded in error"),
-    "owner")
-  expect_error(record_identity_decision(decisions, tibble::tibble(row_index = 3L, action = "withdraw", reason = "Again"),
-    "owner"), "Nothing to withdraw")
+  record_identity_decision(
+    decisions,
+    tibble::tibble(row_index = 3L, action = "withdraw", reason = "Recorded in error"),
+    "owner"
+  )
+  expect_error(
+    record_identity_decision(decisions, tibble::tibble(row_index = 3L, action = "withdraw", reason = "Again"), "owner"),
+    "Nothing to withdraw"
+  )
   withdrawn <- curate_iterate(decisions, verbose = FALSE)
   expect_false("identity_decision_record" %in% names(withdrawn$state$resolution_state))
   expect_length(readLines(ledger), 3L)
@@ -668,9 +735,14 @@ test_that("migrate_identity_ledger moves list-form decisions into a ledger once 
   input <- file.path(dir, "in.csv")
   writeLines("a", input)
   decisions <- file.path(dir, "decisions.R")
-  writeLines(c(sprintf("input_path <- %s", deparse(input)), "tag_map <- list(a = \"Name\")",
-    "identity_decisions <- list(list(selector = list(original_row_id = 1L, a = \"x\"), action = \"retain_unresolved\"))"),
-    decisions)
+  writeLines(
+    c(
+      sprintf("input_path <- %s", deparse(input)),
+      "tag_map <- list(a = \"Name\")",
+      "identity_decisions <- list(list(selector = list(original_row_id = 1L, a = \"x\"), action = \"retain_unresolved\"))"
+    ),
+    decisions
+  )
   path <- suppressMessages(migrate_identity_ledger(decisions))
   expect_equal(read_identity_ledger(path)[[1]]$selector, list(original_row_id = 1L, a = "x"))
   expect_error(migrate_identity_ledger(decisions), "already exists")
@@ -688,13 +760,16 @@ test_that("curate_iterate writes a run lock and mapping, checks the lock and tak
   side <- file.path(fx$dir, "picks.csv")
   writeLines(c("name,casrn,dtxsid", "Chromium,,DTXSID1020322"), side)
   committed <- file.path(fx$dir, "curated.xlsx")
-  writeLines(c(
-    sprintf("input_path <- %s", deparse(fx$input_path)),
-    sprintf("output_path <- %s", deparse(committed)),
-    "tag_map <- list(chemical_name = \"Name\", cas_number = \"CASRN\", result = \"Result\", unit = \"Unit\")",
-    "header_row <- 1L",
-    sprintf("review_picks <- readr::read_csv(%s, col_types = \"ccc\")", deparse(side))
-  ), decisions)
+  writeLines(
+    c(
+      sprintf("input_path <- %s", deparse(fx$input_path)),
+      sprintf("output_path <- %s", deparse(committed)),
+      "tag_map <- list(chemical_name = \"Name\", cas_number = \"CASRN\", result = \"Result\", unit = \"Unit\")",
+      "header_row <- 1L",
+      sprintf("review_picks <- readr::read_csv(%s, col_types = \"ccc\")", deparse(side))
+    ),
+    decisions
+  )
 
   expect_equal(curate_iterate(decisions, check_lock = TRUE)$changed, "run_lock.json")
   result <- curate_iterate(decisions, verbose = FALSE)

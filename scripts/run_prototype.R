@@ -67,7 +67,8 @@ message("\n--- Deduplication ---")
 dedup1 <- deduplicate_tagged_columns(df1, tag_map1)
 message(sprintf(
   "Deduplicated: %d unique names, %d unique CAS",
-  length(dedup1$unique_names), length(dedup1$unique_cas)
+  length(dedup1$unique_names),
+  length(dedup1$unique_cas)
 ))
 
 message("\n--- Tiered Search ---")
@@ -118,7 +119,9 @@ message("\n--- Deduplication ---")
 dedup2 <- deduplicate_tagged_columns(df2, tag_map2)
 message(sprintf(
   "Deduplicated: %d unique names, %d unique CAS (from %d rows)",
-  length(dedup2$unique_names), length(dedup2$unique_cas), nrow(df2)
+  length(dedup2$unique_names),
+  length(dedup2$unique_cas),
+  nrow(df2)
 ))
 
 message("\n--- Tiered Search ---")

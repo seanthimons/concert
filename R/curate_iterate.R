@@ -285,7 +285,11 @@ pending_rows <- function(state, group_review = FALSE, early_dir = NULL) {
   wqx_unresolved <- !is_multi & !flagged & status %in% "wqx" & !reviewed_wqx_rows(rs)
   verified_unresolved <- verified_unresolved_rows(rs)
   candidate_work <- state$candidate_review
-  candidate_idx <- if (!is.null(candidate_work)) candidate_work$row_id[candidate_work$actionable %in% TRUE] else integer()
+  candidate_idx <- if (!is.null(candidate_work)) {
+    candidate_work$row_id[candidate_work$actionable %in% TRUE]
+  } else {
+    integer()
+  }
   candidate_validation <- seq_len(n) %in% candidate_idx
   scope <- identity_scope_blockers(rs)
   source <- source_identity_blockers(rs)
@@ -300,12 +304,21 @@ pending_rows <- function(state, group_review = FALSE, early_dir = NULL) {
       quality_review_rows(rs) |
       wqx_correspondence_blockers(rs))
   # Split children share original_row_id, so drift matches on the part index too.
-  row_key <- function(x) paste(as.integer(identity_col(x, "original_row_id")),
-    as.integer(identity_col(x, "multi_analyte_part_index")))
+  row_key <- function(x) {
+    paste(as.integer(identity_col(x, "original_row_id")), as.integer(identity_col(x, "multi_analyte_part_index")))
+  }
   drift_at <- match(row_key(rs), if (NROW(state$identity_drift)) row_key(state$identity_drift) else character())
   drifted <- !is.na(drift_at)
-  idx <- which(drifted | is_multi | needs_pick | no_match | wqx_unresolved | verified_unresolved |
-    candidate_validation | scope_review)
+  idx <- which(
+    drifted |
+      is_multi |
+      needs_pick |
+      no_match |
+      wqx_unresolved |
+      verified_unresolved |
+      candidate_validation |
+      scope_review
+  )
   if (length(idx) == 0) {
     return(finish(empty_pending()))
   }
@@ -313,9 +326,15 @@ pending_rows <- function(state, group_review = FALSE, early_dir = NULL) {
   pending_type <- ifelse(
     is_multi[idx],
     "multi_analyte",
-    ifelse(verified_unresolved[idx], "verified_unresolved",
-      ifelse(candidate_validation[idx], "candidate_validation",
-        ifelse(scope_review[idx], "identity_scope", ifelse(no_match[idx], "no_match", status[idx]))))
+    ifelse(
+      verified_unresolved[idx],
+      "verified_unresolved",
+      ifelse(
+        candidate_validation[idx],
+        "candidate_validation",
+        ifelse(scope_review[idx], "identity_scope", ifelse(no_match[idx], "no_match", status[idx]))
+      )
+    )
   )
   pending_type[drifted[idx]] <- "identity_drift"
   drift_field <- function(col) {
@@ -405,13 +424,23 @@ pending_rows <- function(state, group_review = FALSE, early_dir = NULL) {
     resolver_query_details = candidate_field("resolver_query_details"),
     resolver_name = candidate_field("resolver_name"),
     resolver_lookup_status = candidate_field("resolver_lookup_status"),
-    tied_dtxsids = candidate_field(if ("tied_dtxsids" %in% names(rs)) "tied_dtxsids" else paste0("tied_dtxsids_", name_col)),
+    tied_dtxsids = candidate_field(
+      if ("tied_dtxsids" %in% names(rs)) "tied_dtxsids" else paste0("tied_dtxsids_", name_col)
+    ),
     cleaning_flag = if ("cleaning_flag" %in% names(rs)) as.character(rs$cleaning_flag[idx]) else NA_character_,
     drift_recorded_fingerprint = drift_field("recorded_fingerprint"),
     drift_current_fingerprint = drift_field("current_fingerprint"),
     drift_changed_columns = drift_field("changed_columns"),
-    drift_decision = ifelse(drifted[idx], paste(drift_field("action"), dplyr::coalesce(drift_field("selected_dtxsid"), ""),
-      drift_field("reason"), sep = " | "), NA_character_)
+    drift_decision = ifelse(
+      drifted[idx],
+      paste(
+        drift_field("action"),
+        dplyr::coalesce(drift_field("selected_dtxsid"), ""),
+        drift_field("reason"),
+        sep = " | "
+      ),
+      NA_character_
+    )
   )
   finish(pending, idx)
 }
@@ -518,9 +547,13 @@ mapping_table <- function(state) {
 run_lock <- function(decisions_path, d) {
   base <- dirname(decisions_path)
   tokens <- utils::getParseData(parse(decisions_path, keep.source = TRUE))
-  named <- vapply(tokens$text[tokens$token == "STR_CONST"], function(s) {
-    tryCatch(as.character(eval(parse(text = s)))[1], error = function(e) NA_character_)
-  }, character(1))
+  named <- vapply(
+    tokens$text[tokens$token == "STR_CONST"],
+    function(s) {
+      tryCatch(as.character(eval(parse(text = s)))[1], error = function(e) NA_character_)
+    },
+    character(1)
+  )
   named <- named[!is.na(named) & nzchar(named)]
   # ponytail: only files decisions.R names as a string are seen. Paths built at run time
   # (file.path(), here::here()) and files read by a sourced file are not; hash those by
@@ -530,8 +563,10 @@ run_lock <- function(decisions_path, d) {
   paths <- c(decisions_path, d$input_path, d$identity_ledger_path, named, file.path(base, named))
   paths <- paths[file.exists(paths) & !dir.exists(paths)]
   # The workbook is an output: hashing it would make every finished run look changed.
-  paths <- setdiff(unique(as.character(fs::path_real(paths))),
-    if (!is.null(d$output_path) && file.exists(d$output_path)) as.character(fs::path_real(d$output_path)))
+  paths <- setdiff(
+    unique(as.character(fs::path_real(paths))),
+    if (!is.null(d$output_path) && file.exists(d$output_path)) as.character(fs::path_real(d$output_path))
+  )
   files <- vapply(paths, function(p) digest::digest(file = p, algo = "sha256"), character(1))
   names(files) <- as.character(fs::path_rel(paths, start = fs::path_real(base)))
   dsstox <- tryCatch(suppressMessages(ComptoxR::db_installed_version("dsstox")), error = function(e) NA_character_)
@@ -720,20 +755,26 @@ write_status_md <- function(path, state, pending, done, decisions, error = NULL)
         "",
         paste0(
           "VERIFIED rows with unresolved current identity: ",
-          sum(verified_unresolved_rows(state$resolution_state)), "."
+          sum(verified_unresolved_rows(state$resolution_state)),
+          "."
         ),
         "Prior flags and reasons are preserved in pending.csv. An explicit validated pick or",
         "FOLLOW-UP/BAD disposition is required; repeating VERIFIED alone does not resolve these rows.",
         ""
       )
-    } else character(0),
+    } else {
+      character(0)
+    },
     low_sim_lines,
     if (NROW(state$identity_drift)) {
       c(
         "## Drifted decisions",
         "",
-        paste0("Identity decisions whose recorded evidence no longer matches the row: ",
-          nrow(state$identity_drift), ". None of them was applied."),
+        paste0(
+          "Identity decisions whose recorded evidence no longer matches the row: ",
+          nrow(state$identity_drift),
+          ". None of them was applied."
+        ),
         "Each is an `identity_drift` row in pending.csv; `drift_changed_columns` names what changed when known.",
         "Review each row as it is now. Keep the decisions that still hold with reconfirm_identity_decisions()",
         "(runner: `reconfirm`); change or withdraw the others with record_identity_decision() (runner: `record`).",
@@ -741,7 +782,9 @@ write_status_md <- function(path, state, pending, done, decisions, error = NULL)
         "replay.R stops on these decisions until they are resolved.",
         ""
       )
-    } else character(0),
+    } else {
+      character(0)
+    },
     "## Next",
     "",
     if (done) {
@@ -1033,13 +1076,22 @@ curate_iterate <- function(
     flat <- function(x) unlist(x[c("versions", "files")])
     keys <- union(names(flat(old)), names(flat(lock)))
     changed <- keys[!vapply(keys, function(k) identical(unname(flat(old)[k]), unname(flat(lock)[k])), logical(1))]
-    if (!length(old)) changed <- "run_lock.json"
-    message(if (length(changed)) paste0("[lock] changed since the last run: ", paste(changed, collapse = ", ")) else
-      "[lock] nothing changed since the last run.")
+    if (!length(old)) {
+      changed <- "run_lock.json"
+    }
+    message(
+      if (length(changed)) {
+        paste0("[lock] changed since the last run: ", paste(changed, collapse = ", "))
+      } else {
+        "[lock] nothing changed since the last run."
+      }
+    )
     return(invisible(list(current = !length(changed), done = isTRUE(old$done), changed = changed)))
   }
   fs::dir_create(out_dir, recurse = TRUE)
-  if (!is.null(output_path)) d$output_path <- output_path
+  if (!is.null(output_path)) {
+    d$output_path <- output_path
+  }
   cache_dir <- file.path(out_dir, "cache")
   status_path <- file.path(out_dir, "status.md")
   unlink(c(lock_path, file.path(out_dir, "mapping.csv")))
@@ -1206,8 +1258,15 @@ curate_iterate <- function(
   write_iteration_tables(state, tables, out_dir)
   # What the ledger recorder fingerprints against, valid only for these exact inputs.
   fs::dir_create(cache_dir)
-  saveRDS(list(resolution_state = state$identity_decision_input, tags = state$merged_chemical_tags,
-    drift = state$identity_drift, stamp = ledger_run_stamp(decisions_path, d$input_path)), identity_state_path)
+  saveRDS(
+    list(
+      resolution_state = state$identity_decision_input,
+      tags = state$merged_chemical_tags,
+      drift = state$identity_drift,
+      stamp = ledger_run_stamp(decisions_path, d$input_path)
+    ),
+    identity_state_path
+  )
 
   replay <- generate_concert_script(
     input_path = d$input_path,
@@ -1294,7 +1353,8 @@ review_completion <- function(state, pending) {
   canonical <- identity_col(rs, "consensus_name")
   wqx_reviewed <- reviewed_wqx_rows(rs)
   reviewed <- identity$identity_eligible | wqx_reviewed | flags %in% "BAD"
-  list(queue_complete = nrow(pending) == 0L,
+  list(
+    queue_complete = nrow(pending) == 0L,
     reconciliation_complete = !any(reconciliation$actionable %in% TRUE),
     reconciliation_items = sum(reconciliation$actionable %in% TRUE),
     candidate_validation_items = sum(candidate$actionable %in% TRUE),

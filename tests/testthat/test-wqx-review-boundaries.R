@@ -1,15 +1,22 @@
 wqx_review_fixture <- function() {
-  df <- tibble::tibble(original_row_id = 1:3,
+  df <- tibble::tibble(
+    original_row_id = 1:3,
     chemical_name = c("Cyhalothrin", "Methadone-d9", "TETRACYCLINES"),
-    dtxsid = NA_character_, preferredName = c("Cyhalothrin", "Methadone-d9", "Tetracycline"),
+    dtxsid = NA_character_,
+    preferredName = c("Cyhalothrin", "Methadone-d9", "Tetracycline"),
     source_tier = c("wqx_exact", "wqx_exact", "wqx_fuzzy"),
-    lookup_evidence_columns = "dtxsid", consensus_status = "wqx", consensus_dtxsid = NA_character_,
-    consensus_source = NA_character_, consensus_name = preferredName,
-    wqx_name = preferredName, wqx_cas = c("68085-85-8", NA, "60-54-8"),
+    lookup_evidence_columns = "dtxsid",
+    consensus_status = "wqx",
+    consensus_dtxsid = NA_character_,
+    consensus_source = NA_character_,
+    consensus_name = preferredName,
+    wqx_name = preferredName,
+    wqx_cas = c("68085-85-8", NA, "60-54-8"),
     wqx_cas_status = c("valid", "missing", "valid"),
     wqx_cas_provenance = paste0("canonical:", tolower(preferredName)),
     wqx_cas_dtxsid_candidates = c("DTXSID111|DTXSID222", NA, "DTXSID333"),
-    wqx_cas_lookup_status = c("candidate", "missing", "candidate"))
+    wqx_cas_lookup_status = c("candidate", "missing", "candidate")
+  )
   init_resolution_state(df)
 }
 
@@ -36,7 +43,10 @@ test_that("explicit dispositions and reviewed WQX names retain their semantics",
   expect_equal(nrow(pending_rows(state)), 0)
   expect_true(review_completion(state, pending_rows(state))$queue_complete)
   expect_false(review_completion(state, pending_rows(state))$identity_review_complete)
-  expect_equal(df$row_flag_reason, c("Vocabulary is sufficient for this source", "Need registry evidence", "Excluded source record"))
+  expect_equal(
+    df$row_flag_reason,
+    c("Vocabulary is sufficient for this source", "Need registry evidence", "Excluded source record")
+  )
   expect_false(any(identity_review_state(df)$identity_eligible))
   df$row_flag[] <- NA_character_
   df$consensus_source[] <- "manual_wqx"
@@ -59,11 +69,17 @@ test_that("manual WQX candidate selection cannot bypass source correspondence", 
   testthat::local_mocked_bindings(validate_manual_dtxsids = function(ids) {
     tibble::tibble(searchValue = ids, dtxsid = ids, preferredName = "Candidate", is_valid = TRUE)
   })
-  decision <- list(selector = list(original_row_id = 1L, chemical_name = "Cyhalothrin"),
-    action = "accept", scope = "substance", conflict = "none", reason = "Reviewed exact source scope",
+  decision <- list(
+    selector = list(original_row_id = 1L, chemical_name = "Cyhalothrin"),
+    action = "accept",
+    scope = "substance",
+    conflict = "none",
+    reason = "Reviewed exact source scope",
     evidence_reference = "Mock authoritative record and source specification",
-    selected_dtxsid = "DTXSID111", correspondence = TRUE,
-    evidence_fingerprint = identity_evidence_fingerprint(df, 1L))
+    selected_dtxsid = "DTXSID111",
+    correspondence = TRUE,
+    evidence_fingerprint = identity_evidence_fingerprint(df, 1L)
+  )
   accepted <- apply_identity_decisions(state, list(decision))
   expect_true(identity_review_state(accepted$resolution_state)$identity_eligible)
   expect_equal(accepted$resolution_state$wqx_cas_dtxsid_candidates, "DTXSID111|DTXSID222")
@@ -102,6 +118,8 @@ test_that("query records remain selectable without expanding default review rows
   visible <- derive_default_visible_review_columns("name", c(name = "Name"), fields)
   expect_false(any(c("resolver_query_details", "pubchem_query_details") %in% visible))
   expect_true(all(c("name", "wqx_cas", "Resolution") %in% visible))
-  expect_true(all(c("resolver_query_details", "pubchem_query_details") %in%
-    derive_review_column_choices("name", fields)))
+  expect_true(all(
+    c("resolver_query_details", "pubchem_query_details") %in%
+      derive_review_column_choices("name", fields)
+  ))
 })

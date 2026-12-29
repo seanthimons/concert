@@ -378,7 +378,12 @@ test_that("the vector search keys rows, misses and failures to the asked names a
     switch(
       query,
       AMMONIA = ,
-      Ammonia = tibble::tibble(searchValue = "Ammonia", dtxsid = "DTXSID0023872", rank = 15L, preferredName = "Ammonia"),
+      Ammonia = tibble::tibble(
+        searchValue = "Ammonia",
+        dtxsid = "DTXSID0023872",
+        rank = 15L,
+        preferredName = "Ammonia"
+      ),
       FLAKY = ,
       Flaky = {
         warning(sprintf("Request for %s failed: HTTP 502 text/html response", query), call. = FALSE)
@@ -411,7 +416,10 @@ test_that("the vector search keys rows, misses and failures to the asked names a
   expect_identical(attr(new, "failed"), c("Flaky", "FLAKY", "Broken"))
   # One vector call, Ammonia asked once; then the colliding names and those the call left
   # unexplained, one by one.
-  expect_identical(sent, list(c("AMMONIA", "Tantalum", "Flaky", "Broken", "Odd", "Empty"), "M-6", "M 6", "Odd", "Empty"))
+  expect_identical(
+    sent,
+    list(c("AMMONIA", "Tantalum", "Flaky", "Broken", "Odd", "Empty"), "M-6", "M 6", "Odd", "Empty")
+  )
   # A miss raises no warning; a failure does.
   expect_warning(search_equal_each("Tantalum", vector_fn), NA)
   expect_warning(search_equal_each("Flaky", vector_fn), "Flaky failed")
@@ -419,8 +427,12 @@ test_that("the vector search keys rows, misses and failures to the asked names a
 
 test_that("a call-level error in the vector search falls back to one GET per name", {
   fn <- function(words) {
-    if (length(words) > 1) stop(errorCondition("unreadable response", class = "specmill_call_error"))
-    if (words == "Bad") stop("HTTP 401")
+    if (length(words) > 1) {
+      stop(errorCondition("unreadable response", class = "specmill_call_error"))
+    }
+    if (words == "Bad") {
+      stop("HTTP 401")
+    }
     tibble::tibble(searchValue = words, dtxsid = "DTXSID1", rank = 15L)
   }
   out <- expect_message(

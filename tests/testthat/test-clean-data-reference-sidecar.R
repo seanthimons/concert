@@ -22,32 +22,36 @@ test_that("clean data chip operations persist sidecar-backed reference lists", {
       cleaning_audit = NULL
     )
 
-    shiny::testServer(mod_clean_data_server, args = list(
-      data_store = data_store,
-      on_cleaning_complete = NULL
-    ), {
-      session$flushReact()
+    shiny::testServer(
+      mod_clean_data_server,
+      args = list(
+        data_store = data_store,
+        on_cleaning_complete = NULL
+      ),
+      {
+        session$flushReact()
 
-      session$setInputs(chip_add = list(type = "stop_words", term = "persisted", ts = 1))
-      session$flushReact()
-      sidecar <- readRDS(file.path(cache_dir, "user_reference_lists.rds"))
-      expect_true("persisted" %in% sidecar$stop_words$term)
-      expect_true(sidecar$stop_words$active[sidecar$stop_words$term == "persisted"])
-      expect_equal(sidecar$stop_words$match_mode[sidecar$stop_words$term == "persisted"], "literal_word")
+        session$setInputs(chip_add = list(type = "stop_words", term = "persisted", ts = 1))
+        session$flushReact()
+        sidecar <- readRDS(file.path(cache_dir, "user_reference_lists.rds"))
+        expect_true("persisted" %in% sidecar$stop_words$term)
+        expect_true(sidecar$stop_words$active[sidecar$stop_words$term == "persisted"])
+        expect_equal(sidecar$stop_words$match_mode[sidecar$stop_words$term == "persisted"], "literal_word")
 
-      session$setInputs(chip_toggle = list(type = "stop_words", term = "test", ts = 2))
-      session$flushReact()
-      sidecar <- readRDS(file.path(cache_dir, "user_reference_lists.rds"))
-      test_row <- sidecar$stop_words[sidecar$stop_words$term == "test", ]
-      expect_equal(test_row$source, "user")
-      expect_false(test_row$active)
+        session$setInputs(chip_toggle = list(type = "stop_words", term = "test", ts = 2))
+        session$flushReact()
+        sidecar <- readRDS(file.path(cache_dir, "user_reference_lists.rds"))
+        test_row <- sidecar$stop_words[sidecar$stop_words$term == "test", ]
+        expect_equal(test_row$source, "user")
+        expect_false(test_row$active)
 
-      session$setInputs(chip_remove = list(type = "stop_words", term = "persisted", ts = 3))
-      session$flushReact()
-      sidecar <- readRDS(file.path(cache_dir, "user_reference_lists.rds"))
-      expect_false("persisted" %in% sidecar$stop_words$term)
-      expect_true("test" %in% sidecar$stop_words$term)
-    })
+        session$setInputs(chip_remove = list(type = "stop_words", term = "persisted", ts = 3))
+        session$flushReact()
+        sidecar <- readRDS(file.path(cache_dir, "user_reference_lists.rds"))
+        expect_false("persisted" %in% sidecar$stop_words$term)
+        expect_true("test" %in% sidecar$stop_words$term)
+      }
+    )
   })
 })
 
@@ -113,22 +117,26 @@ test_that("preflight reference toggle activates inactive terms for the run only"
     activate_all_references = FALSE
   )
 
-  shiny::testServer(mod_clean_data_server, args = list(
-    data_store = data_store,
-    on_cleaning_complete = NULL
-  ), {
-    execute_pipeline(run_mask)
-    expect_true(is.na(data_store$cleaned_data$cleaning_flag[1]))
-    expect_false(data_store$activate_all_references)
+  shiny::testServer(
+    mod_clean_data_server,
+    args = list(
+      data_store = data_store,
+      on_cleaning_complete = NULL
+    ),
+    {
+      execute_pipeline(run_mask)
+      expect_true(is.na(data_store$cleaned_data$cleaning_flag[1]))
+      expect_false(data_store$activate_all_references)
 
-    data_store$clean <- tibble::tibble(chemical_name = "ingredient", casrn = "67-64-1")
-    data_store$cleaned_data <- NULL
-    data_store$cleaning_audit <- NULL
-    run_mask$activate_all_references <- TRUE
-    execute_pipeline(run_mask)
+      data_store$clean <- tibble::tibble(chemical_name = "ingredient", casrn = "67-64-1")
+      data_store$cleaned_data <- NULL
+      data_store$cleaning_audit <- NULL
+      run_mask$activate_all_references <- TRUE
+      execute_pipeline(run_mask)
 
-    expect_match(data_store$cleaned_data$cleaning_flag[1], "WARN: stop word")
-    expect_false(data_store$reference_lists$stop_words$active[1])
-    expect_true(data_store$activate_all_references)
-  })
+      expect_match(data_store$cleaned_data$cleaning_flag[1], "WARN: stop word")
+      expect_false(data_store$reference_lists$stop_words$active[1])
+      expect_true(data_store$activate_all_references)
+    }
+  )
 })

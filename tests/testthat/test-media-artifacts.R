@@ -10,8 +10,20 @@ test_that("published media artifacts retain types, keys and deterministic bytes"
   expect_equal(nrow(tables$matrix_terms), 1201L)
   expect_equal(nrow(tables$matrix_edges), 1425L)
   expect_gt(sum(duplicated(tables$matrix_edges$child_id)), 0L)
-  old <- c("air", "aqueous", "atmospheric", "drinking water", "freshwater",
-    "groundwater", "lake", "leachate", "marine", "runoff", "soil", "solid")
+  old <- c(
+    "air",
+    "aqueous",
+    "atmospheric",
+    "drinking water",
+    "freshwater",
+    "groundwater",
+    "lake",
+    "leachate",
+    "marine",
+    "runoff",
+    "soil",
+    "solid"
+  )
   # All original keys, including pending aliases, remain represented.
   dir <- concert:::resolve_media_source_dir()
   canonical <- readr::read_csv(file.path(dir, "media_canonical.csv"), show_col_types = FALSE)
@@ -19,7 +31,7 @@ test_that("published media artifacts retain types, keys and deterministic bytes"
   expect_true(all(unique(c(canonical$canonical_media, aliases$term)) %in% map$term))
   expect_true(all(old %in% map$term))
   expect_equal(sum(is.na(map$media_category)), 29L)
-  expect_true(all(is.na(map$media_category[map$is_water_based == FALSE & map$physical_phase == "liquid"])))
+  expect_true(all(is.na(map$media_category[!map$is_water_based & map$physical_phase == "liquid"])))
 })
 
 test_that("malformed published artifacts fail integrity validation", {

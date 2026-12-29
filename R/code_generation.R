@@ -109,7 +109,9 @@ combine_tag_maps <- function(...) {
 
 script_literal <- function(value, exact = FALSE) {
   control <- c("keepNA", "keepInteger", "niceNames", "showAttributes")
-  if (exact) control <- c(control, "hexNumeric")
+  if (exact) {
+    control <- c(control, "hexNumeric")
+  }
   paste(utils::capture.output(dput(value, control = control)), collapse = "\n")
 }
 
@@ -1563,7 +1565,9 @@ generate_concert_script <- function(
   for (key in c("multi_analyte_resolutions", "review_picks", "row_flags")) {
     setup_lines <- append_decision_table(setup_lines, key, get(key))
   }
-  if (!is.null(review_decision_evidence)) validate_review_evidence(review_decision_evidence)
+  if (!is.null(review_decision_evidence)) {
+    validate_review_evidence(review_decision_evidence)
+  }
   setup_lines <- append_optional_script_object(setup_lines, "review_decision_evidence", review_decision_evidence)
   setup_lines <- append_optional_script_object(setup_lines, "identity_decisions", identity_decisions)
   setup_lines <- append_optional_script_object(setup_lines, "candidate_validation", candidate_validation)
@@ -1604,7 +1608,9 @@ generate_concert_script <- function(
   if (isTRUE(pubchem)) {
     call_args$pubchem <- "TRUE"
   }
-  if (length(ignored_identifier_cols)) call_args$ignored_identifier_cols <- script_literal(ignored_identifier_cols)
+  if (length(ignored_identifier_cols)) {
+    call_args$ignored_identifier_cols <- script_literal(ignored_identifier_cols)
+  }
   if (isTRUE(desalt)) {
     call_args$desalt <- "TRUE"
     if (!setequal(desalt_workflows, DESALT_WORKFLOWS)) {

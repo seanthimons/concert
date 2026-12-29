@@ -1128,14 +1128,17 @@ test_that("absent units preserve the six-column identity projection", {
   deduplicated <- harmonize_units(values, units, unit_map, use_dedup = TRUE)
 
   expect_equal(deduplicated, direct)
-  expect_named(direct, c(
-    "orig_row_id",
-    "orig_unit",
-    "harmonized_value",
-    "harmonized_unit",
-    "conversion_factor",
-    "unit_flag"
-  ))
+  expect_named(
+    direct,
+    c(
+      "orig_row_id",
+      "orig_unit",
+      "harmonized_value",
+      "harmonized_unit",
+      "conversion_factor",
+      "unit_flag"
+    )
+  )
   expect_equal(direct$orig_row_id, seq_len(9))
   expect_equal(direct$orig_unit, units)
   expect_equal(direct$harmonized_value, values)
@@ -1392,39 +1395,42 @@ test_that("SSWQS unmatched environmental units harmonize through bundled overlay
   result <- harmonize_units(rep(1, length(units)), units, unit_map, media = "aqueous")
 
   expect_false(any(result$unit_flag == "unmatched"))
-  expect_equal(result$harmonized_unit, c(
-    "deg C",
-    "deg C",
-    "deg C",
-    "mg/kg",
-    "cells/mL",
-    "m3/s",
-    "meters",
-    "count/mL",
-    "g O2/m2/d",
-    "1/m",
-    "MPN/100 mL",
-    "mg TAN/L",
-    "mg/L as CaCO3",
-    "mg/L as N",
-    "mg/L as NH3",
-    "uS/cm",
-    "mOsm/kg",
-    "mrem",
-    "mV",
-    "MPN",
-    "mrem/yr",
-    "[no units]",
-    "mg/L",
-    "kg/m3/yr",
-    "kg/yr",
-    "SAR",
-    "threshold odor number",
-    "kg/m3",
-    "total THMs",
-    "TUa",
-    "TUc"
-  ))
+  expect_equal(
+    result$harmonized_unit,
+    c(
+      "deg C",
+      "deg C",
+      "deg C",
+      "mg/kg",
+      "cells/mL",
+      "m3/s",
+      "meters",
+      "count/mL",
+      "g O2/m2/d",
+      "1/m",
+      "MPN/100 mL",
+      "mg TAN/L",
+      "mg/L as CaCO3",
+      "mg/L as N",
+      "mg/L as NH3",
+      "uS/cm",
+      "mOsm/kg",
+      "mrem",
+      "mV",
+      "MPN",
+      "mrem/yr",
+      "[no units]",
+      "mg/L",
+      "kg/m3/yr",
+      "kg/yr",
+      "SAR",
+      "threshold odor number",
+      "kg/m3",
+      "total THMs",
+      "TUa",
+      "TUc"
+    )
+  )
   expect_equal(result$harmonized_value[2], -17.2222222222222, tolerance = 1e-12)
   expect_equal(result$harmonized_value[3], -17.2222222222222, tolerance = 1e-12)
   expect_equal(result$conversion_factor[6], 0.02831685)
@@ -1622,11 +1628,25 @@ test_that("SSWQS observed units harmonize through bundled references", {
     media = "aqueous"
   )
 
-  expect_equal(result$harmonized_unit, c(
-    "mg/L", "mg/L", "pH units", "CFU/100 mL", "MFL", "uS/cm",
-    "meters", "kg/yr", "pCi/L", "PCU", "mg/kg wet weight", "mg/kg",
-    "mg/L", "[no units]"
-  ))
+  expect_equal(
+    result$harmonized_unit,
+    c(
+      "mg/L",
+      "mg/L",
+      "pH units",
+      "CFU/100 mL",
+      "MFL",
+      "uS/cm",
+      "meters",
+      "kg/yr",
+      "pCi/L",
+      "PCU",
+      "mg/kg wet weight",
+      "mg/kg",
+      "mg/L",
+      "[no units]"
+    )
+  )
   expect_equal(result$harmonized_value[1], 1)
   expect_equal(result$harmonized_value[2], 2e-9)
   expect_equal(result$harmonized_value[7], 0.3048)
@@ -1654,19 +1674,41 @@ test_that("common environmental radiological activity concentration units harmon
   result <- harmonize_units(
     values = rep(1, 12),
     units = c(
-      "pCi/L", "PCI/L", "pCi / L", "picocurie/L", "picocuries per liter",
-      "Bq/L", "mBq/L", "uBq/L", "µBq/L", "nCi/L", "uCi/L", "CI/L"
+      "pCi/L",
+      "PCI/L",
+      "pCi / L",
+      "picocurie/L",
+      "picocuries per liter",
+      "Bq/L",
+      "mBq/L",
+      "uBq/L",
+      "µBq/L",
+      "nCi/L",
+      "uCi/L",
+      "CI/L"
     ),
     unit_map = unit_map
   )
 
   expect_equal(result$harmonized_unit, rep("pCi/L", 12))
-  expect_equal(result$conversion_factor, c(
-    1, 1, 1, 1, 1,
-    27.027027027027, 0.027027027027027,
-    0.000027027027027, 0.000027027027027,
-    1000, 1e6, 1e12
-  ), tolerance = 1e-12)
+  expect_equal(
+    result$conversion_factor,
+    c(
+      1,
+      1,
+      1,
+      1,
+      1,
+      27.027027027027,
+      0.027027027027027,
+      0.000027027027027,
+      0.000027027027027,
+      1000,
+      1e6,
+      1e12
+    ),
+    tolerance = 1e-12
+  )
   expect_true(all(result$unit_flag %in% c("", "case_fallback")))
 })
 
@@ -1676,20 +1718,41 @@ test_that("bare radiological activity units harmonize to pCi without assuming vo
   result <- harmonize_units(
     values = rep(1, 12),
     units = c(
-      "pCi", "PCI", "picocurie", "picocuries",
-      "Bq", "mBq", "uBq", "µBq",
-      "nCi", "uCi", "mCi", "Ci"
+      "pCi",
+      "PCI",
+      "picocurie",
+      "picocuries",
+      "Bq",
+      "mBq",
+      "uBq",
+      "µBq",
+      "nCi",
+      "uCi",
+      "mCi",
+      "Ci"
     ),
     unit_map = unit_map
   )
 
   expect_equal(result$harmonized_unit, rep("pCi", 12))
-  expect_equal(result$conversion_factor, c(
-    1, 1, 1, 1,
-    27.027027027027, 0.027027027027027,
-    0.000027027027027, 0.000027027027027,
-    1000, 1e6, 1e9, 1e12
-  ), tolerance = 1e-12)
+  expect_equal(
+    result$conversion_factor,
+    c(
+      1,
+      1,
+      1,
+      1,
+      27.027027027027,
+      0.027027027027027,
+      0.000027027027027,
+      0.000027027027027,
+      1000,
+      1e6,
+      1e9,
+      1e12
+    ),
+    tolerance = 1e-12
+  )
   expect_true(all(result$unit_flag %in% c("", "case_fallback")))
 })
 
@@ -1717,29 +1780,60 @@ test_that("a matched map row with no multiplier passes through with a reason", {
 test_that("environmental gap units harmonize through the loaded map", {
   unit_map <- load_unit_map()
   units <- c(
-    "mg/hr", "lb/day", "lb/d", "lbs/day",
-    "s.u.", "S.U.", "SU",
-    "mg N/L", "mg O2/L", "mg/L as O2",
-    "mg/dscm", "ug/dscm", "ng/dscm",
-    "mg/Nm3", "ug/Nm3", "ng/Nm3", "pg/Nm3"
+    "mg/hr",
+    "lb/day",
+    "lb/d",
+    "lbs/day",
+    "s.u.",
+    "S.U.",
+    "SU",
+    "mg N/L",
+    "mg O2/L",
+    "mg/L as O2",
+    "mg/dscm",
+    "ug/dscm",
+    "ng/dscm",
+    "mg/Nm3",
+    "ug/Nm3",
+    "ng/Nm3",
+    "pg/Nm3"
   )
 
   result <- harmonize_units(rep(1, length(units)), units, unit_map)
 
-  expect_equal(result$harmonized_unit, c(
-    rep("g/h", 4),
-    rep("pH units", 3),
-    "mg/L as N", "mg/L as O2", "mg/L as O2",
-    rep("mg/dscm", 3),
-    rep("mg/Nm3", 4)
-  ))
-  expect_equal(result$conversion_factor, c(
-    0.001, rep(453.59237 / 24, 3),
-    1, 1, 1,
-    1, 1, 1,
-    1, 1e-3, 1e-6,
-    1, 1e-3, 1e-6, 1e-9
-  ), tolerance = 1e-12)
+  expect_equal(
+    result$harmonized_unit,
+    c(
+      rep("g/h", 4),
+      rep("pH units", 3),
+      "mg/L as N",
+      "mg/L as O2",
+      "mg/L as O2",
+      rep("mg/dscm", 3),
+      rep("mg/Nm3", 4)
+    )
+  )
+  expect_equal(
+    result$conversion_factor,
+    c(
+      0.001,
+      rep(453.59237 / 24, 3),
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1e-3,
+      1e-6,
+      1,
+      1e-3,
+      1e-6,
+      1e-9
+    ),
+    tolerance = 1e-12
+  )
   expect_equal(result$unit_flag, rep("", length(units)))
 })
 

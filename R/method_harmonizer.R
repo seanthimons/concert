@@ -49,21 +49,31 @@ method_lookup_rows <- function(values, tables) {
   vid <- vid[curated | !has_curated]
   pos <- pos[curated | !has_curated]
   rows <- data.frame(
-    vid = vid, term_id = syn$term_id[pos], analytical_role = syn$analytical_role[pos],
-    component_order = as.integer(syn$component_order[pos]), match_type = syn$synonym_type[pos],
-    assertion_mode = syn$assertion_mode[pos], confidence_tier = syn$confidence_tier[pos]
+    vid = vid,
+    term_id = syn$term_id[pos],
+    analytical_role = syn$analytical_role[pos],
+    component_order = as.integer(syn$component_order[pos]),
+    match_type = syn$synonym_type[pos],
+    assertion_mode = syn$assertion_mode[pos],
+    confidence_tier = syn$confidence_tier[pos]
   )
   # Fall back to exact preferred labels when no synonym row survives.
   fallback <- setdiff(which(!is.na(keys)), vid)
   term_hits <- split(seq_len(nrow(terms)), factor(tables$term_keys, levels = unique(keys[fallback])))
   term_pos <- unlist(term_hits, use.names = FALSE)
   if (length(term_pos)) {
-    rows <- rbind(rows, data.frame(
-      vid = match(rep(names(term_hits), lengths(term_hits)), keys),
-      term_id = terms$term_id[term_pos], analytical_role = terms$analytical_role[term_pos],
-      component_order = 1L, match_type = "preferred_label", assertion_mode = "auto",
-      confidence_tier = "high"
-    ))
+    rows <- rbind(
+      rows,
+      data.frame(
+        vid = match(rep(names(term_hits), lengths(term_hits)), keys),
+        term_id = terms$term_id[term_pos],
+        analytical_role = terms$analytical_role[term_pos],
+        component_order = 1L,
+        match_type = "preferred_label",
+        assertion_mode = "auto",
+        confidence_tier = "high"
+      )
+    )
   }
   rows <- rows[!duplicated(rows[c("vid", "term_id", "analytical_role")]), , drop = FALSE]
   term_match <- match(rows$term_id, terms$term_id)
@@ -73,15 +83,33 @@ method_lookup_rows <- function(values, tables) {
   rows$status <- rep("matched", nrow(rows))
   unresolved <- setdiff(seq_along(values), rows$vid)
   if (length(unresolved)) {
-    rows <- rbind(rows, data.frame(
-      vid = unresolved, term_id = NA_character_, analytical_role = NA_character_,
-      component_order = NA_integer_, match_type = NA_character_, assertion_mode = NA_character_,
-      confidence_tier = "unresolved", preferred_label = NA_character_, status = "queued"
-    ))
+    rows <- rbind(
+      rows,
+      data.frame(
+        vid = unresolved,
+        term_id = NA_character_,
+        analytical_role = NA_character_,
+        component_order = NA_integer_,
+        match_type = NA_character_,
+        assertion_mode = NA_character_,
+        confidence_tier = "unresolved",
+        preferred_label = NA_character_,
+        status = "queued"
+      )
+    )
   }
   rows <- rows[order(rows$vid, rows$component_order, na.last = TRUE), , drop = FALSE]
-  rows[c("vid", "component_order", "term_id", "preferred_label", "analytical_role",
-    "match_type", "assertion_mode", "confidence_tier", "status")]
+  rows[c(
+    "vid",
+    "component_order",
+    "term_id",
+    "preferred_label",
+    "analytical_role",
+    "match_type",
+    "assertion_mode",
+    "confidence_tier",
+    "status"
+  )]
 }
 
 #' Harmonize analytical-method strings
@@ -117,7 +145,8 @@ harmonize_methodology <- function(raw_method, orig_row_id = seq_along(raw_method
   positions <- starts[value_idx[input_idx]] + sequence(counts[value_idx])
   combined$vid <- NULL
   result <- tibble::as_tibble(combined[positions, , drop = FALSE])
-  tibble::add_column(result,
+  tibble::add_column(
+    result,
     orig_row_id = as.integer(orig_row_id)[input_idx],
     raw_method = raw_method[input_idx],
     .before = 1L

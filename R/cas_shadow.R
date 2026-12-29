@@ -40,7 +40,7 @@ cas_evidence <- function(state, rs, synonym_queries = state$synonym_queries) {
   clean <- state$cleaning_result$cleaned_data
   tags <- state$merged_chemical_tags
   cols <- names(tags)[unlist(tags) %in% c("Name", "Other", "Synonym", "CASRN")]
-  used <- cols[vapply(cols, function(col) any(!is_blank_text(clean[[col]])), logical(1))]
+  used <- cols[vapply(cols, function(col) !all(is_blank_text(clean[[col]])), logical(1))]
   suffixes <- lookup_suffixes(used, names(clean))
   original <- rs[["original_row_id"]] %||% seq_len(nrow(rs))
   raw <- state$clean_data

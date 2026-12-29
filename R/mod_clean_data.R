@@ -12,7 +12,7 @@ mod_clean_data_ui <- function(id) {
 
   tagList(
     # Chip editor CSS
-    tags$style(HTML(sprintf(
+    tags$style(HTML(
       "
       .ref-chip { cursor: pointer; margin: 2px; display: inline-block; }
       .ref-chip:hover { opacity: 0.8; }
@@ -21,7 +21,7 @@ mod_clean_data_ui <- function(id) {
       .ref-chip-container { max-height: 200px; overflow-y: auto; padding: 6px; border: 1px solid #dee2e6; border-radius: 4px; background: #f8f9fa; }
       .ref-term-input { margin-top: 6px; }
     "
-    ))),
+    )),
     # Chip editor JS - delegated events
     tags$script(HTML(sprintf(
       "
@@ -1528,12 +1528,15 @@ mod_clean_data_server <- function(id, data_store, on_cleaning_complete = NULL) {
       skipped <- result$skipped
       msg <- sprintf("Staged %d row(s) (%d total).", length(result$decisions), length(decisions))
       if (nrow(skipped) > 0) {
-        msg <- paste0(msg, sprintf(
-          " Skipped %d that this action cannot apply to (row %s): %s",
-          nrow(skipped),
-          paste(multi_analyte_row_id(data_store$cleaned_data, skipped$row_index), collapse = ", "),
-          paste(unique(skipped$reason), collapse = " ")
-        ))
+        msg <- paste0(
+          msg,
+          sprintf(
+            " Skipped %d that this action cannot apply to (row %s): %s",
+            nrow(skipped),
+            paste(multi_analyte_row_id(data_store$cleaned_data, skipped$row_index), collapse = ", "),
+            paste(unique(skipped$reason), collapse = " ")
+          )
+        )
       }
       showNotification(msg, type = if (nrow(skipped) > 0) "warning" else "message", duration = 8)
     })
@@ -1619,7 +1622,9 @@ cas_date_warning <- function(date_coerced) {
       lapply(seq_len(nrow(shown)), function(i) {
         tags$li(sprintf(
           "Row %d, %s: %s -> %s",
-          shown$row[i], shown$column[i], shown$value[i],
+          shown$row[i],
+          shown$column[i],
+          shown$value[i],
           if (is.na(shown$repair[i])) "NA (unrecoverable)" else shown$repair[i]
         ))
       })

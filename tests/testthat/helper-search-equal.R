@@ -23,7 +23,9 @@ fanout_stub <- function(single) {
     })
     # ComptoxR types the combined table once; concert's binder stands in for that.
     out <- do.call(bind_lookup_rows, rows)
-    if (length(failed)) attr(out, "failed") <- failed
+    if (length(failed)) {
+      attr(out, "failed") <- failed
+    }
     out
   }
 }

@@ -5,10 +5,14 @@ review_stage_fixture <- function() {
   df$consensus_status <- "unresolvable"
   df$consensus_dtxsid <- NA_character_
   df$consensus_source <- NA_character_
-  list(resolution_state = init_resolution_state(df), clean_data = raw,
+  list(
+    resolution_state = init_resolution_state(df),
+    clean_data = raw,
     merged_chemical_tags = list(name = "Name", cas = "CASRN"),
     merged_tags = list(name = "Name", cas = "CASRN"),
-    tag_map = list(name = "Name", cas = "CASRN"), consensus_summary = list())
+    tag_map = list(name = "Name", cas = "CASRN"),
+    consensus_summary = list()
+  )
 }
 review_stage_flags <- function() {
   tibble::tibble(name = "Fixture analyte", flag = "FOLLOW-UP", reason = "Preserve reviewer wording")
@@ -17,8 +21,13 @@ review_stage_flags <- function() {
 test_that("stage reconciliation preserves historical no-hit and distinct completion", {
   state <- stage_review(review_stage_fixture(), row_flags = review_stage_flags())
   expect_equal(state$review_reconciliation$baseline_status, "baseline_missing")
-  evidence <- capture_review_state(state, "Fixture analyte", disposition = "no_hit",
-    flag = "FOLLOW-UP", reason = "Preserve reviewer wording")
+  evidence <- capture_review_state(
+    state,
+    "Fixture analyte",
+    disposition = "no_hit",
+    flag = "FOLLOW-UP",
+    reason = "Preserve reviewer wording"
+  )
   original <- evidence$decisions[[1]]
   next_state <- review_stage_fixture()
   next_state$resolution_state$consensus_status <- "single"
@@ -37,8 +46,14 @@ test_that("stage reconciliation preserves historical no-hit and distinct complet
 
   cols <- review_scope_columns(reviewed)
   scope <- review_evidence_scope(reviewed$review_automated_state, 1, cols)
-  current <- review_evidence_snapshot(reviewed$review_automated_state, reviewed$resolution_state,
-    1, reviewed$candidate_validation, "source_dtxsid", cols)
+  current <- review_evidence_snapshot(
+    reviewed$review_automated_state,
+    reviewed$resolution_state,
+    1,
+    reviewed$candidate_validation,
+    "source_dtxsid",
+    cols
+  )
   ack <- acknowledge_review_evidence(evidence, original$decision_id, 1L, scope, current)
   same <- stage_review(next_state, row_flags = review_stage_flags(), review_decision_evidence = ack)
   expect_equal(same$review_reconciliation$baseline_status, "acknowledged")
@@ -56,8 +71,12 @@ test_that("new unresolved candidate work reaches pending without assigning or cl
   later$resolution_state$resolver_dtxsid_candidate <- "DTXSID123"
   later$resolution_state$resolver_lookup_status <- "unverified"
   validation <- data.frame(dtxsid = "DTXSID123", outcome = "unavailable", authority = "fixture", version = "1")
-  later <- stage_review(later, row_flags = review_stage_flags(), review_decision_evidence = evidence,
-    candidate_validation = validation)
+  later <- stage_review(
+    later,
+    row_flags = review_stage_flags(),
+    review_decision_evidence = evidence,
+    candidate_validation = validation
+  )
   expect_true(later$candidate_review$actionable)
   expect_match(later$candidate_review$validation_outcomes, "unavailable")
   expect_equal(pending_rows(later)$pending_type, "candidate_validation")
@@ -81,13 +100,16 @@ test_that("a failed structure parent lookup warns and is listed with the search 
   state$resolution_state$consensus_dtxsid <- "DTXSID7020182"
   state$desalt <- TRUE
   state$search_failures <- tibble::tibble(
-    lookup = c("cas", "structure_parent"), n = c(2, 9), unit = c("queries", "rows")
+    lookup = c("cas", "structure_parent"),
+    n = c(2, 9),
+    unit = c("queries", "rows")
   )
   local_mocked_bindings(desalt_lookup_structures = function(dtxsids) stop("timeout"))
   expect_warning(
     expect_message(
       reviewed <- stage_review(state, row_flags = review_stage_flags()),
-      "[headless] Structure parent lookup or standardization failed for 1 rows", fixed = TRUE
+      "[headless] Structure parent lookup or standardization failed for 1 rows",
+      fixed = TRUE
     ),
     "failed for 1 rows"
   )

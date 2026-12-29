@@ -65,7 +65,7 @@ chemi_standardizations <- function(
         if (response$status_code == 429L) {
           # A long or date-based Retry-After defers remaining requests to the next run.
           delay <- if (length(response$headers)) curl::parse_headers_list(response$headers)[["retry-after"]]
-          seconds <- suppressWarnings(as.numeric(if (is.null(delay)) 1 else delay))
+          seconds <- suppressWarnings(as.numeric(delay %||% 1))
           pause <<- if (is.finite(seconds)) max(pause, seconds, 1) else Inf
         }
         if (response$status_code != 200L) {

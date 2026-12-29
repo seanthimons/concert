@@ -1,10 +1,18 @@
 evidence_fixture <- function() {
-  data.frame(name = c("Salt A", "Salt B"), cas = c("1-11-1", "2-22-2"),
-    source_file = "inventory", part = c("a", "b"), consensus_dtxsid = NA_character_,
-    consensus_status = "unresolvable", consensus_source = NA_character_,
-    pubchem_query = c("Salt A", "Salt B"), resolver_dtxsid_candidate = NA_character_,
-    pubchem_dtxsid_candidates = NA_character_, source_dtxsid = NA_character_,
-    stringsAsFactors = FALSE)
+  data.frame(
+    name = c("Salt A", "Salt B"),
+    cas = c("1-11-1", "2-22-2"),
+    source_file = "inventory",
+    part = c("a", "b"),
+    consensus_dtxsid = NA_character_,
+    consensus_status = "unresolvable",
+    consensus_source = NA_character_,
+    pubchem_query = c("Salt A", "Salt B"),
+    resolver_dtxsid_candidate = NA_character_,
+    pubchem_dtxsid_candidates = NA_character_,
+    source_dtxsid = NA_character_,
+    stringsAsFactors = FALSE
+  )
 }
 
 test_that("candidate evidence preserves attribution and rejects incomplete pairs", {
@@ -27,14 +35,20 @@ test_that("scope and evidence survive row reordering but not content changes", {
   columns <- c("name", "cas", "source_file", "part")
   scope <- review_evidence_scope(df, 1:2, columns)
   snapshot <- review_evidence_snapshot(df)
-  expect_identical(review_evidence_fingerprint(scope),
-    review_evidence_fingerprint(review_evidence_scope(df[2:1, ], 1:2, rev(columns))))
-  expect_identical(review_evidence_fingerprint(snapshot),
-    review_evidence_fingerprint(review_evidence_snapshot(df[2:1, ])))
+  expect_identical(
+    review_evidence_fingerprint(scope),
+    review_evidence_fingerprint(review_evidence_scope(df[2:1, ], 1:2, rev(columns)))
+  )
+  expect_identical(
+    review_evidence_fingerprint(snapshot),
+    review_evidence_fingerprint(review_evidence_snapshot(df[2:1, ]))
+  )
   changed <- df
   changed$cas[1] <- "new"
-  expect_false(identical(review_evidence_fingerprint(scope),
-    review_evidence_fingerprint(review_evidence_scope(changed, 1:2, columns))))
+  expect_false(identical(
+    review_evidence_fingerprint(scope),
+    review_evidence_fingerprint(review_evidence_scope(changed, 1:2, columns))
+  ))
   expect_error(review_evidence_scope(df, 1, "missing"), "existing source/content")
   ambiguous <- review_evidence_scope(df[c(1, 1), ], 1:2, columns)
   expect_true(ambiguous$ambiguous)
@@ -56,8 +70,10 @@ test_that("explicit snapshots remain immutable and acknowledgments are narrowly 
   expect_equal(compare_review_decision(acknowledged, "a", scope, current)$status, "acknowledged")
   expect_equal(acknowledged$decisions[[1]]$flag, "FOLLOW-UP")
   df$resolver_dtxsid_candidate[1] <- "DTXSID456"
-  expect_equal(compare_review_decision(acknowledged, "a", scope,
-    review_evidence_snapshot(df, row_indices = 1))$status, "changed")
+  expect_equal(
+    compare_review_decision(acknowledged, "a", scope, review_evidence_snapshot(df, row_indices = 1))$status,
+    "changed"
+  )
   df$name[1] <- "different source identity"
   changed_scope <- review_evidence_scope(df, 1, scope$columns)
   expect_equal(compare_review_decision(acknowledged, "a", changed_scope, current)$status, "scope_changed")
@@ -111,8 +127,10 @@ test_that("unrelated candidate validation cannot change another decision snapsho
   validation <- data.frame(dtxsid = c("DTXSID123", "DTXSID999"), outcome = "valid")
   before <- review_evidence_snapshot(df, row_indices = 1, validation = validation)
   validation$outcome[2] <- "rejected"
-  expect_identical(review_evidence_fingerprint(before),
-    review_evidence_fingerprint(review_evidence_snapshot(df, row_indices = 1, validation = validation)))
+  expect_identical(
+    review_evidence_fingerprint(before),
+    review_evidence_fingerprint(review_evidence_snapshot(df, row_indices = 1, validation = validation))
+  )
 })
 
 test_that("snapshots observe current source validation and ignore audit timestamps", {
@@ -136,7 +154,19 @@ test_that("snapshots observe current source validation and ignore audit timestam
 })
 
 test_that("CTX- and local-DSSTox-confirmed resolver candidates count as valid evidence", {
-  df <- data.frame(resolver_dtxsid_candidate = "DTXSID1", resolver_lookup_status = c("ctx_public", "public; dsstox_public", "not_public; ctx_public", NA, "", "dsstox_public", "public; ctx_public"), stringsAsFactors = FALSE)
+  df <- data.frame(
+    resolver_dtxsid_candidate = "DTXSID1",
+    resolver_lookup_status = c(
+      "ctx_public",
+      "public; dsstox_public",
+      "not_public; ctx_public",
+      NA,
+      "",
+      "dsstox_public",
+      "public; ctx_public"
+    ),
+    stringsAsFactors = FALSE
+  )
   outcome <- function(row) review_observed_validation(df, row, character())$outcome
   expect_identical(outcome(1L), "valid")
   expect_identical(outcome(2L), "valid")
@@ -148,9 +178,17 @@ test_that("CTX- and local-DSSTox-confirmed resolver candidates count as valid ev
 })
 
 test_that("a structure_match tag leaves the resolver public-membership outcome unchanged (#206)", {
-  df <- data.frame(resolver_dtxsid_candidate = "DTXSID1", resolver_lookup_status = c("public; structure_match",
-    "unverified; structure_match", "not_public; structure_match", "structure_match", "public; structure_match; error"),
-    stringsAsFactors = FALSE)
+  df <- data.frame(
+    resolver_dtxsid_candidate = "DTXSID1",
+    resolver_lookup_status = c(
+      "public; structure_match",
+      "unverified; structure_match",
+      "not_public; structure_match",
+      "structure_match",
+      "public; structure_match; error"
+    ),
+    stringsAsFactors = FALSE
+  )
   outcome <- function(row) review_observed_validation(df, row, character())$outcome
   expect_identical(outcome(1L), "valid")
   expect_identical(outcome(2L), "unavailable")

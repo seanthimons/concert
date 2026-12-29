@@ -4,8 +4,26 @@
 # Test data setup
 test_df <- tibble::tibble(
   cas_number = c("67-64-1", "67641", "no cas", "n/a", "proprietary", "-", "67-64-2", "108-88-3"),
-  chemical_name = c("Acetone", "Toluene", "acetone (67-64-1)", "ethanol 64-17-5", "Water", "NaCl", "Unknown", "Benzene"),
-  description = c("solvent", "solvent", "common solvent", "alcohol", "universal", "salt", "mixture 71-43-2, 108-88-3", "aromatic")
+  chemical_name = c(
+    "Acetone",
+    "Toluene",
+    "acetone (67-64-1)",
+    "ethanol 64-17-5",
+    "Water",
+    "NaCl",
+    "Unknown",
+    "Benzene"
+  ),
+  description = c(
+    "solvent",
+    "solvent",
+    "common solvent",
+    "alcohol",
+    "universal",
+    "salt",
+    "mixture 71-43-2, 108-88-3",
+    "aromatic"
+  )
 )
 
 test_tag_map <- list(cas_number = "CASRN", chemical_name = "Name", description = "Other")
@@ -26,7 +44,7 @@ test_that("inject_row_lineage preserves all existing columns", {
   df <- tibble::tibble(a = 1:3, b = c("x", "y", "z"), c = 4:6)
   result <- inject_row_lineage(df)
 
-  expect_equal(ncol(result), 4)  # original 3 + row_id
+  expect_equal(ncol(result), 4) # original 3 + row_id
   expect_true(all(c("original_row_id", "a", "b", "c") %in% names(result)))
   expect_equal(result$a, df$a)
   expect_equal(result$b, df$b)
@@ -61,15 +79,15 @@ test_that("normalize_cas_fields converts placeholder text to NA (CAS-01)", {
 })
 
 test_that("EC identifiers cannot be reinterpreted as checksum-valid CAS numbers", {
-  ec <- c("277-727-7","229-548-0","229-549-6","EC: 2777277",NA_character_)
+  ec <- c("277-727-7", "229-548-0", "229-549-6", "EC: 2777277", NA_character_)
   expect_true(all(is.na(as_cas(ec))))
-  expect_equal(as_cas(c("74115-12-1","CAS: 7732-18-5","50000")),c("74115-12-1","7732-18-5","50-00-0"))
-  expect_length(extract_cas("277-727-7")[[1]],0L)
-  expect_equal(extract_cas("EC: 2777277; CAS: 74115-12-1")[[1]],"74115-12-1")
-  expect_equal(extract_cas(c("EINECS-No. 2777277", "EC-Nr.: 2777277 CAS 74115-12-1")),list(character(0),"74115-12-1"))
+  expect_equal(as_cas(c("74115-12-1", "CAS: 7732-18-5", "50000")), c("74115-12-1", "7732-18-5", "50-00-0"))
+  expect_length(extract_cas("277-727-7")[[1]], 0L)
+  expect_equal(extract_cas("EC: 2777277; CAS: 74115-12-1")[[1]], "74115-12-1")
+  expect_equal(extract_cas(c("EINECS-No. 2777277", "EC-Nr.: 2777277 CAS 74115-12-1")), list(character(0), "74115-12-1"))
   expect_equal(extract_cas(c("EC50 50-00-0", "Spec 50-00-0", "ECHA 50-00-0", "EC\n50-00-0")), rep(list("50-00-0"), 4))
   expect_equal(extract_cas(c("EC numbers 2777277", "EC\u2011No. 2777277")), list(character(0), character(0)))
-  result <- normalize_cas_fields(tibble::tibble(cas=ec),list(cas='CASRN'))
+  result <- normalize_cas_fields(tibble::tibble(cas = ec), list(cas = 'CASRN'))
   expect_true(all(is.na(result$cleaned_data$cas)))
 })
 
@@ -84,7 +102,7 @@ test_that("E-prefixed SRS identifiers cannot become checksum-valid CAS numbers",
 })
 
 test_that("normalize_cas_fields sets invalid checksum CAS to NA (CAS-02)", {
-  df <- tibble::tibble(cas = c("67-64-2", "108-88-4"))  # Invalid checksums
+  df <- tibble::tibble(cas = c("67-64-2", "108-88-4")) # Invalid checksums
   tag_map <- list(cas = "CASRN")
 
   result <- normalize_cas_fields(df, tag_map)
@@ -130,12 +148,12 @@ test_that("normalize_cas_fields returns audit trail with step='normalize_cas'", 
   expect_s3_class(audit, "tbl_df")
   expect_named(audit, c("row_id", "field", "step", "original_value", "new_value", "reason"))
   expect_true(all(audit$step == "normalize_cas"))
-  expect_gt(nrow(audit), 0)  # Should have changes for rows 1 and 2
+  expect_gt(nrow(audit), 0) # Should have changes for rows 1 and 2
 })
 
 test_that("normalize_cas_fields skips gracefully when no CASRN columns", {
   df <- tibble::tibble(name = c("Acetone", "Ethanol"))
-  tag_map <- list(name = "Name")  # No CASRN columns
+  tag_map <- list(name = "Name") # No CASRN columns
 
   result <- normalize_cas_fields(df, tag_map)
 
@@ -214,9 +232,9 @@ test_that("rescue_cas_from_text returns empty result when no CAS found", {
   result <- rescue_cas_from_text(df, tag_map)
   cleaned <- result$cleaned_data
 
-  expect_equal(ncol(cleaned), ncol(df))  # No new columns
-  expect_equal(length(result$new_tags), 0)  # No new tags
-  expect_equal(nrow(result$audit_trail), 0)  # No changes
+  expect_equal(ncol(cleaned), ncol(df)) # No new columns
+  expect_equal(length(result$new_tags), 0) # No new tags
+  expect_equal(nrow(result$audit_trail), 0) # No changes
 })
 
 # ==============================================================================
@@ -234,9 +252,9 @@ test_that("detect_multi_cas flags rows with >1 CAS as multi_cas=TRUE (CAS-04)", 
 
   expect_true("multi_cas" %in% names(result))
   expect_true("multi_cas_count" %in% names(result))
-  expect_false(result$multi_cas[1])  # Only 1 CAS
-  expect_true(result$multi_cas[2])   # 2 CAS values
-  expect_false(result$multi_cas[3])  # 0 CAS values
+  expect_false(result$multi_cas[1]) # Only 1 CAS
+  expect_true(result$multi_cas[2]) # 2 CAS values
+  expect_false(result$multi_cas[3]) # 0 CAS values
 })
 
 test_that("detect_multi_cas sets multi_cas_count to actual count", {
@@ -249,9 +267,9 @@ test_that("detect_multi_cas sets multi_cas_count to actual count", {
 
   result <- detect_multi_cas(df, tag_map)
 
-  expect_equal(result$multi_cas_count[1], 2)  # Row 1: 2 CAS
-  expect_equal(result$multi_cas_count[2], 0)  # Row 2: 0 CAS
-  expect_equal(result$multi_cas_count[3], 2)  # Row 3: 2 CAS
+  expect_equal(result$multi_cas_count[1], 2) # Row 1: 2 CAS
+  expect_equal(result$multi_cas_count[2], 0) # Row 2: 0 CAS
+  expect_equal(result$multi_cas_count[3], 2) # Row 3: 2 CAS
 })
 
 test_that("detect_multi_cas sets rows with 0-1 CAS to multi_cas=FALSE", {
@@ -262,9 +280,9 @@ test_that("detect_multi_cas sets rows with 0-1 CAS to multi_cas=FALSE", {
 
   result <- detect_multi_cas(df, tag_map)
 
-  expect_false(result$multi_cas[1])  # 1 CAS
-  expect_false(result$multi_cas[2])  # 0 CAS
-  expect_false(result$multi_cas[3])  # 0 CAS
+  expect_false(result$multi_cas[1]) # 1 CAS
+  expect_false(result$multi_cas[2]) # 0 CAS
+  expect_false(result$multi_cas[3]) # 0 CAS
   expect_equal(result$multi_cas_count[1], 1)
   expect_equal(result$multi_cas_count[2], 0)
   expect_equal(result$multi_cas_count[3], 0)
@@ -324,14 +342,14 @@ test_that("run_cleaning_pipeline without tag_map runs only basic cleaning", {
     chemical_name = c("  acetone  ", "  ethanol  ")
   )
 
-  result <- run_cleaning_pipeline(df)  # No tag_map
+  result <- run_cleaning_pipeline(df) # No tag_map
   cleaned <- result$cleaned_data
 
   # Should have row_id
   expect_true("original_row_id" %in% names(cleaned))
 
   # Should have basic text cleaning (trimming)
-  expect_equal(cleaned$cas_number[1], "67641")  # Trimmed but NOT normalized
+  expect_equal(cleaned$cas_number[1], "67641") # Trimmed but NOT normalized
   expect_equal(cleaned$chemical_name[1], "acetone")
 
   # Should NOT have CAS-specific columns

@@ -63,7 +63,7 @@ test_that("perform_unicode_qc handles NA values without crashing", {
   result <- perform_unicode_qc(test_df)
 
   expect_type(result, "list")
-  expect_equal(result$rows_with_non_ascii, 1)  # Only row 3 has non-ASCII
+  expect_equal(result$rows_with_non_ascii, 1) # Only row 3 has non-ASCII
   expect_equal(result$row_indices, 3)
 })
 
@@ -101,7 +101,7 @@ test_that("perform_unicode_qc reports correct codepoints and counts", {
 
   result <- perform_unicode_qc(test_df)
 
-  expect_equal(result$rows_with_non_ascii, 3)  # Rows 1, 2, 3
+  expect_equal(result$rows_with_non_ascii, 3) # Rows 1, 2, 3
   expect_equal(sort(result$row_indices), c(1, 2, 3))
 
   expect_true("U+2603" %in% names(result$unhandled_chars))
@@ -119,7 +119,7 @@ test_that("perform_unicode_qc reports mixed ASCII and non-ASCII correctly", {
 
   result <- perform_unicode_qc(test_df)
 
-  expect_equal(result$rows_with_non_ascii, 2)  # Rows 2 and 4
+  expect_equal(result$rows_with_non_ascii, 2) # Rows 2 and 4
   expect_equal(sort(result$row_indices), c(2, 4))
   expect_equal(length(result$unhandled_chars), 2)
 })

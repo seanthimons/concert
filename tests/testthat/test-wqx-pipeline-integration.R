@@ -214,17 +214,27 @@ test_that("full pipeline produces WQX matches for unresolved names", {
 })
 
 wqx_pipeline_dictionary <- function() {
-  tibble::tibble(name = c("Arsenic", "Arsenic alias", "Class without CAS"),
+  tibble::tibble(
+    name = c("Arsenic", "Arsenic alias", "Class without CAS"),
     canonical_name = c("Arsenic", "Arsenic", "Class without CAS"),
     type = c("canonical", "synonym", "canonical"),
     cas_number = c("7440-38-2", NA_character_, NA_character_),
-    group_name = NA_character_, description = NA_character_)
+    group_name = NA_character_,
+    description = NA_character_
+  )
 }
 
 wqx_pipeline_mocks <- function(env = parent.frame()) {
   testthat::local_mocked_bindings(
-    search_exact = function(names) tibble::tibble(searchValue = names, dtxsid = NA_character_,
-      preferredName = NA_character_, searchName = NA_character_, rank = NA_integer_),
+    search_exact = function(names) {
+      tibble::tibble(
+        searchValue = names,
+        dtxsid = NA_character_,
+        preferredName = NA_character_,
+        searchName = NA_character_,
+        rank = NA_integer_
+      )
+    },
     load_wqx_dictionary = function(...) wqx_pipeline_dictionary(),
     add_resolver_candidates = function(df, ...) df,
     .env = env
@@ -235,19 +245,19 @@ test_that("dictionary CAS continuation deduplicates queries and retains all prov
   wqx_pipeline_mocks()
   queries <- character()
   df <- tibble::tibble(Chemical = c("Arsenic", "Arsenic alias", "Class without CAS"))
-  result <- run_curation_pipeline(df, list(Chemical = "Name"), pubchem = FALSE,
-    wqx_cas_lookup_fn = function(cas) {
-      queries <<- cas
-      tibble::tibble(original_cas = rep(cas, each = 3),
-        dtxsid = c("DTXSID123", "DTXSID456", "DTXSID123"),
-        preferredName = c("Different identity", "Another identity", "Different identity"))
-    })$results
+  result <- run_curation_pipeline(df, list(Chemical = "Name"), pubchem = FALSE, wqx_cas_lookup_fn = function(cas) {
+    queries <<- cas
+    tibble::tibble(
+      original_cas = rep(cas, each = 3),
+      dtxsid = c("DTXSID123", "DTXSID456", "DTXSID123"),
+      preferredName = c("Different identity", "Another identity", "Different identity")
+    )
+  })$results
   expect_identical(queries, "7440-38-2")
   expect_identical(result$wqx_input_name, df$Chemical)
   expect_identical(result$wqx_name, c("Arsenic", "Arsenic", "Class without CAS"))
   expect_identical(result$wqx_match_tier, c("exact", "alias", "exact"))
-  expect_identical(result$wqx_cas_dtxsid_candidates,
-    c("DTXSID123|DTXSID456", "DTXSID123|DTXSID456", NA_character_))
+  expect_identical(result$wqx_cas_dtxsid_candidates, c("DTXSID123|DTXSID456", "DTXSID123|DTXSID456", NA_character_))
   # Neither DSSTox name matches the WQX name, so both candidates are flagged.
   expect_identical(result$wqx_cas_lookup_status, c("name_differs", "name_differs", "missing"))
   expect_true(all(is.na(result$dtxsid)))
@@ -257,10 +267,15 @@ test_that("dictionary CAS continuation deduplicates queries and retains all prov
 })
 
 test_that("WQX candidate lookup distinguishes missing, invalid, ambiguous, no-hit and outage", {
-  matches <- tibble::tibble(input_name = letters[1:5], wqx_name = LETTERS[1:5],
-    match_tier = "fuzzy", match_distance = .1, alias_type = NA_character_,
+  matches <- tibble::tibble(
+    input_name = letters[1:5],
+    wqx_name = LETTERS[1:5],
+    match_tier = "fuzzy",
+    match_distance = 0.1,
+    alias_type = NA_character_,
     wqx_cas = c(NA, NA, NA, "7440-38-2", "7782-44-7"),
-    wqx_cas_status = c("missing", "invalid", "ambiguous", "valid", "valid"))
+    wqx_cas_status = c("missing", "invalid", "ambiguous", "valid", "valid")
+  )
   observed <- NULL
   result <- wqx_dictionary_candidates(matches, function(cas) {
     observed <<- cas
@@ -270,23 +285,32 @@ test_that("WQX candidate lookup distinguishes missing, invalid, ambiguous, no-hi
   expect_identical(result$wqx_cas_lookup_status, c("missing", "invalid", "ambiguous", "not_found", "unavailable"))
   failed <- wqx_dictionary_candidates(matches, function(...) stop("mock outage"))
   expect_identical(failed$wqx_cas_lookup_status, c("missing", "invalid", "ambiguous", "unavailable", "unavailable"))
-  empty <- wqx_dictionary_candidates(matches, function(...) tibble::tibble(
-    original_cas = character(), dtxsid = character()))
+  empty <- wqx_dictionary_candidates(matches, function(...) {
+    tibble::tibble(
+      original_cas = character(),
+      dtxsid = character()
+    )
+  })
   expect_identical(empty$wqx_cas_lookup_status, c("missing", "invalid", "ambiguous", "not_found", "not_found"))
 })
 
 test_that("a WQX CAS candidate whose DSSTox name differs from the WQX name is flagged but kept (#203)", {
-  matches <- tibble::tibble(input_name = c("Alkalinity", "atrazine", "Arsenic, total", "Unnamed", "Unchecked"),
-    wqx_name = c("Alkalinity", "Atrazine", "Arsenic", NA, "Unchecked"), match_tier = "exact",
-    wqx_cas = c("471-34-1", "1912-24-9", "7440-38-2", "7782-44-7", "50-00-0"), wqx_cas_status = "valid")
-  dsstox <- tibble::tibble(original_cas = c("471-34-1", "1912-24-9", "7440-38-2", "7440-38-2", "7782-44-7", "50-00-0"),
+  matches <- tibble::tibble(
+    input_name = c("Alkalinity", "atrazine", "Arsenic, total", "Unnamed", "Unchecked"),
+    wqx_name = c("Alkalinity", "Atrazine", "Arsenic", NA, "Unchecked"),
+    match_tier = "exact",
+    wqx_cas = c("471-34-1", "1912-24-9", "7440-38-2", "7782-44-7", "50-00-0"),
+    wqx_cas_status = "valid"
+  )
+  dsstox <- tibble::tibble(
+    original_cas = c("471-34-1", "1912-24-9", "7440-38-2", "7440-38-2", "7782-44-7", "50-00-0"),
     dtxsid = c("DTXSID1", "DTXSID2", "DTXSID3", "DTXSID4", "DTXSID5", "DTXSID6"),
-    preferredName = c("Calcium carbonate", "ATRAZINE", "Arsenic oxide", "arsenic", "Oxygen", NA))
+    preferredName = c("Calcium carbonate", "ATRAZINE", "Arsenic oxide", "arsenic", "Oxygen", NA)
+  )
   result <- wqx_dictionary_candidates(matches, function(cas) dsstox[dsstox$original_cas %in% cas, ])
   # Case and punctuation do not count, any one matching name clears the flag, and rows
   # without a WQX name or without DSSTox names keep the plain candidate status.
-  expect_identical(result$wqx_cas_lookup_status,
-    c("name_differs", "candidate", "candidate", "candidate", "candidate"))
+  expect_identical(result$wqx_cas_lookup_status, c("name_differs", "candidate", "candidate", "candidate", "candidate"))
   expect_identical(result$wqx_cas_dtxsid_candidates, c("DTXSID1", "DTXSID2", "DTXSID3|DTXSID4", "DTXSID5", "DTXSID6"))
   expect_identical(result$wqx_cas_candidate_names[1], "DTXSID1:Calcium carbonate")
   unnamed <- wqx_dictionary_candidates(matches[1, ], function(cas) dsstox[1, c("original_cas", "dtxsid")])
@@ -295,11 +319,18 @@ test_that("a WQX CAS candidate whose DSSTox name differs from the WQX name is fl
 
 test_that("mapping preserves per-column WQX attribution and protects raw evidence columns", {
   wqx_pipeline_mocks()
-  df <- tibble::tibble(A = c("Arsenic", "Class without CAS"), B = c("Arsenic alias", "Arsenic"),
-    dtxsid_A = "raw unvalidated ID", wqx_name_B = "raw vocabulary metadata")
-  expect_warning(result <- run_curation_pipeline(df, list(A = "Name", B = "Name"),
-    wqx_cas_lookup_fn = function(cas) tibble::tibble(original_cas = cas, dtxsid = "DTXSID123",
-      preferredName = "Candidate"))$results, "Unused source identifier")
+  df <- tibble::tibble(
+    A = c("Arsenic", "Class without CAS"),
+    B = c("Arsenic alias", "Arsenic"),
+    dtxsid_A = "raw unvalidated ID",
+    wqx_name_B = "raw vocabulary metadata"
+  )
+  expect_warning(
+    result <- run_curation_pipeline(df, list(A = "Name", B = "Name"), wqx_cas_lookup_fn = function(cas) {
+      tibble::tibble(original_cas = cas, dtxsid = "DTXSID123", preferredName = "Candidate")
+    })$results,
+    "Unused source identifier"
+  )
   expect_identical(result$dtxsid_A, df$dtxsid_A)
   expect_identical(result$wqx_name_B, df$wqx_name_B)
   expect_identical(result$wqx_name_lookup_A, c("Arsenic", "Class without CAS"))
@@ -311,33 +342,52 @@ test_that("mapping preserves per-column WQX attribution and protects raw evidenc
 })
 
 test_that("default WQX CAS service preserves ties and marks lookup outages", {
-  local_mocked_bindings(ct_chemical_search_equal_bulk = function(cas) {
-    tibble::tibble(searchValue = rep(cas, 2), dtxsid = c("DTXSID456", "DTXSID123"),
-      preferredName = c("Second", "First"), rank = c(2L, 1L))
-  }, .package = "ComptoxR")
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(cas) {
+      tibble::tibble(
+        searchValue = rep(cas, 2),
+        dtxsid = c("DTXSID456", "DTXSID123"),
+        preferredName = c("Second", "First"),
+        rank = c(2L, 1L)
+      )
+    },
+    .package = "ComptoxR"
+  )
   lookup <- validate_and_lookup_cas("7440-38-2", preserve_candidates = TRUE)
   expect_setequal(lookup$dtxsid, c("DTXSID123", "DTXSID456"))
   expect_true(all(lookup$lookup_status == "candidate"))
   primary <- validate_and_lookup_cas("7440-38-2")
   expect_identical(primary$dtxsid, "DTXSID123")
-  local_mocked_bindings(ct_chemical_search_equal_bulk = function(...) stop("mock service outage"),
-    .package = "ComptoxR")
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) stop("mock service outage"),
+    .package = "ComptoxR"
+  )
   failed <- validate_and_lookup_cas("7440-38-2", preserve_candidates = TRUE)
   expect_identical(failed$lookup_status, "unavailable")
-  local_mocked_bindings(ct_chemical_search_equal_bulk = function(...) tibble::tibble(),
-    .package = "ComptoxR")
+  local_mocked_bindings(ct_chemical_search_equal_bulk = function(...) tibble::tibble(), .package = "ComptoxR")
   expect_identical(validate_and_lookup_cas("7440-38-2", preserve_candidates = TRUE)$lookup_status, "unavailable")
-  local_mocked_bindings(ct_chemical_search_equal_bulk = function(...) tibble::tibble(
-    searchValue = character(), dtxsid = character()), .package = "ComptoxR")
+  local_mocked_bindings(
+    ct_chemical_search_equal_bulk = function(...) {
+      tibble::tibble(
+        searchValue = character(),
+        dtxsid = character()
+      )
+    },
+    .package = "ComptoxR"
+  )
   expect_identical(validate_and_lookup_cas("7440-38-2", preserve_candidates = TRUE)$lookup_status, "not_found")
 })
 
 
 test_that("fuzzy dictionary classes remain name-only despite a CAS candidate", {
   wqx_pipeline_mocks()
-  result <- run_curation_pipeline(tibble::tibble(Chemical = "Arseni"), list(Chemical = "Name"),
-    wqx_cas_lookup_fn = function(cas) tibble::tibble(original_cas = cas, dtxsid = "DTXSID123",
-      preferredName = "A different chemical"))$results
+  result <- run_curation_pipeline(
+    tibble::tibble(Chemical = "Arseni"),
+    list(Chemical = "Name"),
+    wqx_cas_lookup_fn = function(cas) {
+      tibble::tibble(original_cas = cas, dtxsid = "DTXSID123", preferredName = "A different chemical")
+    }
+  )$results
   expect_identical(result$wqx_match_tier, "fuzzy")
   expect_identical(result$wqx_input_name, "Arseni")
   expect_identical(result$wqx_name, "Arsenic")
@@ -353,8 +403,9 @@ test_that("empty and malformed WQX service output retains stable attribution", {
   expect_identical(malformed$wqx_cas_lookup_status, "unavailable")
   malformed_empty <- wqx_dictionary_candidates(matches, function(...) tibble::tibble())
   expect_identical(malformed_empty$wqx_cas_lookup_status, "unavailable")
-  invalid <- wqx_dictionary_candidates(matches, function(cas) tibble::tibble(original_cas = cas,
-    dtxsid = "malformed-ID"))
+  invalid <- wqx_dictionary_candidates(matches, function(cas) {
+    tibble::tibble(original_cas = cas, dtxsid = "malformed-ID")
+  })
   expect_identical(invalid$wqx_cas_lookup_status, "unavailable")
   expect_true(is.na(invalid$wqx_cas_dtxsid_candidates))
   empty <- wqx_dictionary_candidates(matches[FALSE, ], function(...) stop("must not query"))
@@ -365,8 +416,12 @@ test_that("empty and malformed WQX service output retains stable attribution", {
 
 test_that("mapped WQX distances retain exact values as portable decimal text", {
   distance <- c(1 / 11, 0, NA_real_)
-  matches <- tibble::tibble(input_name = letters[1:3], wqx_name = LETTERS[1:3],
-    match_tier = "fuzzy", match_distance = distance)
+  matches <- tibble::tibble(
+    input_name = letters[1:3],
+    wqx_name = LETTERS[1:3],
+    match_tier = "fuzzy",
+    match_distance = distance
+  )
   evidence <- wqx_dictionary_candidates(matches, function(...) stop("no CAS queries"))
   expect_type(evidence$wqx_match_distance, "character")
   expect_identical(as.numeric(evidence$wqx_match_distance), distance)
@@ -381,12 +436,22 @@ test_that("mapped WQX distances retain exact values as portable decimal text", {
 
 
 test_that("no-hit mapping cannot adopt raw WQX evidence through an owned lookup suffix", {
-  df <- tibble::tibble(Name = "No dictionary match", wqx_name = "Spoofed canonical",
-    wqx_cas = "50-00-0", wqx_cas_dtxsid_candidates = "DTXSID777",
-    wqx_name_lookup_Name = "Second spoofed canonical")
+  df <- tibble::tibble(
+    Name = "No dictionary match",
+    wqx_name = "Spoofed canonical",
+    wqx_cas = "50-00-0",
+    wqx_cas_dtxsid_candidates = "DTXSID777",
+    wqx_name_lookup_Name = "Second spoofed canonical"
+  )
   keys <- tibble::tibble(row_idx = 1L, column_name = "Name", dedup_key = df$Name)
-  lookup <- tibble::tibble(searchValue = df$Name, dtxsid = NA_character_,
-    preferredName = NA_character_, searchName = NA_character_, rank = NA_integer_, source_tier = "miss")
+  lookup <- tibble::tibble(
+    searchValue = df$Name,
+    dtxsid = NA_character_,
+    preferredName = NA_character_,
+    searchName = NA_character_,
+    rank = NA_integer_,
+    source_tier = "miss"
+  )
   result <- map_results_to_rows(df, keys, lookup)
   expect_identical(result$lookup_evidence_columns, "dtxsid_lookup_Name_lookup")
   expect_identical(result[names(df)], df)

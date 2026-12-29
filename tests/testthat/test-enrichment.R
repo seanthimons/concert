@@ -344,16 +344,26 @@ test_that("find_related_parent_candidates handles empty inputs and API failures"
 test_that("find_related_parent_candidates ranks Markush, support, rank, then DTXSID", {
   related_response <- tibble::tibble(
     query = c(
-      "DTXSID1000001", "DTXSID1000002",
-      "DTXSID1000001", "DTXSID1000002", "DTXSID1000003",
-      "DTXSID1000001", "DTXSID1000002",
-      "DTXSID1000001", "DTXSID1000002"
+      "DTXSID1000001",
+      "DTXSID1000002",
+      "DTXSID1000001",
+      "DTXSID1000002",
+      "DTXSID1000003",
+      "DTXSID1000001",
+      "DTXSID1000002",
+      "DTXSID1000001",
+      "DTXSID1000002"
     ),
     child = c(
-      "DTXSID9000003", "DTXSID9000003",
-      "DTXSID9000002", "DTXSID9000002", "DTXSID9000002",
-      "DTXSID9000001", "DTXSID9000001",
-      "DTXSID9000004", "DTXSID9000004"
+      "DTXSID9000003",
+      "DTXSID9000003",
+      "DTXSID9000002",
+      "DTXSID9000002",
+      "DTXSID9000002",
+      "DTXSID9000001",
+      "DTXSID9000001",
+      "DTXSID9000004",
+      "DTXSID9000004"
     ),
     relationship = rep("predecessor: component", 9)
   )
@@ -598,7 +608,11 @@ test_that("enrich_synonyms splits ComptoxR's '; '-collapsed tier strings", {
     dtxsid = "DTXSID3020702",
     valid = "302-01-2; Hydrazine; Hydrazine",
     good = "Diamine; Hydrazin",
-    other = NA, deleted = NA, beilstein = "N2H4", alternate = NA, pcCode = NA
+    other = NA,
+    deleted = NA,
+    beilstein = "N2H4",
+    alternate = NA,
+    pcCode = NA
   )
 
   testthat::local_mocked_bindings(
