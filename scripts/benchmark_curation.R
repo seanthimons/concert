@@ -47,6 +47,94 @@ compare_curation_runs <- function(previous, current) {
   )
 }
 
+# Keep the working cache writable and private, including in child processes.
+# Only unchanged, byte-verified seed files are shared after a successful run.
+benchmark_hash <- function(paths) {
+  vapply(paths, function(path) digest::digest(file = path, algo = "sha256"), character(1), USE.NAMES = FALSE)
+}
+
+benchmark_pool <- function(shared) file.path(dirname(dirname(shared)), ".benchmark-references")
+
+benchmark_seed <- function(shared, seed) {
+  if (is.null(seed)) {
+    return(NULL)
+  }
+  src <- file.path(seed, "chemicals-v1")
+  files <- list.files(src, pattern = "[.]rds$", recursive = TRUE)
+  paths <- file.path(src, files)
+  index <- file.path(seed, "seed.rds")
+  if (file.exists(index)) {
+    refs <- readRDS(index)
+    if (!all(grepl("^[0-9a-f]{64}$", refs$sha256))) {
+      stop("Invalid seed reference.")
+    }
+    stored <- file.path(benchmark_pool(seed), refs$sha256)
+    if (!all(benchmark_hash(stored) == refs$sha256)) {
+      stop("Seed checksum mismatch.")
+    }
+    files <- c(files, refs$file)
+    paths <- c(paths, stored)
+  }
+  if (!length(files) || anyDuplicated(files) || !all(grepl("^([a-zA-Z0-9_-]+/)?[a-zA-Z0-9_-]+[.]rds$", files))) {
+    stop("Missing or invalid response cache.")
+  }
+  targets <- file.path(shared, "chemicals-v1", files)
+  for (dir in unique(dirname(targets))) {
+    dir.create(dir, recursive = TRUE, mode = "0700", showWarnings = FALSE)
+  }
+  hashes <- benchmark_hash(paths)
+  if (!all(file.copy(paths, targets)) || !all(benchmark_hash(targets) == hashes)) {
+    stop("Cannot copy response cache.")
+  }
+  data.frame(file = files, sha256 = hashes)
+}
+
+compact_benchmark_seed <- function(shared, seed) {
+  if (is.null(seed)) {
+    return(invisible(NULL))
+  }
+  paths <- file.path(shared, "chemicals-v1", seed$file)
+  same <- which(file.exists(paths))
+  keep <- same[benchmark_hash(paths[same]) == seed$sha256[same]]
+  if (!length(keep)) {
+    return(invisible(NULL))
+  }
+  pool <- benchmark_pool(shared)
+  if (!dir.exists(pool)) {
+    dir.create(pool, mode = "0700", showWarnings = FALSE)
+  }
+  targets <- file.path(pool, seed$sha256[keep])
+  add <- !file.exists(targets) & !duplicated(targets)
+  if (any(add)) {
+    tmp <- tempfile(tmpdir = pool, pattern = rep("copy-", sum(add)))
+    on.exit(unlink(tmp), add = TRUE)
+    if (!all(file.copy(paths[keep[add]], tmp))) {
+      stop("Cannot stage references.")
+    }
+    file.rename(tmp, targets[add])
+  }
+  if (!all(benchmark_hash(targets) == seed$sha256[keep])) {
+    stop("Shared checksum mismatch.")
+  }
+  saveRDS(seed[keep, ], file.path(shared, "seed.rds"))
+  if (!all(file.remove(paths[keep]))) stop("Cannot compact working cache.")
+}
+
+save_benchmark_result <- function(result, out) {
+  saveRDS(result, file.path(out, "iteration.rds"), compress = "gzip")
+}
+
+record_benchmark <- function(out, decisions, recovery) {
+  if (isTRUE(recovery == 0L)) {
+    # The same decisions file groups cold, warm and offline measurements.
+    jsonlite::write_json(
+      list(dataset = digest::digest(normalizePath(decisions), algo = "sha256"), completed = as.numeric(Sys.time())),
+      file.path(out, "benchmark.json"),
+      auto_unbox = TRUE
+    )
+  }
+}
+
 benchmark_curation <- function(decisions, out, mode = c("offline", "cold", "warm"), seed = NULL, baseline = NULL) {
   mode <- match.arg(mode)
   if (file.exists(out)) {
@@ -60,14 +148,7 @@ benchmark_curation <- function(decisions, out, mode = c("offline", "cold", "warm
   }
   shared <- file.path(out, "shared")
   dir.create(out, recursive = TRUE, mode = "0700")
-  if (!is.null(seed)) {
-    src <- file.path(seed, "chemicals-v1")
-    if (!dir.exists(src) || !length(list.files(src, pattern = "[.]rds$"))) {
-      stop("Missing response cache.")
-    }
-    dir.create(shared)
-    if (!file.copy(src, shared, recursive = TRUE)) stop("Cannot copy response cache.")
-  }
+  previous <- benchmark_seed(shared, seed)
   withr::local_options(list(
     concert.chemical_cache = shared,
     concert.dsstox_install = FALSE,
@@ -131,7 +212,7 @@ benchmark_curation <- function(decisions, out, mode = c("offline", "cold", "warm
   )
   total <- clock() - begin
   peak <- curation_peak_mib()
-  saveRDS(result, file.path(out, "iteration.rds"))
+  save_benchmark_result(result, out)
   summary <- data.frame(
     mode = mode,
     concert = as.character(utils::packageVersion("concert")),
@@ -158,6 +239,8 @@ benchmark_curation <- function(decisions, out, mode = c("offline", "cold", "warm
     readr::write_csv(comparison, file.path(out, "comparison.csv"))
     print(comparison)
   }
+  compact_benchmark_seed(shared, previous)
+  record_benchmark(out, decisions, summary$recovery)
   summary
 }
 
