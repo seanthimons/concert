@@ -217,15 +217,12 @@ single_identity_risk <- function(df, rows, ids, suffixes, name_cols) {
   # Require a bare atom or a single neutral acid structure. A salt with
   # acidic groups and disconnected fragments is not a free acid.
   element <- grepl(r"(^\[(?:[0-9]+)?[A-Z][a-z]?\]$)", smiles)
-  acid <- !is_blank_text(smiles) &
-    !grepl(r"([.*+\-])", smiles) &
-    grepl(r"((?:O[CPS]\(=O\)|[CPS]\(=O\)O|[CPS]\(O\)(?:\(O\))?=O))", smiles, perl = TRUE)
   preferred <- rep(NA_character_, length(rows))
   for (suffix in suffixes) {
     match_id <- which(identity_col(df, paste0("dtxsid", suffix))[rows] == ids)
     preferred[match_id] <- identity_col(df, paste0("preferredName", suffix))[rows[match_id]]
   }
-  acid <- acid & grepl(" acid$", preferred, ignore.case = TRUE)
+  acid <- is_neutral_acid(smiles, preferred)
   for (col in name_cols) {
     original <- trimws(as.character(df[[col]][rows]))
     value <- tolower(original)
@@ -239,4 +236,11 @@ single_identity_risk <- function(df, rows, ids, suffixes, name_cols) {
     }
   }
   risk
+}
+
+is_neutral_acid <- function(smiles, preferred) {
+  acid <- !is_blank_text(smiles) &
+    !grepl(r"([.*+\-])", smiles) &
+    grepl(r"((?:O[CPS]\(=O\)|[CPS]\(=O\)O|[CPS]\(O\)(?:\(O\))?=O))", smiles, perl = TRUE)
+  acid & grepl(" acid$", preferred, ignore.case = TRUE)
 }

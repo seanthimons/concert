@@ -330,6 +330,9 @@ test_that("only complete, unambiguous formulations support carbon chain interpre
   expect_identical(z$series_count, rep(1L, 4))
   expect_identical(z$formulation_count, rep(1L, 4))
   expect_identical(z$common_name[1], "C11-14 n-alkanes, mixed")
+  expect_identical(z$common_name_provenance[1], "cas_linked")
+  expect_identical(z$common_name_votes, rep(0L, 4))
+  expect_identical(z$cas_score, prior$state$candidate_evidence$cas_score)
   expect_true(all(nchar(z$trade_name) < 1024L))
   expect_true(all(endsWith(z$trade_name, "...")))
   expect_true(all(is.na(z$review_first)))
@@ -367,4 +370,88 @@ test_that("only complete, unambiguous formulations support carbon chain interpre
   )
   expect_warning(mixed <- candidate_run(dir, input, forms, headless = TRUE), "isotope_dtxsid")
   expect_identical(mixed$candidate_evidence$series_count, rep(0L, 4))
+})
+
+test_that("shadow checks element requirements against discrete CAS forms without changing decisions", {
+  input <- tibble::tibble(
+    chemical = c("Amino Alkyl Phosphonic Acid", "Methylene Triamine", "Alkylene", "Amino", "Alkyl", "Amino"),
+    registry = c("7664-38-2", "37971-36-1", "64-17-5", "7732-18-5", "7782-50-5", "107-21-1"),
+    id = 1:6
+  )
+  forms <- tibble::tibble(
+    DTXSID = rep(paste0("DTXSID", 7000001:7000006), each = 4),
+    parent_col = rep(c("PREFERRED_NAME", "CASRN", "MOLECULAR_FORMULA", "SMILES"), 6),
+    values = as.vector(rbind(
+      c("Phosphoric acid", "2-Phosphono-1,2,4-butanetricarboxylic acid", "Ethanol", "Water", "Chlorine", "EG"),
+      input$registry,
+      c("H3O4P", "C7H11O9P", "C2H6O", "H2O", "Cl2", "C2H6O2"),
+      c("OP(O)(O)=O", "OC(=O)CCC(CC(O)=O)(C(O)=O)P(O)(O)=O", "CCO", NA, "ClCl", "OCCO.*")
+    ))
+  )
+  dir <- withr::local_tempdir()
+  live <- candidate_run(dir, input, forms, enabled = FALSE)
+  trial <- candidate_run(dir, input, forms)
+  expect_identical(live$state$accepted_identity_state, trial$state$accepted_identity_state)
+  expect_identical(live$pending, trial$pending)
+  z <- trial$state$candidate_evidence
+  expect_identical(z$original_row_id, c(1L, 2L, 5L))
+  expect_identical(z$cas_missing_elements, c("C; N", "N", "C"))
+  expect_true(all(is.na(z$review_first)))
+})
+
+test_that("shadow retains neutral acids for comparison without endorsing the exact salt", {
+  input <- tibble::tibble(
+    chemical = c("Phosphoric Acid Salt", "Phosphonic acid derivative", "Citric acid sodium salt", "Benzoic acid salt"),
+    registry = c("7664-38-2", "7664-38-2", "6132-04-3", "65-85-0"),
+    id = 1:4
+  )
+  forms <- tibble::tibble(
+    DTXSID = rep(paste0("DTXSID", 8000001:8000003), each = 3),
+    parent_col = rep(c("PREFERRED_NAME", "CASRN", "SMILES"), 3),
+    values = as.vector(rbind(
+      c("Phosphoric acid", "Citric acid", "Benzoic acid"),
+      unique(input$registry),
+      c("OP(O)(O)=O", "[Na+].OC(=O)CC(O)(CC([O-])=O)C(O)=O", NA_character_)
+    ))
+  )
+  out <- candidate_run(withr::local_tempdir(), input, forms, headless = TRUE)$candidate_evidence
+  expect_identical(out$original_row_id, 1:2)
+  expect_identical(out$cas_parent_candidate, c("DTXSID8000001", NA_character_))
+  expect_identical(out$cas_form_review, c("unspecified_salt", "family_mismatch"))
+  expect_true(all(is.na(out$review_first)))
+})
+
+test_that("shadow flags joined ingredient text from the original cell without splitting it", {
+  raw <- c(
+    "Phosphobutane-Tricarboxylic AcidPhosphobutane-Tricarboxylic AcidGlycerinGlycerin",
+    "EthanolWater",
+    "GlycerinGlycerin",
+    "Sodium chlorideSodium chlorite",
+    "Ethylene glycolEthylene glycol",
+    "WaterGlycerin",
+    "PolyethyleneGlycolMonooleate",
+    "AlcoholEthoxylate Surfactant",
+    "Bis(HexaMethylene TriaminePenta(Methylene Phosphonic Acid))",
+    "Sodium MetaborateTetrahydrate",
+    "MonoethanolamineBorate",
+    "SulfateCompound1",
+    "Polyethylene glycol",
+    "dimethylaminopropylamine",
+    "CaCl2"
+  )
+  input <- tibble::tibble(
+    chemical = raw,
+    registry = replace(rep("64-17-5", length(raw)), 6, NA_character_),
+    id = seq_along(raw)
+  )
+  forms <- tibble::tibble(
+    DTXSID = "DTXSID9000001",
+    parent_col = c("PREFERRED_NAME", "CASRN", "SMILES"),
+    values = c("Ethanol", "64-17-5", "CCO")
+  )
+  trial <- candidate_run(withr::local_tempdir(), input, forms, headless = TRUE)
+  out <- trial$candidate_evidence
+  expect_identical(out$original_name, raw[1:6])
+  expect_identical(out$joined_name, c("repeated", "joined", "repeated", "joined", "repeated", "joined"))
+  expect_true(all(is.na(out$review_first)))
 })

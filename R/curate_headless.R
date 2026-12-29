@@ -252,6 +252,7 @@ curate_headless <- function(
       site_alias_map = site_alias_map,
       ignored_identifier_cols = ignored_identifier_cols
     )
+    joined_names <- candidate_source_joins(state)
     state <- stage_clean(
       state,
       multi_analyte_resolutions = multi_analyte_resolutions,
@@ -299,7 +300,7 @@ curate_headless <- function(
     result$cas_evidence <- state$cas_evidence
     result$cas_shadow <- state$cas_shadow
     if (identical(getOption("concert.candidate_evidence"), "shadow")) {
-      result$candidate_evidence <- candidate_evidence_report(state)
+      result$candidate_evidence <- candidate_evidence_report(state, joined_names)
     }
     if (identical(getOption("concert.cas_only"), "shadow")) {
       result$cas_only_shadow <- cas_only_shadow_report(state)

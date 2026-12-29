@@ -1072,6 +1072,7 @@ curate_iterate <- function(
   }
 
   published <- NULL
+  joined_names <- NULL
   run <- function() {
     state <- stage_ingest(
       input_path = d$input_path,
@@ -1083,6 +1084,7 @@ curate_iterate <- function(
       site_alias_map = d$site_alias_map,
       ignored_identifier_cols = d$ignored_identifier_cols %||% character()
     )
+    joined_names <<- candidate_source_joins(state)
     state <- stage_clean(
       state,
       multi_analyte_resolutions = d$multi_analyte_resolutions,
@@ -1180,7 +1182,7 @@ curate_iterate <- function(
   }
   state$completion <- review_completion(state, pending)
   if (identical(getOption("concert.candidate_evidence"), "shadow")) {
-    state$candidate_evidence <- candidate_evidence_report(state)
+    state$candidate_evidence <- candidate_evidence_report(state, joined_names)
     readr::write_csv(state$candidate_evidence, file.path(out_dir, "candidate_evidence.csv"), na = "")
   }
   if (identical(getOption("concert.cas_only"), "shadow")) {

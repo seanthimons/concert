@@ -192,7 +192,9 @@ the local DSSTox database without downloading data or changing decisions.
 previous <- options(concert.candidate_evidence = "shadow")
 review <- concert::curate_iterate("output/loop/decisions.R")
 options(previous)
-subset(review$state$candidate_evidence, isotope_review | propose_reuse)
+subset(review$state$candidate_evidence,
+  isotope_review | propose_reuse | element_review |
+    !is.na(cas_form_review) | !is.na(joined_name))
 ```
 
 In the private `candidate_evidence.csv` (or `curate_headless()` result's
@@ -226,6 +228,14 @@ options(previous)
 subset(review$state$candidate_evidence, !is.na(chain_candidate))
 ```
 
+The shadow report checks original names for repeated or joined ingredients
+without splitting them. `name_missing_elements` and `cas_missing_elements`
+compare explicit alkyl, amino or triamine terms with both a discrete formula
+and structure. `cas_form_review` flags salt or acid-family conflicts. A
+`cas_parent_candidate` suggests a parent for inspection only. It cannot
+identify an exact salt or its counterion.
+
+FracFocus common names appear as `cas_linked` with zero independent votes.
 Compare `series_count` with `formulation_count` in `candidate_evidence.csv`.
 Each formulation must contain the full named range with matching CAS
 numbers, formulas and straight-chain structures. A `chain_candidate` is

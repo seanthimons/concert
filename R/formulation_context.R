@@ -41,6 +41,10 @@ formulation_evidence <- function(report, raw, input) {
   )
   j <- match(key, summary$pair)
   report <- dplyr::bind_cols(report, summary[j, setdiff(names(summary), c("pair", "complete"))])
+  # FracFocus fills IngredientCommonName from CAS history. It describes
+  # the claimed range but cannot independently confirm the supplied CAS.
+  report$common_name_provenance <- ifelse(!is_blank_text(report$common_name), "cas_linked", NA_character_)
+  report$common_name_votes <- rep(0L, nrow(report))
   report$chain_candidate <- ifelse(summary$complete[j] %in% TRUE & !report$protected, report$cas_id, NA_character_)
   report
 }
