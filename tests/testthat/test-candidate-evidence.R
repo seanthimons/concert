@@ -318,7 +318,7 @@ test_that("only complete, unambiguous formulations support carbon chain interpre
     source_pair_id = input$source_pair_id,
     formulation_id = "batch",
     ingredient_common_name = c("C11-14 n-alkanes, mixed", NA, NA, NA),
-    trade_name = "Solvent mix",
+    trade_name = strrep("Solvent mix", 4000),
     purpose = "carrier"
   )
   withr::local_options(concert.formulation_context = context)
@@ -330,6 +330,8 @@ test_that("only complete, unambiguous formulations support carbon chain interpre
   expect_identical(z$series_count, rep(1L, 4))
   expect_identical(z$formulation_count, rep(1L, 4))
   expect_identical(z$common_name[1], "C11-14 n-alkanes, mixed")
+  expect_true(all(nchar(z$trade_name) < 1024L))
+  expect_true(all(endsWith(z$trade_name, "...")))
   expect_true(all(is.na(z$review_first)))
 
   # A different source record from the same formulation must not inherit the series.
@@ -357,7 +359,12 @@ test_that("only complete, unambiguous formulations support carbon chain interpre
   report <- second$candidate_evidence
   expect_identical(report$series_count, c(1L, 1L, 1L, 1L, 0L))
   expect_true(all(is.na(report$chain_candidate[c(1, 2, 5)])))
-  options(concert.formulation_context = dplyr::mutate(context, trade_name = c("Unrelated", rep("Product", 3))))
+  options(
+    concert.formulation_context = dplyr::mutate(
+      context,
+      trade_name = paste0(trade_name, c("Unrelated", rep("Product", 3)))
+    )
+  )
   expect_warning(mixed <- candidate_run(dir, input, forms, headless = TRUE), "isotope_dtxsid")
   expect_identical(mixed$candidate_evidence$series_count, rep(0L, 4))
 })

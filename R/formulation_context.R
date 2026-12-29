@@ -26,7 +26,8 @@ formulation_evidence <- function(report, raw, input) {
   context$supported <- alkane_formulations(context, report, key)
   labels <- function(x) {
     x <- unique(x[!is_blank_text(x)])
-    if (length(x)) paste(sort(x), collapse = "; ") else NA_character_
+    # Preview only. Series checks above always compare the complete values.
+    if (length(x)) stringr::str_trunc(paste(sort(x), collapse = "; "), 512, ellipsis = "...") else NA_character_
   }
   summary <- dplyr::summarise(
     context,
