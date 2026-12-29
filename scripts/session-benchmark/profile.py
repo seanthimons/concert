@@ -41,9 +41,11 @@ def memory(path, key):
     return 0
 
 
-def profile(root, mode, rows, phase, limit):
+def profile(root, mode, rows, phase, limit, cache="rds"):
+    if phase not in ("cold", "warm", "append"):
+        raise ValueError(f"Unknown session phase {phase!r}")
     timings = root / (phase + ".tsv")
-    command = ["Rscript", "--vanilla", "scripts/session-benchmark/run.R", str(root), mode, str(rows), phase]
+    command = ["Rscript", "--vanilla", "scripts/session-benchmark/run.R", str(root), mode, str(rows), phase, cache]
     env = dict(os.environ, TMPDIR=str(root), OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
     for key in ("ctx_api_key", "CTX_API_KEY"):
         env.pop(key, None)
@@ -99,13 +101,14 @@ def main():
     parser.add_argument("mode", choices=["shiny", "headless"])
     parser.add_argument("rows", type=int)
     parser.add_argument("phases", nargs="*", default=["cold", "warm", "append"])
+    parser.add_argument("--cache", choices=["rds", "sqlite"], default="rds")
     parser.add_argument("--rss-mib", type=int, default=8704)
     args = parser.parse_args()
     root = args.work.resolve()
     os.umask(0o077)
     root.mkdir(parents=True, mode=0o700)
     for phase in args.phases:
-        profile(root, args.mode, args.rows, phase, args.rss_mib)
+        profile(root, args.mode, args.rows, phase, args.rss_mib, args.cache)
 
 
 if __name__ == "__main__":

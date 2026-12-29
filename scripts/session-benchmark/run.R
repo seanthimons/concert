@@ -1,7 +1,7 @@
 # Run under profile.py so memory and open, unlinked workbook files are sampled.
 source("scripts/session-benchmark/session.R")
 
-run_profile <- function(work, mode, rows, phase) {
+run_profile <- function(work, mode, rows, phase, cache = "rds") {
   root <- normalizePath(work, mustWork = TRUE)
   log <- file.path(root, paste0(phase, ".tsv"))
   stopifnot(!file.exists(log), phase %in% c("cold", "warm", "append"))
@@ -29,7 +29,17 @@ run_profile <- function(work, mode, rows, phase) {
     stamp("end")
     result
   }
-  result <- run_session(mode, input, root, measure)
+  if (cache == "sqlite") {
+    source("scripts/session-benchmark/sqlite.R", local = TRUE)
+    db <- measure("lookup_open", open_trial_db(file.path(root, "lookup.sqlite"), "cache", create = phase == "cold"))
+    result <- tryCatch(
+      with_cache_trial(db, run_session(mode, input, root, measure)),
+      finally = measure("lookup_close", DBI::dbDisconnect(db))
+    )
+  } else {
+    stopifnot(cache == "rds")
+    result <- run_session(mode, input, root, measure)
+  }
   stopifnot(result$rows == rows + append, result$conflicts == (rows + append) %/% 20L, result$first_key == "00000001")
   if (phase == "warm") {
     control <- jsonlite::read_json(file.path(root, "cold.json"))
@@ -45,5 +55,5 @@ run_profile <- function(work, mode, rows, phase) {
 
 if (sys.nframe() == 0L) {
   args <- commandArgs(TRUE)
-  run_profile(args[1], args[2], as.integer(args[3]), args[4])
+  run_profile(args[1], args[2], as.integer(args[3]), args[4], if (length(args) > 4) args[5] else "rds")
 }
