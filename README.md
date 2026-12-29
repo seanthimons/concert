@@ -292,6 +292,10 @@ why an ID was accepted or left blank, start with `identity_review.csv`.
 The optional JSON Lines ledger records individual review decisions over time.
 One row can have several ledger entries, and automatic matches may have none.
 
+To query a run or compare two runs in SQL, save an
+[optional read-only DuckDB snapshot](inst/skills/concert-curate/SKILL.md#optional-read-only-duckdb-snapshots)
+at an explicit path. The decision ledger stays unchanged.
+
 See the [working example for `_targets.R`](vignettes/headless-curation.Rmd#using-concert-with-targets)
 and the [guide to review evidence](vignettes/headless-curation.Rmd#review-evidence-and-accepted-identities).
 
