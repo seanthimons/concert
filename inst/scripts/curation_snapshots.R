@@ -7,7 +7,15 @@ analytical_db <- function(path = ":memory:", read_only = FALSE) {
     dbdir = path,
     read_only = read_only,
     shared_home = FALSE,
-    config = list(threads = "1", memory_limit = "1GB")
+    # The default spill directory is beside the database, shared by readers
+    # in different processes. Keep scratch space private and bounded.
+    config = list(
+      threads = "1",
+      memory_limit = "1GB",
+      temp_directory = tempfile("concert-spill-"),
+      max_temp_directory_size = "2GB",
+      autoinstall_known_extensions = "false"
+    )
   ))
 }
 

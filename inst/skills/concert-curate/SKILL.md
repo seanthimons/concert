@@ -18,7 +18,9 @@ If a file is missing or stale, regenerate it with the loop. Never parse Excel sh
 
 ## Optional read-only DuckDB snapshots
 
-Use a private, ignored directory on persistent local storage with hard-link support. Keep the ledger, decisions, input files and run lock. The snapshot is a historical record of a finished `curate_iterate()` call. A run with pending work can be inspected even when `done` is false. Record new choices in the usual decision workflow.
+Use a private, ignored directory on persistent local storage with hard-link support. Put the R session's temporary directory on local disk as well. The helper gives each process private scratch space, with a 1 GB DuckDB memory setting and up to 2 GB of spill space per database. Allow extra space for R and the files being written.
+
+Keep the ledger, decisions, input files and run lock. The snapshot is a historical record of a finished `curate_iterate()` call. A run with pending work can be inspected even when `done` is false. Record new choices in the usual decision workflow.
 
 Use the result returned by that call as `iteration`. Set `out_dir` and `decisions_path` to the paths used for that run. Set `key` to a unique, nonblank source column that remains stable across runs. Preserve leading zeros. Row positions cannot serve as keys. The writer stops if it cannot associate a pending or drift record with one source row. Use the decision revision the run read, or `0L` for an unnumbered legacy ledger.
 
