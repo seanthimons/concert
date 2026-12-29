@@ -58,6 +58,15 @@ as a timing result. Use a [SQLite online backup](https://sqlite.org/backup.html)
 for a live database. Never copy a live main file on its own or discard an
 unexamined journal.
 
+One additional failure was destructive on a **disposable copy**. Creating
+a new database at an apparently unused path discarded the orphaned WAL
+from that interruption. The prototype now reserves the name during
+initialization and refuses a main file, WAL, shared-memory file or rollback
+journal already at the target. Repeating the experiment left the WAL
+byte-identical and created no main file. If a creator dies, keep its
+reservation and [matching journals](https://sqlite.org/howtocorrupt.html)
+for investigation. Use a different directory for fresh work.
+
 ## Run publication and rollback
 
 The [standalone writer](../../../inst/scripts/curation_snapshots.R) builds

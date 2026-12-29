@@ -26,11 +26,20 @@ trial_write <- function(con, expr) {
 
 open_trial_db <- function(path, kind, create = FALSE) {
   id <- switch(kind, cache = 17501L, project = 17502L, stop("Unexpected database type"))
-  if (create && file.exists(path)) {
-    stop("Use a fresh path")
-  }
   if (numeric_version(RSQLite::rsqliteVersion()[["library"]]) < "3.51.3") {
     stop("Require the WAL-reset fix")
+  }
+  if (create) {
+    # Reserve the name across the existence check and schema commit. Opening a
+    # fresh main file can otherwise discard a stopped writer's recoverable WAL.
+    lock <- paste0(path, ".creating")
+    if (!dir.create(lock, mode = "0700", showWarnings = FALSE)) {
+      stop("Database initialization path unavailable or already reserved")
+    }
+    on.exit(unlink(lock, recursive = TRUE, expand = FALSE))
+    if (any(file.exists(paste0(path, c("", "-wal", "-shm", "-journal"))))) {
+      stop("Use a fresh path. Preserve existing database files and journals for recovery.")
+    }
   }
   con <- DBI::dbConnect(
     RSQLite::SQLite(),
@@ -38,7 +47,8 @@ open_trial_db <- function(path, kind, create = FALSE) {
     synchronous = "full",
     flags = if (create) RSQLite::SQLITE_RWC else RSQLite::SQLITE_RW
   )
-  on.exit(DBI::dbDisconnect(con))
+  ready <- FALSE
+  on.exit(if (!ready) DBI::dbDisconnect(con), add = TRUE, after = FALSE)
   RSQLite::sqliteSetBusyHandler(con, 125L)
   DBI::dbExecute(con, "PRAGMA foreign_keys = ON")
   if (create) {
@@ -57,7 +67,7 @@ open_trial_db <- function(path, kind, create = FALSE) {
     scalar_sql(con, "PRAGMA foreign_keys") == 1L,
     scalar_sql(con, "PRAGMA quick_check") == "ok"
   )
-  on.exit(NULL)
+  ready <- TRUE
   con
 }
 

@@ -1,5 +1,33 @@
 source("scripts/session-benchmark/sqlite.R")
 
+testthat::test_that("initialization preserves orphan journals and another creator's reservation", {
+  root <- withr::local_tempdir()
+  path <- file.path(root, "project.sqlite")
+  create <- function() {
+    db <- open_trial_db(path, "project", TRUE)
+    DBI::dbDisconnect(db)
+  }
+  marker <- charToRaw("preserve for recovery")
+  for (suffix in c("-wal", "-shm", "-journal")) {
+    part <- paste0(path, suffix)
+    writeBin(marker, part)
+    testthat::expect_error(create(), "fresh path")
+    testthat::expect_false(file.exists(path))
+    testthat::expect_identical(readBin(part, "raw", n = length(marker)), marker)
+    unlink(part)
+  }
+  lock <- paste0(path, ".creating")
+  stopifnot(dir.create(lock))
+  testthat::expect_error(create(), "reserved")
+  testthat::expect_true(dir.exists(lock))
+  testthat::expect_false(file.exists(path))
+  unlink(lock, recursive = TRUE)
+  create()
+  testthat::expect_false(dir.exists(lock))
+  testthat::expect_error(create(), "fresh path")
+  testthat::expect_false(dir.exists(lock))
+})
+
 testthat::test_that("cache hits, confirmed misses and failed refreshes stay scoped across restarts", {
   path <- withr::local_tempfile(fileext = ".sqlite")
   first <- open_trial_db(path, "cache", create = TRUE)
