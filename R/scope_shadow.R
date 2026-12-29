@@ -147,29 +147,42 @@ scope_form_evidence <- function(report) {
 
 # Query only the original substance. Desalted structures lose the evidence
 # this comparison needs. Opening a private read-only connection avoids installs.
-scope_original_forms <- function(ids) {
+scope_original_forms <- function(ids, alias_names = NULL) {
   path <- getOption("ComptoxR.dsstox_path", file.path(tools::R_user_dir("ComptoxR", "data"), "dsstox.duckdb"))
   if (!length(ids) || !file.exists(path)) {
     return(NULL)
   }
   con <- DBI::dbConnect(duckdb::duckdb(), dbdir = path, read_only = TRUE)
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
-  DBI::dbGetQuery(
+  forms <- DBI::dbGetQuery(
     con,
     "
     WITH forms AS (
       SELECT DTXSID, parent_col, min(d.values) AS form
       FROM dsstox d SEMI JOIN unnest($1::VARCHAR[]) AS t(id) ON d.DTXSID = t.id
-      WHERE parent_col IN ('SMILES', 'MOLECULAR_FORMULA', 'CASRN')
+      WHERE parent_col IN ('SMILES', 'MOLECULAR_FORMULA', 'CASRN', 'INCHIKEY')
       GROUP BY DTXSID, parent_col HAVING count(DISTINCT d.values) = 1
     )
     SELECT DTXSID AS dtxsid,
       max(form) FILTER (WHERE parent_col = 'SMILES') AS smiles,
       max(form) FILTER (WHERE parent_col = 'MOLECULAR_FORMULA') AS formula,
-      max(form) FILTER (WHERE parent_col = 'CASRN') AS casrn
+      max(form) FILTER (WHERE parent_col = 'CASRN') AS casrn,
+      max(form) FILTER (WHERE parent_col = 'INCHIKEY') AS inchikey
     FROM forms GROUP BY DTXSID",
     params = list(list(unname(ids)))
   )
+  if (is.null(alias_names)) {
+    return(forms)
+  }
+  aliases <- DBI::dbGetQuery(
+    con,
+    "
+    SELECT DISTINCT DTXSID, upper(d.values) AS label
+    FROM dsstox d SEMI JOIN unnest($1::VARCHAR[]) AS t(id) ON d.DTXSID = t.id
+    WHERE parent_col IN ('PREFERRED_NAME','IDENTIFIER') AND upper(d.values) IN (SELECT unnest($2::VARCHAR[]))",
+    params = list(list(ids), list(unique(toupper(alias_names))))
+  )
+  list(forms = forms, aliases = paste(aliases$DTXSID, aliases$label))
 }
 
 scope_ion_evidence <- function(report) {

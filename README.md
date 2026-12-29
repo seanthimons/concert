@@ -178,6 +178,26 @@ raise grouped review priority without changing identity. Supply optional
 or via `options(concert.cas_context = products)` with one row per
 `source_pair_id`. Keep product metadata private.
 
+Candidate evidence shadow mode compares competing IDs and checks isotope
+labels in both directions, including otherwise agreed matches. It reads
+the local DSSTox database without downloading data or changing decisions.
+
+```r
+previous <- options(concert.candidate_evidence = "shadow")
+review <- concert::curate_iterate("output/loop/decisions.R")
+options(previous)
+subset(review$state$candidate_evidence, isotope_review | propose_reuse)
+```
+
+In the private `candidate_evidence.csv` (or `curate_headless()` result's
+`candidate_evidence`), compare `name_score` and `cas_score`. Each gives
+two points for a verified supplied CAS, two for name or alias support
+(counted once), and one each for formula and original structure.
+`review_first` prioritizes inspection only. Check `relationship` and
+`isotope_review` before judging forms. Missing structures leave comparisons
+uncertain. `propose_reuse` estimates where one manual decision could cover
+repeated evidence within a run. `comparison_group` is diagnostic only.
+
 ### CompTox API key
 
 Curation queries the EPA CompTox APIs and needs a free key. Register at

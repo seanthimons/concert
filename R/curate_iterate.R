@@ -1179,6 +1179,10 @@ curate_iterate <- function(
     done <- FALSE
   }
   state$completion <- review_completion(state, pending)
+  if (identical(getOption("concert.candidate_evidence"), "shadow")) {
+    state$candidate_evidence <- candidate_evidence_report(state)
+    readr::write_csv(state$candidate_evidence, file.path(out_dir, "candidate_evidence.csv"), na = "")
+  }
   if (identical(getOption("concert.cas_only"), "shadow")) {
     state$cas_only_shadow <- cas_only_shadow_report(state)
     if (!is.null(state$cas_only_shadow)) {
