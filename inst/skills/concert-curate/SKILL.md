@@ -16,6 +16,73 @@ For an existing curation, start here. For a new dataset, follow Setup and Loop, 
 
 If a file is missing or stale, regenerate it with the loop. Never parse Excel sheets to build a mapping or as a fallback. Reserve the workbook for human review and Shiny restore.
 
+## Optional read-only DuckDB snapshots
+
+Use a private, ignored directory on persistent local storage with hard-link support. Keep the ledger, decisions, input files and run lock. The snapshot is a historical record of a finished `curate_iterate()` call. A run with pending work can be inspected even when `done` is false. Record new choices in the usual decision workflow.
+
+Use the result returned by that call as `iteration`. Set `out_dir` and `decisions_path` to the paths used for that run. Set `key` to a unique, nonblank source column that remains stable across runs. Preserve leading zeros. Row positions cannot serve as keys. The writer stops if it cannot associate a pending or drift record with one source row. Use the decision revision the run read, or `0L` for an unnumbered legacy ledger.
+
+```r
+store <- new.env()
+sys.source(system.file("scripts", "curation_snapshots.R", package = "concert", mustWork = TRUE), envir = store)
+receipt <- store$write_run_snapshot(
+  iteration, lock = file.path(out_dir, "run_lock.json"), decisions = decisions_path,
+  key = key, revision = decision_revision, run_id = "run-b",
+  path = file.path(out_dir, "run-b.duckdb")
+)
+stopifnot(identical(store$verify_snapshot(receipt$path), receipt))
+```
+
+Use a unique final name per run. The writer checks file hashes, stages privately, checkpoints, closes and verifies the file, then publishes without replacement. Retry the same inputs and revision at the same path after an interrupted publication. A conflict requires investigation. Never open a private build. Keep the receipt separately and compare its file checksum before trusting a copy.
+
+Every table carries `run_id`. `"rows"` holds resolution state and accepted identity. Join review tables on `run_id` and `source_key`. `snapshot_row` records order within a physical table. `candidates` includes direct lookups and normalized suggestions, with source attribution. `evidence` exposes non-null identity fields in long form. A candidate alone never establishes acceptance. `decisions_applied` describes recorded choices, flags and overrides. `table_checks` lists available tables, row counts and checksums. Optional tables include `raw`, `clean`, `cleaned`, `cleaning_audit`, `harmonized`, `harmonization_audit`, `toxval`, `review_evidence` and diagnostic reports.
+
+Use a fresh DuckDB connection from the project root. Replace the two paths and sample key with your own. The first query returns the full run lock, including reference versions and input checksums. The last query compares accepted IDs, consensus IDs and status across runs.
+
+```sql
+ATTACH 'output/run-a.duckdb' AS prior (READ_ONLY);
+ATTACH 'output/run-b.duckdb' AS current_run (READ_ONLY);
+
+SELECT run_id, done, decision_revision, row_count, pending_count, recovery_count,
+       source_key_column, source_sha256, run_lock
+FROM current_run.runs;
+
+SELECT c.source_key, c.source, c.query, c.cid, c.dtxsid, c.role, r.accepted_dtxsid
+FROM current_run.candidates c
+JOIN current_run."rows" r USING (run_id, source_key)
+WHERE c.source_key = '00001' ORDER BY c.source, c.dtxsid;
+
+SELECT field, value FROM current_run.evidence WHERE source_key = '00001' ORDER BY field;
+SELECT * FROM current_run.decisions_applied WHERE source_key = '00001';
+SELECT source_key, row_index, pending_type FROM current_run.pending ORDER BY source_key;
+SELECT source_key, reason, changed_columns FROM current_run.drift ORDER BY source_key;
+SELECT * FROM current_run.recovery ORDER BY snapshot_row;
+
+SELECT coalesce(a.source_key, b.source_key) AS source_key,
+       CASE WHEN a.source_key IS NULL THEN 'added'
+            WHEN b.source_key IS NULL THEN 'removed' ELSE 'changed' END AS change,
+       a.consensus_status AS old_status, b.consensus_status AS new_status,
+       a.accepted_dtxsid AS old_id, b.accepted_dtxsid AS new_id,
+       a.consensus_dtxsid AS old_consensus, b.consensus_dtxsid AS new_consensus
+FROM prior."rows" a FULL OUTER JOIN current_run."rows" b USING (source_key)
+WHERE a.source_key IS NULL OR b.source_key IS NULL
+   OR a.accepted_dtxsid IS DISTINCT FROM b.accepted_dtxsid
+   OR a.consensus_status IS DISTINCT FROM b.consensus_status
+   OR a.consensus_dtxsid IS DISTINCT FROM b.consensus_dtxsid
+ORDER BY 1;
+```
+
+For one project, pass receipts newest first to `store$snapshot_archive_candidates(receipts, keep = 2L, protected = protected_ids)`. Include the current run, pinned baselines and open readers in `protected_ids`. The planner skips unfinished runs and outstanding recovery work. It cannot discover active readers independently. It never deletes files.
+
+For an eligible receipt, verify its original checksum, then write a new archive directory. Store the returned manifest SHA-256 separately. Restore to a fresh filename and compare against the original before considering retirement. Keep decision history independently of analytical retention.
+
+```r
+stopifnot(identical(store$verify_snapshot(older$path), older))
+archive <- store$archive_snapshot(older$path, archive_dir)
+restored <- store$restore_snapshot(archive$path, archive$sha256, restored_path)
+stopifnot(store$check_restoration(older$path, restored$path))
+```
+
 ## Setup
 
 For a pinned project, set `export CONCERT_SKIP_INSTALL=1` before invoking the runner, including during setup. Otherwise it tries to install the latest release on every invocation and falls back to the installed version if installation fails.
