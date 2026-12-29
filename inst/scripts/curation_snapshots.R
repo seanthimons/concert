@@ -8,7 +8,7 @@ analytical_db <- function(path = ":memory:", read_only = FALSE) {
     read_only = read_only,
     shared_home = FALSE,
     # The default spill directory is beside the database, shared by readers
-    # in different processes. Keep scratch space private and bounded.
+    # in different processes. Give each connection its own local directory.
     config = list(
       threads = "1",
       memory_limit = "1GB",
@@ -678,18 +678,36 @@ restore_snapshot <- function(archive, manifest_sha256, path) {
   publish_snapshot(path, meta$run[[1]]$content_sha256, build)
 }
 
-# Both physical copies have passed full column-by-column verification. Also
-# compare the derived views as multisets so repeated candidates are counted.
+# Compare exact multiplicities, including duplicate candidates and NULLs.
+# Two whole-view EXCEPT ALL operations spill several GiB for 1M input rows.
+check_restored_views <- function(db) {
+  compare <- function(table, where = "") {
+    name <- sql_name(db, table)
+    diff <- paste0(
+      "SELECT * EXCLUDE (balance) FROM (SELECT *, 1 AS balance FROM prior.",
+      name,
+      where,
+      " UNION ALL SELECT *, -1 AS balance FROM current_run.",
+      name,
+      where,
+      ") GROUP BY ALL HAVING sum(balance) <> 0 LIMIT 1"
+    )
+    if (nrow(DBI::dbGetQuery(db, diff))) stop("Restored view changed: ", table)
+  }
+  compare("candidates")
+  # Both physical checks verify these ordinals are contiguous and identical.
+  # Filter before expanding the wide evidence rows into individual values.
+  n <- DBI::dbGetQuery(db, "SELECT row_count FROM prior.runs")$row_count
+  batch <- 32768L
+  for (first in seq.int(1L, n, by = batch)) {
+    compare("evidence", sprintf(" WHERE snapshot_row BETWEEN %d AND %d", first, min(n, first + batch - 1L)))
+  }
+  TRUE
+}
+
 check_restoration <- function(before, after) {
   stopifnot(identical(verify_snapshot(before)$content, verify_snapshot(after)$content))
   db <- attach_snapshots(before, after)
   on.exit(DBI::dbDisconnect(db, shutdown = TRUE))
-  for (table in c("candidates", "evidence")) {
-    name <- sql_name(db, table)
-    a <- paste0("SELECT * FROM prior.", name)
-    b <- paste0("SELECT * FROM current_run.", name)
-    diff <- paste0("(", a, " EXCEPT ALL ", b, ") UNION ALL (", b, " EXCEPT ALL ", a, ") LIMIT 1")
-    if (nrow(DBI::dbGetQuery(db, diff))) stop("Restored view changed: ", table)
-  }
-  TRUE
+  check_restored_views(db)
 }

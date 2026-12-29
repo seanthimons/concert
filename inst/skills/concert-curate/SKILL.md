@@ -18,7 +18,7 @@ If a file is missing or stale, regenerate it with the loop. Never parse Excel sh
 
 ## Optional read-only DuckDB snapshots
 
-Use a private, ignored directory on persistent local storage with hard-link support. Put the R session's temporary directory on local disk as well. The helper gives each process private scratch space, with a 1 GB DuckDB memory setting and up to 2 GB of spill space per database. Allow extra space for R and the files being written.
+Use a private, ignored directory on persistent local storage with hard-link support. Put the R session's temporary directory on local disk as well. Each connection gets private scratch space. The helper sets DuckDB's memory limit to 1 GB and its temporary directory limit to 2 GB. Peak process memory and allocated disk space can exceed these settings. Check free space before a large build or restoration, including space for R, the original, the archive and the restored copy.
 
 Keep the ledger, decisions, input files and run lock. The snapshot is a historical record of a finished `curate_iterate()` call. A run with pending work can be inspected even when `done` is false. Record new choices in the usual decision workflow.
 

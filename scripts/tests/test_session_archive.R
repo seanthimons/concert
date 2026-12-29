@@ -18,6 +18,24 @@ testthat::test_that("a verified archive reproduces the complete SQL comparison a
   testthat::expect_true(check_restoration(b$path, restored$path))
 })
 
+testthat::test_that("view comparisons count duplicates with NULLs and check the last partial batch", {
+  db <- analytical_db()
+  withr::defer(DBI::dbDisconnect(db, shutdown = TRUE))
+  exec <- function(sql) DBI::dbExecute(db, sql)
+  exec("ATTACH ':memory:' AS prior")
+  exec("ATTACH ':memory:' AS current_run")
+  exec("CREATE TABLE prior.runs AS SELECT 32769 AS row_count")
+  exec("CREATE TABLE prior.candidates AS SELECT '0001' AS source_key, NULL::VARCHAR AS query FROM range(2)")
+  exec("CREATE TABLE current_run.candidates AS SELECT * FROM prior.candidates LIMIT 1")
+  exec("CREATE TABLE prior.evidence AS SELECT * FROM (VALUES (1, 'a'), (32769, 'b')) AS t(snapshot_row, value)")
+  exec("CREATE TABLE current_run.evidence AS SELECT * FROM prior.evidence")
+  testthat::expect_error(check_restored_views(db), "candidates")
+  exec("INSERT INTO current_run.candidates SELECT * FROM prior.candidates LIMIT 1")
+  testthat::expect_true(check_restored_views(db))
+  exec("UPDATE current_run.evidence SET value = 'changed' WHERE snapshot_row = 32769")
+  testthat::expect_error(check_restored_views(db), "evidence")
+})
+
 testthat::test_that("missing or corrupt tables and invalid manifests cannot be restored", {
   root <- withr::local_tempdir()
   a <- do.call(write_run_snapshot, fixture_snapshot(root, "safe"))
