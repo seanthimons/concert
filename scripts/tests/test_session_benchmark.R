@@ -1,0 +1,31 @@
+# Source from the project root with the release build on .libPaths().
+source("scripts/session-benchmark/session.R")
+
+testthat::test_that("fixed responses preserve source keys and leave conflicting candidates available", {
+  root <- withr::local_tempdir()
+  path <- file.path(root, "sample.csv")
+  write_session_input(path, 100L)
+  first <- run_session("headless", path, root)
+  testthat::expect_equal(first$rows, 100L)
+  testthat::expect_equal(first$conflicts, 5L)
+  testthat::expect_identical(first$first_key, "00000001")
+  testthat::expect_gt(first$lookups, 0L)
+  testthat::expect_true(file.exists(file.path(root, "session.xlsx")))
+  warm <- run_session("headless", path, root)
+  testthat::expect_identical(first$identity, warm$identity)
+  testthat::expect_equal(warm$lookups, 0L)
+})
+
+testthat::test_that("the installed Shiny app and headless stages agree on the synthetic candidates", {
+  root <- withr::local_tempdir()
+  path <- file.path(root, "sample.csv")
+  write_session_input(path, 1020L)
+  app <- run_session("shiny", path, root)
+  testthat::expect_equal(app$rows, 1020L)
+  testthat::expect_equal(app$conflicts, 51L)
+  testthat::expect_equal(app$page, 25L)
+  testthat::expect_equal(app$groups, 1000L)
+  testthat::expect_gt(file.size(file.path(root, "session.xlsx")), 0L)
+  script <- run_session("headless", path, root)
+  testthat::expect_identical(app$identity, script$identity)
+})
