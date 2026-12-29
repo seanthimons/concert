@@ -1,0 +1,153 @@
+# Combine only complete, independently checked triples from profile.py.
+# No paths, chemical data, package logs or test fixtures enter these reports.
+session_phase <- function(root, mode, rows, variant, trial, phase) {
+  directory <- file.path(root, paste(mode, rows, variant, trial, sep = "-"))
+  path <- function(extension) file.path(directory, paste0(phase, extension))
+  if (!file.exists(path(".verified.json"))) {
+    stop("Unverified phase: ", directory, "/", phase)
+  }
+  receipt <- jsonlite::read_json(path(".verified.json"))
+  result <- jsonlite::read_json(path(".json"))
+  stages <- utils::read.csv(path(".csv"))
+  samples <- utils::read.csv(path(".samples"), header = FALSE, col.names = c("time", "rss", "disk", "wal"))
+  workflow <- c(
+    "upload",
+    if (mode == "shiny") c("tag", "preflight"),
+    "clean",
+    "curate",
+    "review",
+    "harmonize",
+    "export"
+  )
+  if (variant %in% c("sqlite", "both")) {
+    workflow <- c("lookup_open", workflow, "lookup_close")
+  }
+  added <- if (phase == "append") 100L else 0L
+  stopifnot(
+    identical(stages$stage, workflow),
+    all(stages$status == "ok"),
+    all(stages$mode == mode),
+    all(stages$rows == rows),
+    all(stages$phase == phase),
+    all(stages$elapsed >= 0),
+    all(stages$cpu >= 0),
+    nrow(samples) > 0,
+    result$rows == rows + added,
+    result$conflicts == result$rows %/% 20L,
+    result$first_key == "00000001",
+    result$lookups == switch(phase, cold = 3950L, warm = 0L, append = 395L),
+    receipt$xlsx_bytes > 0L,
+    receipt$parquet_bytes > 0L
+  )
+  if (mode == "shiny") {
+    stopifnot(result$groups == 1000L + added, result$page == 25L)
+  }
+  hashes <- c(result$identity, result$audit, result$toxval, receipt$parquet_sha256)
+  stopifnot(length(hashes) == 4L, all(grepl("^[0-9a-f]{64}$", hashes)))
+  before <- seq_len(match("review", workflow))
+  summary <- data.frame(
+    mode,
+    rows,
+    variant,
+    trial,
+    phase,
+    records = result$rows,
+    lookup_keys = result$lookups,
+    first_s = round(sum(stages$elapsed[before]), 3),
+    first_cpu_s = round(sum(stages$cpu[before]), 3),
+    total_s = round(sum(stages$elapsed), 3),
+    total_cpu_s = round(sum(stages$cpu), 3),
+    process_s = round(diff(range(samples$time)), 3),
+    rss_mib = round(max(stages$rss_mib, samples$rss), 2),
+    disk_mib = round(max(stages$disk_mib, samples$disk), 2),
+    wal_bytes = max(samples$wal),
+    xlsx_bytes = receipt$xlsx_bytes,
+    parquet_bytes = receipt$parquet_bytes
+  )
+  parity <- data.frame(
+    mode,
+    rows,
+    phase,
+    identity = result$identity,
+    audit = result$audit,
+    toxval = result$toxval,
+    exported = receipt$parquet_sha256
+  )
+  list(summary = summary, stages = cbind(variant, trial, stages), parity = parity)
+}
+
+session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3) {
+  grid <- expand.grid(
+    mode = c("headless", "shiny"),
+    rows = sizes,
+    variant = c("release", "sqlite", "vectorized", "both"),
+    trial = trials,
+    phase = c("cold", "warm", "append"),
+    stringsAsFactors = FALSE
+  )
+  grid <- grid[grid$mode == "shiny" | grid$variant %in% c("release", "sqlite"), ]
+  measurements <- lapply(seq_len(nrow(grid)), function(i) do.call(session_phase, c(list(root), as.list(grid[i, ]))))
+  collect <- function(name) do.call(rbind, lapply(measurements, "[[", name))
+  checks <- unique(collect("parity"))
+  # A mode-specific source label is retained in the release ToxVal export.
+  # Require full equality within mode and common identities/audits across modes.
+  if (
+    anyDuplicated(checks[c("mode", "rows", "phase")]) ||
+      anyDuplicated(unique(checks[c("rows", "phase", "identity", "audit")])[c("rows", "phase")])
+  ) {
+    stop("Release parity failed")
+  }
+  cold <- checks[checks$phase == "cold", setdiff(names(checks), "phase")]
+  warm <- checks[checks$phase == "warm", names(cold)]
+  if (!identical(as.list(cold), as.list(warm))) {
+    stop("Warm replay changed")
+  }
+  list(runs = collect("summary"), stages = collect("stages"), checks = checks)
+}
+
+# The final append export remains on disk. Check every column against the
+# other workflow and recompute both sets of source-dependent hashes.
+compare_session_exports <- function(root, rows) {
+  load_table <- function(mode) {
+    directory <- file.path(root, paste(mode, rows, "release", 1L, sep = "-"))
+    path <- file.path(directory, "session_toxval.parquet")
+    receipt <- jsonlite::read_json(file.path(directory, "append.verified.json"))
+    stopifnot(identical(digest::digest(file = path, algo = "sha256"), receipt$parquet_sha256))
+    arrow::read_parquet(path, as_data_frame = FALSE)
+  }
+  batch <- function(data, start, label) {
+    df <- as.data.frame(data$Slice(start, min(50000L, nrow(data) - start)))
+    stopifnot(all(df$source == label), identical(df$source_hash, concert:::generate_source_hash(df)))
+    df[setdiff(names(df), c("source", "source_hash"))]
+  }
+  headless <- load_table("headless")
+  shiny <- load_table("shiny")
+  stopifnot(
+    nrow(headless) == rows + 100L,
+    identical(dim(headless), dim(shiny)),
+    identical(names(headless), names(shiny)),
+    all(c("source", "source_hash") %in% names(headless))
+  )
+  for (offset in seq.int(0L, nrow(headless) - 1L, by = 50000L)) {
+    stopifnot(identical(batch(headless, offset, "input"), batch(shiny, offset, "input.csv")))
+  }
+  invisible(TRUE)
+}
+
+write_session_report <- function(root, out, sizes = c(100000L, 1000000L), trials = 1:3) {
+  result <- session_summary(root, sizes, trials)
+  for (n in sizes) {
+    compare_session_exports(root, n)
+  }
+  stopifnot(dir.create(out, recursive = TRUE))
+  for (name in names(result)) {
+    utils::write.csv(result[[name]], file.path(out, paste0(name, ".csv")), row.names = FALSE)
+  }
+  invisible(result)
+}
+
+if (sys.nframe() == 0L) {
+  args <- commandArgs(TRUE)
+  stopifnot(length(args) == 2L)
+  write_session_report(args[1], args[2])
+}
