@@ -32,7 +32,7 @@ A row is listed when any of these holds:
 \itemize{
 \item WQX name evidence conflicts with the DTXSID candidates;
 \item a CAS hit conflicts with an exact Name hit or another match for an
-isomer or technical grade;
+isomer, technical grade, chemical form or family;
 \item the accepted candidate's preferred name has token Jaccard similarity below
 0.5 with the input name, or either name is missing
 (see \code{\link[=name_token_similarity]{name_token_similarity()}});

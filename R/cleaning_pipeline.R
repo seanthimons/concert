@@ -7,6 +7,17 @@
 # - build_audit_trail: Compare two dataframes and record changes
 # - run_cleaning_pipeline: Orchestrate cleaning steps with audit trail
 
+append_cleaning_flag <- function(existing, new_flag) {
+  # Match a whole semicolon-delimited flag, including row-specific qualifiers.
+  flags <- paste0(";", gsub("\\s*;\\s*", ";", existing), ";")
+  present <- stringr::str_detect(flags, stringr::fixed(paste0(";", new_flag, ";")))
+  dplyr::case_when(
+    is.na(existing) | existing == "" ~ new_flag,
+    present ~ existing,
+    TRUE ~ paste0(existing, "; ", new_flag)
+  )
+}
+
 # Stock-notation oxidation states (IUPAC Red Book IR-5.4.2.2): 0, -IV..-I, I..IX.
 # +IX ([IrO4]+) is the highest known; X+ is never an oxidation state. Minus may be
 # ASCII "-" or U+2212. Optional element prefix like "Cr III". Case-sensitive;
@@ -48,25 +59,79 @@ is_identity_qualifier <- function(content) {
   identity_content <- stringr::str_remove_all(normalized, PCB_REPORTING_BASIS_PATTERN)
   stringr::str_detect(identity_content, IDENTITY_QUALIFIER_PATTERN) |
     stringr::str_detect(content, ISOMER_OR_GRADE_PATTERN) |
+    stringr::str_detect(normalized, "^\\d*[EZRS](?:,\\d*[EZRS])*$") |
     stringr::str_detect(normalized, LOCANT_PATTERN) |
     stringr::str_detect(normalized, CHARGE_PATTERN)
 }
 
+# Shared by enclosure, split and review checks. Keep scope in the source
+# name so exact searches and review evidence use the same complete query.
+CARBON_RANGE_PATTERN <- r"((?i)\bc\s*-?\s*\d{1,2}\s*(?:-|to)\s*(?:c\s*-?\s*)?\d{1,2}\b(?!\s*,\s*\d+\s*-[a-z]))"
+RATIO_PATTERN <- r"(\b\d+(?:\s*:\s*\d+)+\b)"
+FAMILY_PATTERN <- r"((?i)\b(?:compounds|oxides|salts|(?:and|or) (?:its |their )?(?:\w+ )?(?:derivatives|esters))\b)"
+HYDRATE_PATTERN <- r"((?i)\b(?:anhydrous|(?:hemi|mono|di|tri|tetra|penta|hexa|hepta|octa|nona|deca|dodeca)?hydrate[ds]?)\b)"
+SALT_SUFFIX <- paste(
+  c(
+    "hydrogen fumarate",
+    "acid tartrate",
+    "hydrochloride",
+    "hydrobromide",
+    "methanesulfonate",
+    "sulphate",
+    "sulfate",
+    "embonate",
+    "pamoate",
+    "mesylate",
+    "maleate",
+    "lactate",
+    "tartrate",
+    "fumarate",
+    "phosphate",
+    "citrate",
+    "acetate",
+    "chloride",
+    "bromide",
+    "sodium",
+    "potassium"
+  ),
+  collapse = "|"
+)
+HYDROHALIDE_PATTERN <- r"((?i)\b(?:di|tri)?hydro(?:chloride|bromide)\b)"
+COUNTERION_PATTERN <- r"((?i)\b(?:di|tri|tetra)?(?:sodium|potassium|lithium|magnesium|calcium|ammonium)\b)"
+SALT_PATTERN <- paste0("(?i)\\b(?:salt|", SALT_SUFFIX, ")\\b|", HYDROHALIDE_PATTERN)
+# A counterion can be a form on its own. A complete alternate name
+# containing it, such as (Hydrogen Chloride), is still an alias.
+ENCLOSED_SALT <- paste0("(?i)^(?:", SALT_SUFFIX, ")$|\\bsalt\\b|", HYDROHALIDE_PATTERN)
+FORM_PATTERN <- paste(c(HYDRATE_PATTERN, ENCLOSED_SALT, r"((?i)\bfree[- ](?:base|acid)\b)"), collapse = "|")
+SCOPE_PATTERN <- paste(c(FAMILY_PATTERN, CARBON_RANGE_PATTERN, RATIO_PATTERN, FORM_PATTERN), collapse = "|")
+REVIEW_SCOPE_PATTERN <- paste(SCOPE_PATTERN, SALT_PATTERN, sep = "|")
+FORM_FRAGMENT <- paste0("^(?:", SCOPE_PATTERN, "|(?i:[a-z-]+ salt))$")
+
 # Preserve reporting-basis text without asserting individual-congener identity.
 # Any recognized token protects the whole enclosure, including annotation text.
+COMPOSITION_PATTERN <- r"((?i)\b(?:petroleum|naphtha|hydrotreated|hydrocracked|dewaxed|refined|paraffinic|naphthenic|cracked|fraction|crystalline|amorphous|copolymer|ethoxylated|propoxylated|mineral oil)\b)"
+
 is_protected_enclosure <- function(content) {
   is_identity_qualifier(content) |
+    stringr::str_detect(content, SCOPE_PATTERN) |
+    (stringr::str_detect(content, COMPOSITION_PATTERN) & !stringr::str_detect(content, r"([()\[\]])")) |
     stringr::str_detect(content, PCB_REPORTING_BASIS_PATTERN)
 }
 
 # Enclosure glued to the name (no space) is nomenclature, e.g. Cyclo(L-Phe-L-Pro),
 # bis(2-chloroaniline); glued acronyms and plural markers are annotations:
 # acid(PFPeA), Polymer(s).
-# ponytail: letters-only content with 2+ capitals counts as an acronym, so a
-# glued all-caps nomenclature fragment would be stripped; add exceptions if seen.
-is_attached_nomenclature <- function(base, content) {
+is_nomenclature <- function(base, content) {
   acronym <- grepl("^(?=(?:[^A-Z]*[A-Z]){2})[A-Za-z]+$", content, perl = TRUE)
-  stringr::str_detect(base, "\\S$") & !acronym & content != "s"
+  attached <- stringr::str_detect(base, "\\S$") & !acronym & content != "s"
+  multiplier <- stringr::str_detect(base, "(?i)\\b(?:bis|tris|tetrakis|poly)\\s*$")
+  # Chemical roots can continue after yl, e.g. phenylhydrazine or acrylic.
+  yl <- stringr::str_detect(content, "(?i)[a-z]yl")
+  annotation <- stringr::str_detect(
+    content,
+    "(?i)\\b(?:density|probably|average|combination|alias|style|reagent|listed below|not disclosed)\\b"
+  )
+  !annotation & (attached | (multiplier & !(acronym & nchar(content) <= 5L)) | yl)
 }
 
 #' Clean text field by stripping whitespace and punctuation artifacts
@@ -176,44 +241,10 @@ remap_audit_to_parent <- function(audit_slice, parent_map) {
     return(audit_slice)
   }
 
-  # Pre-allocate vectors (avoids O(n^2) growing-list pattern per CLAUDE.md guardrail)
-  all_row_ids <- integer()
-  all_fields <- character()
-  all_steps <- character()
-  all_originals <- character()
-  all_news <- character()
-  all_reasons <- character()
-
-  for (i in seq_len(nrow(audit_slice))) {
-    slice_pos <- as.character(audit_slice$row_id[i])
-    parent_indices <- parent_map[[slice_pos]]
-
-    if (is.null(parent_indices) || length(parent_indices) == 0) {
-      next
-    }
-
-    n_expand <- length(parent_indices)
-
-    all_row_ids <- c(all_row_ids, parent_indices)
-    all_fields <- c(all_fields, rep(audit_slice$field[i], n_expand))
-    all_steps <- c(all_steps, rep(audit_slice$step[i], n_expand))
-    all_originals <- c(all_originals, rep(audit_slice$original_value[i], n_expand))
-    all_news <- c(all_news, rep(audit_slice$new_value[i], n_expand))
-    all_reasons <- c(all_reasons, rep(audit_slice$reason[i], n_expand))
-  }
-
-  result <- tibble::tibble(
-    row_id = all_row_ids,
-    field = all_fields,
-    step = all_steps,
-    original_value = all_originals,
-    new_value = all_news,
-    reason = all_reasons
-  )
-
-  # Type safety assertion (PERF-02 companion: row_id must be integer)
-  stopifnot(is.integer(result$row_id))
-
+  parents <- parent_map[as.character(audit_slice$row_id)]
+  rows <- rep(seq_along(parents), lengths(parents))
+  result <- audit_slice[rows, , drop = FALSE]
+  result$row_id <- as.integer(unlist(parents, use.names = FALSE))
   result
 }
 
@@ -265,14 +296,7 @@ dedup_step <- function(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5)
   # Use split() + match() to build in O(n) rather than O(n*m) with which() per key.
   parent_row_ids <- if ("original_row_id" %in% names(df)) as.integer(df$original_row_id) else seq_len(nrow(df))
   key_to_unique_pos <- match(key_vec, unique_keys) # integer position in unique_keys for each parent row
-  groups <- split(seq_along(key_vec), key_to_unique_pos) # O(n): group parent indices by unique position
-  parent_map <- stats::setNames(
-    lapply(as.character(seq_along(unique_keys)), function(pos) {
-      idx <- groups[[pos]]
-      if (is.null(idx)) integer(0L) else parent_row_ids[idx]
-    }),
-    as.character(seq_along(unique_keys))
-  )
+  parent_map <- split(parent_row_ids, key_to_unique_pos)
 
   # Run step on unique slice only. Step functions may write audit row IDs from
   # original_row_id, so use slice-local lineage during the deduped call and
@@ -298,7 +322,6 @@ dedup_step <- function(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5)
   # Remap cleaned_data: broadcast only the columns that the step actually changed
   # or added back into the original df, preserving all non-key columns (state,
   # value, unit, etc.) per original parent row.
-  key_to_unique_idx <- match(key_vec, unique_keys)
 
   orig_col_names <- names(df_unique)
   result_col_names <- names(result$cleaned_data)
@@ -314,7 +337,7 @@ dedup_step <- function(step_fn, df, ..., dedup_cols, uniqueness_threshold = 0.5)
   df_remapped <- df
 
   for (col in cols_to_broadcast) {
-    df_remapped[[col]] <- result$cleaned_data[[col]][key_to_unique_idx]
+    df_remapped[[col]] <- result$cleaned_data[[col]][key_to_unique_pos]
   }
 
   # Remap audit trail: expand slice row IDs to all matching parent rows
@@ -567,7 +590,7 @@ precheck_isotope_shortcodes <- function(df, name_cols, isotope_lookup) {
 #' Single source of truth shared by \code{precheck_multi_analyte()},
 #' \code{flag_multi_analyte()}, and \code{suggest_multi_analyte_parts()} so the
 #' three stay in lockstep. Matches naked \code{ + } (not in parens) and
-#' \code{ and } anywhere, plus \code{ & } and \code{ / } only when the separator
+#' \code{ and } except salt-family phrases, plus \code{ & } and \code{ / } only when the separator
 #' is not inside a parenthetical group -- so "endosulfan (alpha & beta)" is left
 #' intact while "acetone & ethanol" and "toluene / benzene" split. All
 #' separators require flanking whitespace, which excludes units and ratios such
@@ -575,7 +598,7 @@ precheck_isotope_shortcodes <- function(df, name_cols, isotope_lookup) {
 #' @return Single Perl-compatible regex string.
 #' @keywords internal
 multi_analyte_separator_pattern <- function() {
-  "(?<!\\()\\s\\+\\s(?!\\))|(?i)\\s+and\\s+|\\s&\\s(?![^()]*\\))|\\s/\\s(?![^()]*\\))"
+  "(?<!\\()\\s\\+\\s(?!\\))|(?i)\\s+and\\s+(?!(?:its |their )?(?:\\w+ )?salts\\b)|\\s&\\s(?![^()]*\\))|\\s/\\s(?![^()]*\\))"
 }
 
 # Conservative extra detection for three or more unspaced chemical-name parts.
@@ -816,6 +839,13 @@ normalize_cas_fields <- function(df, tag_map) {
   # returns NA for delimiter-combined values, so split those into generated CASRN
   # columns before canonical normalization.
   for (col_name in cas_cols) {
+    # Only repair spreadsheet spacing and punctuation in a dedicated CAS
+    # field with recognizable separators, never in a free-text name.
+    value <- as.character(df[[col_name]])
+    compact <- gsub("[[:space:]*]", "", value)
+    repair <- grepl("^[0-9]{2,}[-.][0-9]\\.?[0-9][-.][0-9]$", compact)
+    value[repair] <- gsub(".", "", compact[repair], fixed = TRUE)
+    df[[col_name]] <- value
     extracted <- extract_cas(df[[col_name]])
     if (!is.list(extracted)) {
       extracted <- as.list(extracted)
@@ -827,6 +857,17 @@ normalize_cas_fields <- function(df, tag_map) {
     })
 
     cas_counts <- lengths(extracted)
+    # A separately labelled CAS can share a field with a grade or product number.
+    labelled <- which(
+      cas_counts == 1L &
+        grepl("\\bCAS", value, ignore.case = TRUE, perl = TRUE) &
+        !grepl("^\\s*NO[ _-]*CAS", value, ignore.case = TRUE, perl = TRUE)
+    )
+    if (length(labelled)) {
+      number <- stringr::str_match(value[labelled], paste0(cas_label_pattern, "([0-9-]{5,12})\\b"))[, 2]
+      found <- which(as_cas(number) == unlist(extracted[labelled], use.names = FALSE))
+      df[[col_name]][labelled[found]] <- number[found]
+    }
     if (!any(cas_counts > 1)) {
       next
     }
@@ -924,7 +965,8 @@ normalize_cas_fields <- function(df, tag_map) {
 #'
 #' Uses extract_cas() to find CAS-RNs embedded in Name/Other columns.
 #' Extracted CAS values are placed in new `cas_extract_{source}` columns.
-#' Source text is stripped of the CAS pattern.
+#' Source text is stripped of the CAS pattern. Labelled model and product
+#' codes stay intact. Existing extracted evidence is retained on repeat runs.
 #'
 #' @param df Dataframe with tagged columns
 #' @param tag_map Named list mapping column names to types ("CASRN", "Name", "Other")
@@ -962,53 +1004,41 @@ rescue_cas_from_text <- function(df, tag_map) {
 
   # Process each non-CASRN column
   for (col_name in non_cas_cols) {
-    # Extract CAS from this column
-    extracted_cas <- extract_cas(df[[col_name]])
+    # Keep the first valid CAS as before.
+    extracted_cas <- vapply(extract_cas(df[[col_name]]), `[`, character(1), 1L)
 
-    # extract_cas returns a list column - need to unlist
-    # Convert list to character vector
-    if (is.list(extracted_cas)) {
-      extracted_cas <- sapply(extracted_cas, function(x) {
-        if (length(x) == 0 || is.na(x[1])) {
-          return(NA_character_)
-        } else {
-          return(x[1]) # Take first CAS if multiple found
-        }
-      })
+    # Re-cleaning can add evidence on another row. Only fill empty slots
+    # and never append a second tag for an already registered source.
+    new_col_name <- paste0("cas_extract_", col_name)
+    previous <- df_result[[new_col_name]]
+    if (!is.null(previous)) {
+      extracted_cas[!is_blank_text(previous)] <- NA_character_
     }
-
-    # Check if any non-NA values were extracted
-    if (!all(is.na(extracted_cas))) {
-      # Create new column name
-      new_col_name <- paste0("cas_extract_", col_name)
-
-      # Add extracted CAS column
-      df_result[[new_col_name]] <- extracted_cas
-
-      # Tag this new column as CASRN
-      new_tags[[new_col_name]] <- "CASRN"
-
-      # Strip CAS pattern from source text
-      extracted_idx <- which(!is.na(extracted_cas))
-      df_result[[col_name]] <- as.character(df[[col_name]])
-      df_result[[col_name]][extracted_idx] <- df[[col_name]][extracted_idx] %>%
-        stringr::str_remove_all("\\s*[\\(\\[]?\\d{1,7}-\\d{2}-\\d[\\)\\]]?\\s*") %>%
-        stringr::str_squish()
-
-      # Build audit trail for extractions (vectorized)
-      if (length(extracted_idx) > 0) {
-        audit_rows[[length(audit_rows) + 1]] <- tibble::tibble(
-          row_id = as.integer(extracted_idx),
-          field = rep(col_name, length(extracted_idx)),
-          step = rep("rescue_cas", length(extracted_idx)),
-          original_value = as.character(df[[col_name]][extracted_idx]),
-          new_value = paste0("Extracted ", extracted_cas[extracted_idx], " to ", new_col_name),
-          reason = rep(
-            paste0("Extract CAS-RN from ", col_name, " using extract_cas()"),
-            length(extracted_idx)
-          )
-        )
+    extracted_idx <- which(!is.na(extracted_cas))
+    if (length(extracted_idx)) {
+      if (!is.null(previous)) {
+        previous[extracted_idx] <- extracted_cas[extracted_idx]
       }
+      df_result[[new_col_name]] <- previous %||% extracted_cas
+      if (!new_col_name %in% names(tag_map)) {
+        new_tags[[new_col_name]] <- "CASRN"
+      }
+
+      df_result[[col_name]] <- as.character(df[[col_name]])
+      # Skip the same product-code spans excluded by extract_cas().
+      pattern <- paste0(product_code_pattern, "(*SKIP)(*F)|\\s*[\\(\\[]?\\d{1,7}-\\d{2}-\\d[\\)\\]]?")
+      df_result[[col_name]][extracted_idx] <- stringr::str_squish(
+        gsub(pattern, "", df[[col_name]][extracted_idx], perl = TRUE)
+      )
+
+      audit_rows[[col_name]] <- tibble::tibble(
+        row_id = as.integer(extracted_idx),
+        field = col_name,
+        step = "rescue_cas",
+        original_value = as.character(df[[col_name]][extracted_idx]),
+        new_value = paste0("Extracted ", extracted_cas[extracted_idx], " to ", new_col_name),
+        reason = paste0("Extract CAS-RN from ", col_name, " using extract_cas()")
+      )
     }
   }
 
@@ -1064,8 +1094,10 @@ detect_multi_cas <- function(df, tag_map) {
 
 #' Strip terminal enclosures (parentheticals and brackets) from name fields
 #'
-#' Removes terminal `(...)` and `[...]` from Name-tagged columns, with protection
-#' for chemical names containing "yl" (except exception words), percentages,
+#' Removes successive terminal `(...)` and `[...]` annotations from Name-tagged
+#' columns. Protects chemical fragments such as methyl and methylene across
+#' capitalization variants, spaced or attached bis, tris, tetrakis and poly forms,
+#' locanted stereochemical descriptors (e.g. `(9Z)`), percentages,
 #' Roman oxidation states, recognized identity tokens, and enclosures attached
 #' directly to the name with no preceding whitespace (e.g. `Cyclo(L-Phe-L-Pro)`).
 #' Preserves stripped content in `formula_extract_{source}` columns.
@@ -1083,6 +1115,8 @@ detect_multi_cas <- function(df, tag_map) {
 #' Single-digit charges with a preceding or following sign are also protected.
 #' Isomer labels (e.g. "alpha", "cis", "E", "THNA isomer") and technical
 #' grade or mixture qualifiers are kept because they can identify distinct substances.
+#' Carbon ranges, stoichiometric ratios, salt, hydrate and free-form labels,
+#' and family descriptions such as "insoluble compounds" also stay in the name.
 #' Numeric comma lists ending in a hyphen (e.g. 1,3- or 2,4,6-) are protected
 #' as positional locants, not charges. Comma spacing affects recognition only;
 #' single locants, primed locants, and general structural-name parsing are not
@@ -1112,9 +1146,6 @@ strip_terminal_enclosures <- function(df, name_cols) {
   audit_news <- character()
   audit_reasons <- character()
 
-  # Exception words for vectorized detection
-  exception_words <- c("density", "probably", "average", "combination")
-
   # Process each name column (vectorized per column, not per row)
   for (col_name in name_cols) {
     extract_col_name <- paste0("formula_extract_", col_name)
@@ -1128,109 +1159,32 @@ strip_terminal_enclosures <- function(df, name_cols) {
     extracted_vals <- rep(NA_character_, n)
     roman_qc_idx <- integer()
 
-    # ---- Pass 1: Strip terminal parentheticals (vectorized) ----
-    parenth_match <- stringr::str_match(stripped_vals, "^(.*)\\(([^)]*)\\)\\s*$")
-    has_parenth <- !is.na(parenth_match[, 1])
-
-    if (any(has_parenth)) {
-      parenth_base <- parenth_match[has_parenth, 2]
-      parenth_content <- parenth_match[has_parenth, 3]
-      parenth_trimmed <- stringr::str_trim(parenth_content)
-
-      # Vectorized empty check
-      is_empty <- parenth_trimmed == ""
-
-      # Empty parentheticals: strip without audit
-      empty_idx <- which(has_parenth)[is_empty]
-      if (length(empty_idx) > 0) {
-        stripped_vals[empty_idx] <- stringr::str_trim(parenth_base[is_empty])
+    # Each removal can expose another terminal annotation. Only revisit rows
+    # that got shorter, and apply the same protections at every depth.
+    pending <- seq_len(n)
+    while (length(pending)) {
+      m <- stringr::str_match(stripped_vals[pending], "^(.*)(?:\\(([^)]*)\\)|\\[([^]]*)\\])\\s*$")
+      matched <- !is.na(m[, 1])
+      if (!any(matched)) {
+        break
       }
-
-      # Non-empty: check strip conditions vectorized
-      non_empty_idx <- which(has_parenth)[!is_empty]
-      if (length(non_empty_idx) > 0) {
-        content_ne <- parenth_content[!is_empty]
-        content_lower <- stringr::str_to_lower(content_ne)
-        trimmed_ne <- parenth_trimmed[!is_empty]
-
-        has_yl <- stringr::str_detect(content_ne, "yl")
-        has_pct <- stringr::str_detect(content_ne, "%")
-        has_roman <- stringr::str_detect(trimmed_ne, ROMAN_NUMERAL_PATTERN_ANY_CASE)
-        roman_qc_idx <- c(roman_qc_idx, non_empty_idx[has_roman & !stringr::str_detect(trimmed_ne, ROMAN_NUMERAL_PATTERN)])
-
-        # Vectorized exception check
-        has_exception <- Reduce(
-          `|`,
-          lapply(exception_words, function(w) {
-            stringr::str_detect(content_lower, w)
-          })
-        )
-
-        has_identity <- is_protected_enclosure(trimmed_ne)
-        is_attached <- is_attached_nomenclature(parenth_base[!is_empty], trimmed_ne)
-        should_strip <- (!has_yl | has_exception) & !has_pct & !has_roman & !has_identity & !is_attached
-        strip_idx <- non_empty_idx[should_strip]
-
-        if (length(strip_idx) > 0) {
-          stripped_vals[strip_idx] <- stringr::str_trim(parenth_base[!is_empty][should_strip])
-          extracted_vals[strip_idx] <- content_ne[should_strip]
-        }
-      }
-    }
-
-    # ---- Pass 2: Strip terminal brackets (vectorized) ----
-    bracket_match <- stringr::str_match(stripped_vals, "^(.*)\\[([^]]*)\\]\\s*$")
-    has_bracket <- !is.na(bracket_match[, 1])
-
-    if (any(has_bracket)) {
-      bracket_base <- bracket_match[has_bracket, 2]
-      bracket_content <- bracket_match[has_bracket, 3]
-      bracket_trimmed <- stringr::str_trim(bracket_content)
-
-      is_empty <- bracket_trimmed == ""
-
-      # Empty brackets: strip without audit
-      empty_idx <- which(has_bracket)[is_empty]
-      if (length(empty_idx) > 0) {
-        stripped_vals[empty_idx] <- stringr::str_trim(bracket_base[is_empty])
-      }
-
-      # Non-empty: check strip conditions
-      non_empty_idx <- which(has_bracket)[!is_empty]
-      if (length(non_empty_idx) > 0) {
-        content_ne <- bracket_content[!is_empty]
-        content_lower <- stringr::str_to_lower(content_ne)
-        trimmed_ne <- bracket_trimmed[!is_empty]
-
-        has_yl <- stringr::str_detect(content_ne, "yl")
-        has_pct <- stringr::str_detect(content_ne, "%")
-        has_roman <- stringr::str_detect(trimmed_ne, ROMAN_NUMERAL_PATTERN_ANY_CASE)
-        roman_qc_idx <- c(roman_qc_idx, non_empty_idx[has_roman & !stringr::str_detect(trimmed_ne, ROMAN_NUMERAL_PATTERN)])
-
-        has_exception <- Reduce(
-          `|`,
-          lapply(exception_words, function(w) {
-            stringr::str_detect(content_lower, w)
-          })
-        )
-
-        has_identity <- is_protected_enclosure(trimmed_ne)
-        is_attached <- is_attached_nomenclature(bracket_base[!is_empty], trimmed_ne)
-        should_strip <- (!has_yl | has_exception) & !has_pct & !has_roman & !has_identity & !is_attached
-        strip_idx <- non_empty_idx[should_strip]
-
-        if (length(strip_idx) > 0) {
-          stripped_vals[strip_idx] <- stringr::str_trim(bracket_base[!is_empty][should_strip])
-          # Combine with existing extracted content
-          new_content <- content_ne[should_strip]
-          existing <- extracted_vals[strip_idx]
-          extracted_vals[strip_idx] <- ifelse(
-            is.na(existing),
-            new_content,
-            paste(existing, new_content, sep = "; ")
-          )
-        }
-      }
+      rows <- pending[matched]
+      base <- m[matched, 2]
+      content <- dplyr::coalesce(m[matched, 3], m[matched, 4])
+      trimmed <- stringr::str_trim(content)
+      roman <- stringr::str_detect(trimmed, ROMAN_NUMERAL_PATTERN_ANY_CASE)
+      roman_qc_idx <- c(roman_qc_idx, rows[roman & !stringr::str_detect(trimmed, ROMAN_NUMERAL_PATTERN)])
+      protected <- roman |
+        stringr::str_detect(content, "%") |
+        is_protected_enclosure(trimmed) |
+        is_nomenclature(base, trimmed)
+      strip <- !protected | trimmed == ""
+      pending <- rows[strip]
+      stripped_vals[pending] <- stringr::str_trim(base[strip])
+      save <- strip & trimmed != ""
+      idx <- rows[save]
+      existing <- extracted_vals[idx]
+      extracted_vals[idx] <- ifelse(is.na(existing), content[save], paste(existing, content[save], sep = "; "))
     }
 
     # Kept-but-lowercase oxidation states: flag once (this step runs twice per pipeline pass)
@@ -1306,9 +1260,9 @@ strip_terminal_enclosures <- function(df, name_cols) {
 
 #' Strip quality adjectives from name fields
 #'
-#' Removes quality words like "pure", "purified", "technical", "grade", "chemical"
-#' from Name-tagged columns. Keeps "technical", "technical grade" and
-#' "technical mixture" at the end of a name or enclosure.
+#' Removes leading purity and technical-grade labels, trailing purity labels
+#' and a grade suffix after an enclosure. Keeps technical suffixes, chemical
+#' parameter names and descriptions such as "purification reagent".
 #'
 #' @param df Dataframe with name columns
 #' @param name_cols Character vector of Name-tagged column names
@@ -1322,9 +1276,15 @@ strip_quality_adjectives <- function(df, name_cols) {
   # Save before state
   df_before <- df
 
-  # Keep the entire technical suffix while still removing quality words elsewhere.
+  # Require complete labels at a name boundary. A bare "technical" suffix
+  # and "technical grade" at the end of a name identify particular products.
   pattern <- stringr::regex(
-    paste0("(", TECHNICAL_QUALIFIER_PATTERN, ")|\\b(?:pure|purif\\w*|tech|technical|grade|chemical)\\b"),
+    paste0(
+      r"(^(?:(?:pure|purified)(?:\s+|$)|tech(?:nical)?\s+grade\s+)+)",
+      r"(|(?:,?\s+(?:pure|purified))+$)",
+      r"(|(?<=[)\]])(?:\s+grade)+$)",
+      r"(|\s+(?:\((?:pure|purified)\)|\[(?:pure|purified)\])(?=\s*;))"
+    ),
     ignore_case = TRUE
   )
 
@@ -1332,7 +1292,7 @@ strip_quality_adjectives <- function(df, name_cols) {
   df_after <- df
   for (col_name in name_cols) {
     df_after[[col_name]] <- df[[col_name]] %>%
-      stringr::str_replace_all(pattern, "\\1") %>%
+      stringr::str_remove_all(pattern) %>%
       stringr::str_squish()
   }
 
@@ -1551,6 +1511,21 @@ strip_terminal_unspecified <- function(df, name_cols) {
 #' strip_reference_terms(df, "chemical_name", terms)
 #' @export
 strip_reference_terms <- function(df, name_cols, strip_terms_tbl) {
+  apply_strip_terms(df, name_cols, strip_terms_tbl, protect = FALSE)
+}
+
+# After contextual cleanup, reference terms may remove unrelated labels but
+# must leave each remaining enclosure and identity-bearing phrase intact.
+PROTECTED_NAME_SPANS <- paste(
+  r"((?i)\b(?:bis|tris|tetrakis|poly)\s*(?=[(\[]))",
+  r"(\([^()]*\)|\[[^\[\]]*\])",
+  r"(\b(?:chemical|grade|tech|technical|pure|purif\w*)\b)",
+  r"(\b(?:and |or )?(?:its |their )?(?:[a-z-]+ )?(?:salts?|compounds|oxides)\b)",
+  REVIEW_SCOPE_PATTERN,
+  sep = "|"
+)
+
+apply_strip_terms <- function(df, name_cols, strip_terms_tbl, protect) {
   # Save before state
   df_before <- df
 
@@ -1599,9 +1574,15 @@ strip_reference_terms <- function(df, name_cols, strip_terms_tbl) {
   df_after <- df
   for (col_name in name_cols) {
     for (pattern in compiled_patterns) {
-      df_after[[col_name]] <- df_after[[col_name]] %>%
-        stringr::str_remove_all(pattern) %>%
-        stringr::str_squish()
+      before <- df_after[[col_name]]
+      after <- stringr::str_squish(stringr::str_remove_all(before, pattern))
+      changed <- which(before != after)
+      if (protect && length(changed)) {
+        spans <- function(x) stringr::str_extract_all(x[changed], PROTECTED_NAME_SPANS)
+        keep <- changed[!vctrs::vec_equal(spans(before), spans(after))]
+        after[keep] <- before[keep]
+      }
+      df_after[[col_name]] <- after
     }
   }
 
@@ -1715,6 +1696,10 @@ split_synonyms <- function(df, name_cols, tag_map) {
     # Plausibility gate: a fragment that cannot stand alone as a chemical name
     # means the cell was one name, not a synonym list.
     if (length(parts) > 1 && any(nchar(parts) < 4 | stringr::str_detect(parts, SYNONYM_IMPLAUSIBLE_PART))) {
+      return(name)
+    }
+    # A trailing form fragment qualifies the preceding name.
+    if (length(parts) > 1 && any(stringr::str_detect(parts[-1L], FORM_FRAGMENT))) {
       return(name)
     }
     parts
@@ -1894,25 +1879,6 @@ detect_truncated_compound_names <- function(df, name_cols) {
     return(list(cleaned_data = df_result, audit_trail = empty_audit))
   }
 
-  append_flag <- function(existing, new_flag) {
-    vapply(
-      existing,
-      function(flag_value) {
-        if (is.na(flag_value) || flag_value == "") {
-          return(new_flag)
-        }
-
-        flag_parts <- strsplit(flag_value, "\\s*;\\s*")[[1]]
-        if (new_flag %in% flag_parts) {
-          flag_value
-        } else {
-          paste0(flag_value, "; ", new_flag)
-        }
-      },
-      character(1)
-    )
-  }
-
   row_ids <- if ("original_row_id" %in% names(df_result)) {
     df_result$original_row_id
   } else {
@@ -1948,7 +1914,7 @@ detect_truncated_compound_names <- function(df, name_cols) {
     delimiter_idx <- which(has_unbalanced_delimiter)
     if (length(delimiter_idx) > 0) {
       new_flag <- "BLOCK: truncated compound [unbalanced delimiter]"
-      df_result$cleaning_flag[delimiter_idx] <- append_flag(
+      df_result$cleaning_flag[delimiter_idx] <- append_cleaning_flag(
         df_result$cleaning_flag[delimiter_idx],
         new_flag
       )
@@ -1968,7 +1934,7 @@ detect_truncated_compound_names <- function(df, name_cols) {
     ellipsis_idx <- which(has_ellipsis)
     if (length(ellipsis_idx) > 0) {
       new_flag <- "BLOCK: truncated compound [ellipsis]"
-      df_result$cleaning_flag[ellipsis_idx] <- append_flag(
+      df_result$cleaning_flag[ellipsis_idx] <- append_cleaning_flag(
         df_result$cleaning_flag[ellipsis_idx],
         new_flag
       )
@@ -2408,6 +2374,9 @@ flag_reference_matches <- function(df, name_cols, reference_list, flag_type, fla
   # Process each name column
   for (col_name in name_cols) {
     col_values <- df_result[[col_name]]
+    # Built-in disclosure patterns suppress that field at lookup time.
+    # Blocking the whole row would also suppress independent CAS evidence.
+    disclosure <- if (identical(reference_type, "block_patterns")) is_disclosure_name(col_values)
     col_values_lower <- tolower(trimws(col_values))
 
     # Get row IDs (use original_row_id if available)
@@ -2471,6 +2440,10 @@ flag_reference_matches <- function(df, name_cols, reference_list, flag_type, fla
         candidate_values <- col_values[candidates]
         matches <- stringr::str_detect(candidate_values, compiled_patterns[[ref_idx]])
         matches[is.na(matches)] <- FALSE
+
+        if (!is.null(disclosure) && active_refs$source[ref_idx] %in% "app_default") {
+          matches <- matches & !disclosure[candidates]
+        }
 
         if (any(matches)) {
           matched_positions <- candidates[matches]
@@ -2851,7 +2824,8 @@ run_cleaning_pipeline_masked <- function(
     list(cleaned_data = df_out, audit_trail = audit)
   }
 
-  if (mask$whitespace && (!isTRUE(respect_prechecks) || precheck_trim_whitespace(df_work)$should_run)) {
+  # The UI estimates changes separately. Here the trim itself is cheaper than a dry run.
+  if (mask$whitespace) {
     trim_result <- run_step(
       trim_step_fn,
       df_work,
@@ -2907,7 +2881,16 @@ run_cleaning_pipeline_masked <- function(
           name_chain_pass1 <- function(df_in, name_cols_inner, reference_lists_inner) {
             local_audits <- list()
 
-            chiral_result <- protect_chiral_designations(df_in, name_cols_inner)
+            # Preserve disclosure text and source prefixes before generic
+            # cleaning can remove words or turn a placeholder into a query.
+            df_name <- df_in
+            preserve <- lapply(df_in[name_cols_inner], function(x) {
+              which(is_disclosure_name(x) | grepl(source_prefix_pattern, x, perl = TRUE))
+            })
+            for (col in name_cols_inner) {
+              df_name[[col]][preserve[[col]]] <- NA_character_
+            }
+            chiral_result <- protect_chiral_designations(df_name, name_cols_inner)
             df_name <- chiral_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- chiral_result$audit_trail
 
@@ -2915,23 +2898,23 @@ run_cleaning_pipeline_masked <- function(
             df_name <- enclosure_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- enclosure_result$audit_trail
 
-            quality_result <- strip_quality_adjectives(df_name, name_cols_inner)
-            df_name <- quality_result$cleaned_data
-            local_audits[[length(local_audits) + 1]] <- quality_result$audit_trail
-
-            salt_result <- strip_salt_references(df_name, name_cols_inner)
-            df_name <- salt_result$cleaned_data
-            local_audits[[length(local_audits) + 1]] <- salt_result$audit_trail
-
             unspec_result <- strip_terminal_unspecified(df_name, name_cols_inner)
             df_name <- unspec_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- unspec_result$audit_trail
 
             if (!is.null(reference_lists_inner$strip_terms)) {
-              # The quality step already handled these defaults with the technical suffix intact.
+              # Leave purity, technical labels and salt families to contextual cleaning.
               terms <- reference_lists_inner$strip_terms
-              redundant <- terms$source %in% "app_default" & terms$term %in% c("technical", "grade")
-              strip_ref_result <- strip_reference_terms(df_name, name_cols_inner, terms[!redundant, , drop = FALSE])
+              redundant <- terms$source %in%
+                "app_default" &
+                terms$term %in%
+                  c("pure", "purified", "chemical", "technical", "grade", "and its salts", "and its \\w+ salts")
+              strip_ref_result <- apply_strip_terms(
+                df_name,
+                name_cols_inner,
+                terms[!redundant, , drop = FALSE],
+                protect = TRUE
+              )
               df_name <- strip_ref_result$cleaned_data
               local_audits[[length(local_audits) + 1]] <- strip_ref_result$audit_trail
             }
@@ -2944,14 +2927,24 @@ run_cleaning_pipeline_masked <- function(
                     stringr::str_squish() %>%
                     stringr::str_remove("\\(\\s*\\)\\s*$") %>%
                     stringr::str_trim() %>%
-                    stringr::str_remove("[,;-]+$") %>%
+                    stringr::str_remove("(?<![0-9,(\\[][EZRS][)\\]])[,;*_-][,;*_ -]*$") %>%
                     stringr::str_trim()
                 }
               ))
 
+            # Purity may become visible only after a custom label is gone.
+            quality_result <- strip_quality_adjectives(df_name, name_cols_inner)
+            df_name <- quality_result$cleaned_data
+            local_audits[[length(local_audits) + 1]] <- quality_result$audit_trail
+
             enclosure_result2 <- strip_terminal_enclosures(df_name, name_cols_inner)
             df_name <- enclosure_result2$cleaned_data
             local_audits[[length(local_audits) + 1]] <- enclosure_result2$audit_trail
+
+            for (col in name_cols_inner) {
+              idx <- preserve[[col]]
+              df_name[[col]][idx] <- df_in[[col]][idx]
+            }
 
             list(
               cleaned_data = df_name,
@@ -2965,7 +2958,7 @@ run_cleaning_pipeline_masked <- function(
             df_work,
             name_cols,
             reference_lists,
-            dedup_cols = name_cols
+            dedup_cols = c(name_cols, paste0("formula_extract_", name_cols), "cleaning_flag")
           )
           df_work <- pass1_result$cleaned_data
           audit_parts[[length(audit_parts) + 1]] <- pass1_result$audit_trail
@@ -3004,13 +2997,13 @@ run_cleaning_pipeline_masked <- function(
 
       if (isTRUE(respect_prechecks)) {
         isotope_lookup_val <- reference_lists$isotope_lookup
-        if (run_isotope) {
-          isotope_check <- if (is.null(isotope_lookup_val)) {
-            list(should_run = TRUE, est_changes = NA_integer_)
-          } else {
-            precheck_isotope_shortcodes(df_work, name_cols, isotope_lookup_val)
+        if (run_isotope && !is.null(isotope_lookup_val)) {
+          # Modern lookups use expansion itself as the precheck. Only legacy
+          # shortcode tables have a separate, cheaper predicate.
+          lookup <- if (is.data.frame(isotope_lookup_val)) isotope_lookup_val else isotope_lookup_val$lookup
+          if (!all(c("symbol", "mass") %in% names(lookup))) {
+            run_isotope <- precheck_isotope_shortcodes(df_work, name_cols, isotope_lookup_val)$should_run
           }
-          run_isotope <- isotope_check$should_run
         }
         if (run_multi) {
           run_multi <- precheck_multi_analyte(df_work, name_cols)$should_run
@@ -3034,6 +3027,16 @@ run_cleaning_pipeline_masked <- function(
 
           if (run_isotope_inner) {
             isotope_result <- expand_isotope_shortcodes(df_name, name_cols_inner, isotope_lookup_inner)
+            # A skipped precheck used to leave the schema alone when there were
+            # no matches. Keep warning-only changes such as unat.
+            if (
+              isTRUE(respect_prechecks) &&
+                !is.null(isotope_lookup_inner) &&
+                !"cleaning_flag" %in% names(df_name) &&
+                all(is.na(isotope_result$cleaned_data$cleaning_flag))
+            ) {
+              isotope_result$cleaned_data$cleaning_flag <- NULL
+            }
             df_name <- isotope_result$cleaned_data
             local_audits[[length(local_audits) + 1]] <- isotope_result$audit_trail
           }
@@ -3061,7 +3064,7 @@ run_cleaning_pipeline_masked <- function(
           run_isotope,
           run_multi,
           run_chiral,
-          dedup_cols = name_cols
+          dedup_cols = c(name_cols, "cleaning_flag")
         )
         df_work <- pass2_result$cleaned_data
         audit_parts[[length(audit_parts) + 1]] <- pass2_result$audit_trail
@@ -3209,11 +3212,7 @@ protect_chiral_designations <- function(df, name_cols) {
     # Vectorized flag update
     existing_flags <- df_result$cleaning_flag[chiral_idx]
     new_flag <- "WARNING: chiral designation"
-    df_result$cleaning_flag[chiral_idx] <- ifelse(
-      is.na(existing_flags),
-      new_flag,
-      paste0(existing_flags, "; ", new_flag)
-    )
+    df_result$cleaning_flag[chiral_idx] <- append_cleaning_flag(existing_flags, new_flag)
 
     # Collect audit entries
     audit_row_ids <- c(audit_row_ids, as.integer(chiral_idx))
@@ -3349,6 +3348,35 @@ restore_chiral_designations <- function(df, name_cols) {
   )
 }
 
+# Skip only the chain notation during carbon substitution. A different token
+# in the same name can still be an isotope (e.g. C14-labelled C12 alcohol).
+CARBON_CHAIN_PATTERN <- local({
+  length_code <- "\\bc\\s*-?\\s*\\d{1,2}\\b"
+  prefix <- "\\b(?:alcohols?|branched|benzyl|fatty acids?|paraffins?|esters?|amines?)[ ,(-]+"
+  # Keep ambiguous or damaged ranges literal. A locant list followed by a
+  # chemical name (C-14-2,4-D) is evidence for an isotope prefix instead.
+  range <- paste0(
+    length_code,
+    "\\s*(?:-|to)\\s*(?:c\\s*-?\\s*)?\\d{1,2}(?!\\d)(?!\\s*,\\s*\\d+(?:\\s*,\\s*\\d+)*\\s*-[a-z])"
+  )
+  suffix <- paste0(
+    "[ -]+(?!labell?ed\\b)(?:(?:(?:fatty|n)[ -]+)?(?:alcohols?|alkanes?|ethoxylates?|ethoxylated|paraffins?|esters?|amines?|fatty acids?)\\b",
+    "|(?:[a-z]+ +)?olefins?\\b|(?:iso|rich)\\b(?=[^;]*ethox))"
+  )
+  paste0(
+    "(?i:",
+    range,
+    "|",
+    length_code,
+    suffix,
+    "|",
+    prefix,
+    length_code,
+    "(?![ -]+labell?ed\\b))",
+    "|\\b[Cc]\\d{1,2}-(?!(?i:labell?ed)\\b)[A-Z]{2,}\\b"
+  )
+})
+
 #' Expand isotope shortcodes to canonical Name-Mass format (vectorized)
 #'
 #' Two-pass approach applied column-at-a-time:
@@ -3404,6 +3432,17 @@ expand_isotope_shortcodes <- function(df, name_cols, isotope_lookup = NULL) {
     return(list(cleaned_data = df, audit_trail = empty_audit))
   }
 
+  # Screen once per column before applying individual rules. Keep the
+  # separators permissive and use the actual mass strings (including 91m).
+  labels <- unique(c(lookup$symbol, lookup$element_name, names(ELEMENT_ALT_NAMES)))
+  candidate_pattern <- paste0(
+    "(?<![0-9A-Za-z])(?i:(?:",
+    paste(stringr::str_escape(labels), collapse = "|"),
+    "))[\\s-]*(?:",
+    paste(stringr::str_escape(unique(lookup$mass)), collapse = "|"),
+    ")\\b"
+  )
+
   df_result <- df
   audit_rows <- list()
   local_changed_idx <- integer(0)
@@ -3445,21 +3484,24 @@ expand_isotope_shortcodes <- function(df, name_cols, isotope_lookup = NULL) {
       next
     }
 
-    # Work only on eligible values
+    eligible[eligible] <- grepl(candidate_pattern, vals[eligible], perl = TRUE)
+    if (!any(eligible)) {
+      next
+    }
     work_vals <- vals[eligible]
 
-    # Alkyl chain lengths (C12-16, C12-C18, "alkyl (C14, 50%; C16 ...)", C12-LAS)
-    # share the C12/C13/C14 shortcode form; never read them as carbon isotopes.
-    # ponytail: name-level heuristic; a labelled compound written "C14 alkyl"
-    # or "C14-DDT" stays unexpanded.
-    is_chain_length <- grepl(
-      "(?i:alkyl)|\\bC\\d{1,2}\\s*-\\s*C?\\d{1,2}\\b|\\bC\\d{1,2}-[A-Z]{2,}\\b|\\bC(?!1[234]\\b)\\d{1,2}\\b",
-      work_vals,
-      perl = TRUE
-    )
+    # Alkyl distributions can list several lengths separated by percentages.
+    is_chain_length <- grepl("(?i:alkyl)|\\bC(?!1[234]\\b)\\d{1,2}\\b", work_vals, perl = TRUE)
 
-    # ---- Codex optimization: Prefilter lookup to symbols actually present ----
-    # Instead of O(rows x lookup_size), filter lookup first then O(rows x matches)
+    # An ascending range sets the context for the entire distribution.
+    # A descending pair can instead start a locant, as in C-14-2,4-D.
+    bounds <- stringr::str_match(
+      work_vals,
+      "(?i)\\bc\\s*-?\\s*(\\d{1,2})\\s*(?:-|to)\\s*(?:c\\s*-?\\s*)?(\\d{1,2})\\b"
+    )
+    is_chain_length <- is_chain_length |
+      (!is.na(bounds[, 1]) & as.integer(bounds[, 2]) <= as.integer(bounds[, 3]))
+
     collapsed_text <- paste(tolower(work_vals), collapse = " ")
 
     # Pass 1 filter: keep only isotopes whose symbol appears in the text
@@ -3486,7 +3528,16 @@ expand_isotope_shortcodes <- function(df, name_cols, isotope_lookup = NULL) {
           stringr::str_escape(mass_num),
           ")\\b(?![A-Z])"
         )
-        target <- if (toupper(sym) == "C") !is_chain_length else TRUE
+        target <- TRUE
+        if (toupper(sym) == "C") {
+          # In an alkyl distribution only explicit labels override the name-level guard.
+          if (any(is_chain_length)) {
+            labelled <- paste0(pattern, "(?=[ -]+(?i:labell?ed)\\b)")
+            work_vals[is_chain_length] <- gsub(labelled, canonical, work_vals[is_chain_length], perl = TRUE)
+          }
+          pattern <- paste0("(?:", CARBON_CHAIN_PATTERN, ")(*SKIP)(*F)|", pattern)
+          target <- !is_chain_length
+        }
         work_vals[target] <- gsub(pattern, canonical, work_vals[target], perl = TRUE)
       }
     }
@@ -3683,13 +3734,9 @@ flag_multi_analyte <- function(df, name_cols) {
 
     if (length(to_flag) > 0) {
       # Vectorized flag update
-      new_flag <- "WARNING: potential multi-analyte"
-      existing_flags <- df_result$cleaning_flag[to_flag]
-
-      df_result$cleaning_flag[to_flag] <- ifelse(
-        is.na(existing_flags),
-        new_flag,
-        paste0(existing_flags, "; ", new_flag)
+      df_result$cleaning_flag[to_flag] <- append_cleaning_flag(
+        df_result$cleaning_flag[to_flag],
+        multi_analyte_warning_label()
       )
 
       # Collect audit entries
@@ -3766,7 +3813,7 @@ flag_measurement_qualifier <- function(df, name_cols) {
     }, character(1))
     flag <- paste0(measurement_qualifier_warning_label(), " [", terms, "]")
     existing <- df$cleaning_flag[hit]
-    df$cleaning_flag[hit] <- ifelse(is.na(existing), flag, paste0(existing, "; ", flag))
+    df$cleaning_flag[hit] <- append_cleaning_flag(existing, flag)
     audit[[length(audit) + 1]] <- tibble::tibble(
       row_id = as.integer(row_ids[hit]),
       field = col_name,
@@ -3813,7 +3860,8 @@ is_multi_analyte_review_row <- function(df) {
   }
 
   flag <- as.character(df$cleaning_flag)
-  !is.na(flag) &
+  !identity_col(df, "split_suppression_reason") %in% "registered_name_and_cas" &
+    !is.na(flag) &
     grepl(
       paste0("(^|;\\s*)", gsub("([\\^$.|?*+(){}\\[\\]\\\\])", "\\\\\\1", multi_analyte_warning_label()), "($|\\s*;)"),
       flag,

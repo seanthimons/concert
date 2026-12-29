@@ -9,7 +9,12 @@ curate_iterate(
   out_dir = dirname(decisions_path),
   verbose = TRUE,
   output_path = NULL,
-  check_lock = FALSE
+  check_lock = FALSE,
+  defer_pubchem = FALSE,
+  defer_parents = FALSE,
+  group_review = FALSE,
+  offline = FALSE,
+  strict = FALSE
 )
 }
 \arguments{
@@ -27,9 +32,32 @@ of the decisions file.}
 \item{check_lock}{Logical. When \code{TRUE}, run nothing: compare the files and
 versions the last run in \code{out_dir} recorded in \code{run_lock.json} with the
 current ones and return what changed.}
+
+\item{defer_pubchem}{Logical. If \code{TRUE} and the decisions file enables
+PubChem, write preliminary review CSVs to \verb{out_dir/early-review/}
+before looking up PubChem evidence. Both reviews share one primary
+search. Failed searches remain flagged for retry on the next run.
+Only the final pass writes the run lock, replay
+script, mapping and exports. Ignored when checking the lock.}
+
+\item{defer_parents}{Logical. If \code{TRUE} and the decisions file enables
+\code{desalt}, write preliminary review CSVs before structure-parent lookups.
+The preliminary review retains salt-name candidates. Ignored when
+checking the lock.}
+
+\item{group_review}{If TRUE, also write expandable \code{review_groups.html} and
+\code{review_groups.csv}, plus accepted low-similarity matches in
+\code{similarity_groups.csv}. Copy the final \code{review_group} key into a review pick
+or row flag to limit it to rows with the same source and evidence.}
+
+\item{offline}{Use only cached and local chemical evidence. Unanswered searches remain retryable.}
+
+\item{strict}{Block export and completion on failed or unverified searches.
+The resulting \code{concert_verification_error} carries a \code{recovery} table.
+Outstanding lookups are also written to \code{recovery.csv} in \code{out_dir}.}
 }
 \value{
-Invisibly, a list with \code{done}, \code{pending}, \code{identity_drift} and
+Invisibly, a list with \code{done}, \code{pending}, \code{recovery}, \code{identity_drift} and
 \code{state}. \code{identity_drift} lists identity decisions that were skipped
 because their recorded evidence fingerprint no longer matches the row;
 each is also an \code{identity_drift} row in \code{pending.csv}. It is \code{NULL} when
@@ -47,10 +75,45 @@ When no rows are pending it also writes the curated workbook (and ToxVal
 files when \code{harmonize} is set). Re-run after editing \code{decisions.R} until
 \code{status.md} reports \code{done: TRUE}.
 }
+\section{Early review}{
+
+By default, only the final review is written. Enable either deferral
+independently or both together for one preliminary review in
+\verb{out_dir/early-review/}. Only deferred evidence is omitted. Use the
+main output directory for final evidence and completion. With both
+deferrals and \code{callr} installed, large Chemi standardization batches can
+run alongside PubChem. With both deferrals, \verb{out_dir/pubchem-review/}
+contains the review with PubChem evidence before parent results are
+attached. Parent results follow the final reviewed IDs.
+}
+
+\section{Shadow mode}{
+
+Set \code{options(concert.local_name_ties = "shadow")} before running to
+compare the local shortcut with individual CompTox checks. Each review
+writes \code{tie_shadow.csv} with query text and chemical identifiers. The
+final \code{status.md} summarizes the comparison. Other modes leave previous
+comparison files untouched. See \code{\link[=run_curation_pipeline]{run_curation_pipeline()}}
+for the columns in \code{state$tie_shadow}.
+
+Set \code{options(concert.cas_evidence = "shadow")} to compare automated
+assignments with independent CAS evidence. Each review writes
+\code{cas_evidence.csv} and \code{cas_shadow.csv} from the corresponding state tables.
+Join them by \code{position} within a review. Split rows can share \code{row_index}.
+These files contain private source text and identifiers.
+Explicit CAS numbers and repairs in CAS fields count once per number
+and identity. Ambiguous codes and digits joined across unrelated tokens
+do not support a shadow assignment. Flags and manual decisions are preserved.
+The comparison reuses mapped evidence without repeating searches or scoring.
+It leaves live results, review keys and the completion lock unchanged.
+}
+
 \section{Run lock}{
 
-A run that finishes writes \code{run_lock.json} in \code{out_dir}: the concert,
-ComptoxR and local DSSTox versions, and a SHA-256 of \code{decisions.R}, the
+A finished run records the concert, ComptoxR and local DSSTox versions
+in \code{run_lock.json} in \code{out_dir}. If a local CICHEM snapshot is enabled,
+it records the scytale version and snapshot identity too.
+The lock includes a SHA-256 of \code{decisions.R}, the
 input file, the identity ledger and every existing file \code{decisions.R}
 names as a string. A failed run leaves no lock. The lock does not cover
 files whose paths \code{decisions.R} builds at run time, files read by a file

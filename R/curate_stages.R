@@ -211,22 +211,11 @@ comptoxr_cache_version <- function() as.character(utils::packageVersion("Comptox
 #'
 #' @param state State list from [stage_clean()].
 #' @inheritParams curate_headless
-#' @param cache_dir Optional directory. When set, the CompTox search result is
-#'   cached by a hash of the cleaned data, the detected input data, and the
-#'   search settings, and the candidate enrichment and structure-parent caches
-#'   persist across runs, so a re-run after review edits skips the API. The
-#'   search result and structure parents live in a per-concert-version
-#'   subdirectory (`concert-<version>/`). The raw per-query lookups and the
-#'   candidate enrichment live in a subdirectory keyed on the ComptoxR version
-#'   (`comptoxr-<version>-v1/`), so a concert upgrade repeats the search logic
-#'   without repeating the API calls. Use one directory per dataset and do not
-#'   share it between concurrent runs.
-#' @param refresh_cache Logical. If TRUE, deletes this concert version's cache
-#'   and the lookups and enrichment for the installed ComptoxR version under
-#'   `cache_dir` first, forcing a fresh search. Caches written by other concert
-#'   or ComptoxR versions are left in place.
 #' @return The state with `resolution_state`, `consensus_summary`,
 #'   `enrichment_cache`, `enrichment_failed`, and `script_baseline_state` added.
+#'   Shadow mode also adds `tie_shadow` as described in [run_curation_pipeline()].
+#'   With `options(concert.cas_evidence = "shadow")`, `cas_evidence` records
+#'   the source, extraction confidence and lookup result of each mapped field.
 #' @export
 stage_curate <- function(
   state,
@@ -239,11 +228,20 @@ stage_curate <- function(
   desalt_workflows = c("qsar-ready", "ms-ready"),
   refresh_cache = FALSE
 ) {
+  previous_refresh <- .lookup_cache$refresh
+  .lookup_cache$refresh <- refresh_cache
+  on.exit(.lookup_cache$refresh <- previous_refresh, add = TRUE)
   cleaned <- state$cleaning_result$cleaned_data
+  has_isotopes <- length(get_pre_resolved_isotope_rows(cleaned)) > 0L
   search_cache_path <- NULL
   enrichment_cache_path <- NULL
+  retry_resolver <- FALSE
   pipeline_result <- NULL
   if (!is.null(cache_dir)) {
+    endpoint <- ctx_endpoint_key()
+    if (!is.null(endpoint)) {
+      cache_dir <- file.path(cache_dir, paste0("ctx-", endpoint))
+    }
     # Raw lookups and candidate enrichment hold API responses, so they outlive a concert upgrade and
     # follow the ComptoxR version instead. Bump the "-v1" format token when the stored shape changes:
     # the columns kept by find_name_ties(), or what enrich_candidates(), enrich_synonyms(),
@@ -267,27 +265,54 @@ stage_curate <- function(
       "source-id-v1",
       "synonym-list-v1",
       "resolver-source-cas-v2",
+      chemi_endpoint_key(),
+      "disclosure-placeholders-v2",
       "resolver-structure-match-v1",
       "row-local-cas-evidence-v1",
-      "qualifier-fallback-v1",
+      "cas-block-boundaries-v1",
+      "independent-cas-hits-v1",
+      "qualifier-fallback-v2",
       "exact-name-cas-hold-v1",
       identity_policy_version(),
+      local_structure_version(),
       comptoxr_cache_version(),
       unname(tools::md5sum(file.path(resolve_curation_reference_cache_dir(), "wqx_dictionary.rds"))),
       wqx_threshold,
       starts_with,
-      pubchem,
+      FALSE, # PubChem is a separate pass over the same primary result.
       desalt
     ))
-    recorded_pubchem <- getOption("concert.pubchem_evidence")
-    if (isTRUE(pubchem) && !is.null(recorded_pubchem)) {
-      key <- digest::digest(list(key, recorded_pubchem))
+    # Older searches copied isotope evidence into unrelated fields.
+    if (has_isotopes) {
+      key <- digest::digest(list(key, "isotope-name-cell-v1"))
+    }
+    snapshot <- cichem_version()
+    if (!is.null(snapshot)) {
+      key <- digest::digest(list(key, snapshot, "cichem-conflicts-v1"))
+      local_version <- local_tie_version()
+      if (!is.null(local_version)) {
+        # A later remote check can supersede an earlier local agreement.
+        evidence <- c(chemical_cache_path("search_equal_by_query"), file.path(shared_dir, "lookups.rds"))
+        key <- digest::digest(list(key, local_version, unname(tools::md5sum(evidence))))
+      }
     }
     search_cache_path <- file.path(cache_dir, paste0("curation_", key, ".rds"))
     enrichment_cache_path <- file.path(shared_dir, "enrichment.rds")
     if (file.exists(search_cache_path)) {
       pipeline_result <- readRDS(search_cache_path)
-      if (any(pipeline_result$source_identifier_evidence$validation_status %in% "unavailable")) pipeline_result <- NULL
+      failed <- search_failure_summary(pipeline_result)$lookup
+      # Unverified means the local public-ID check was unavailable. Retain
+      # that evidence for review instead of replacing it on a network retry.
+      retry_resolver <- any(failed %in% c("resolver_ctx", "resolver_service")) ||
+        any(grepl("(^|; )error(; |$)", pipeline_result$results[["resolver_lookup_status"]]))
+      other_failures <- setdiff(failed, c("resolver", "resolver_ctx", "resolver_service"))
+      if (
+        (length(failed) && (offline_search() || isTRUE(getOption("concert.lookup_session")$strict))) ||
+          length(other_failures) > 0L
+      ) {
+        pipeline_result <- NULL
+        retry_resolver <- FALSE
+      }
     }
     message(if (is.null(pipeline_result)) {
       "[headless] No reusable cached curation search for these inputs; searching afresh"
@@ -297,8 +322,17 @@ stage_curate <- function(
   }
 
   reused <- !is.null(pipeline_result)
+  enrichment_cache <- NULL
+  need_names <- !reused && has_isotopes
+  if (
+    (isTRUE(postprocess_candidates) || need_names) &&
+      !is.null(enrichment_cache_path) &&
+      file.exists(enrichment_cache_path)
+  ) {
+    enrichment_cache <- readRDS(enrichment_cache_path)
+  }
   if (!reused) {
-    message("[headless] Running curation pipeline (CompTox API search)...")
+    message("[headless] Running curation pipeline (chemical search)...")
     if (!is.null(cache_dir)) {
       # Per-query responses survive input edits that miss the cache above, so
       # appended rows only search their new values (#151). Saved even when the
@@ -307,21 +341,26 @@ stage_curate <- function(
       saved <- if (file.exists(lookup_path)) tryCatch(readRDS(lookup_path), error = function(e) NULL)
       comptoxr_version <- comptoxr_cache_version()
       .lookup_cache$lookups <- if (identical(saved$comptoxr_version, comptoxr_version)) saved$lookups else list()
+      .lookup_cache$enrichment <- enrichment_cache
       .lookup_cache$enabled <- TRUE
-      on.exit({
-        .lookup_cache$enabled <- FALSE
-        tmp <- tempfile(tmpdir = shared_dir, fileext = ".rds")
-        saveRDS(list(comptoxr_version = comptoxr_version, lookups = .lookup_cache$lookups), tmp)
-        file.rename(tmp, lookup_path)
-        .lookup_cache$lookups <- list()
-      }, add = TRUE)
+      on.exit(
+        {
+          .lookup_cache$enabled <- FALSE
+          .lookup_cache$enrichment <- NULL
+          tmp <- tempfile(tmpdir = shared_dir, fileext = ".rds")
+          saveRDS(list(comptoxr_version = comptoxr_version, lookups = .lookup_cache$lookups), tmp)
+          file.rename(tmp, lookup_path)
+          .lookup_cache$lookups <- list()
+        },
+        add = TRUE
+      )
     }
     pipeline_result <- run_curation_pipeline(
       cleaned,
       state$merged_chemical_tags,
       wqx_threshold = wqx_threshold,
       starts_with = starts_with,
-      pubchem = pubchem,
+      pubchem = FALSE,
       desalt = desalt,
       original_data = state$clean_data,
       ignored_identifier_cols = state$ignored_identifier_cols %||% character()
@@ -330,26 +369,45 @@ stage_curate <- function(
       saveRDS(pipeline_result, search_cache_path)
     }
   }
-  # Loud, not strict: a cache with failures is still reused, so one query that
-  # always fails cannot disable the cache.
-  state$search_failures <- search_failure_summary(pipeline_result)
-  degraded <- search_failure_message(state$search_failures,
-    "Rerun with refresh_cache = TRUE once the CompTox API recovers.")
-  if (!is.null(degraded)) {
-    if (reused) degraded <- paste("Reusing cached search with failed lookups.", degraded)
-    # Also a message: R keeps only the first 50 warnings of a long run.
-    message("[headless] ", degraded)
-    warning(degraded, call. = FALSE)
+  if (retry_resolver) {
+    message("[headless] Retrying resolver evidence against cached primary matches")
+    tags <- state$merged_chemical_tags
+    .search_failures$rows <- list()
+    pipeline_result$results <- add_resolver_candidates(
+      pipeline_result$results,
+      names(tags)[tags == "Name"],
+      state$clean_data,
+      cas_cols = names(tags)[tags == "CASRN"],
+      retry = TRUE
+    )
+    failures <- pipeline_result$search_failures
+    if (NROW(failures)) {
+      failures <- failures[!failures$lookup %in% c("resolver_ctx", "resolver_service"), ]
+    }
+    pipeline_result$search_failures <- dplyr::bind_rows(failures, collected_search_failures())
+    saveRDS(pipeline_result, search_cache_path)
   }
+
+  # Save the primary result before a long PubChem pass. Enabling it later or
+  # retrying failed requests must not repeat WQX, consensus or the resolver.
+  if (isTRUE(pubchem)) {
+    pipeline_result$results <- cached_pubchem_pass(pipeline_result$results, state, desalt, cache_dir)
+  }
+  state$tie_shadow <- if (shadow_name_ties()) pipeline_result$tie_shadow %||% tie_shadow_report()
+  state$search_failures <- search_failure_summary(pipeline_result)
+  warn_degraded_search(state$search_failures, reused && !retry_resolver)
   resolution_state <- pipeline_result$results
+  if (shadow_cas()) {
+    state$synonym_queries <- attr(pipeline_result, "synonym_queries")
+    state$cas_evidence <- cas_evidence(state, resolution_state)
+  }
   state$source_identifier_evidence <- pipeline_result$source_identifier_evidence
   state$identifier_diagnostics <- pipeline_result$identifier_diagnostics
   consensus_summary <- pipeline_result$consensus_summary
-  enrichment_cache <- NULL
   enrichment_failed <- character(0)
-  # Without postprocessing a from-scratch run exports no enrichment columns.
-  if (isTRUE(postprocess_candidates) && !is.null(enrichment_cache_path) && file.exists(enrichment_cache_path)) {
-    enrichment_cache <- readRDS(enrichment_cache_path)
+  # Reading isotope names must not add enrichment columns to the export.
+  if (!isTRUE(postprocess_candidates)) {
+    enrichment_cache <- NULL
   }
 
   if (isTRUE(postprocess_candidates)) {
@@ -358,7 +416,8 @@ stage_curate <- function(
       resolution_state = resolution_state,
       column_tags = state$merged_chemical_tags,
       dtxsid_cols = find_dtxsid_cols(resolution_state),
-      enrichment_cache = enrichment_cache
+      enrichment_cache = enrichment_cache,
+      synonym_queries = attr(pipeline_result, "synonym_queries")
     )
     resolution_state <- postprocess_result$resolution_state
     consensus_summary <- postprocess_result$consensus_summary
@@ -369,7 +428,7 @@ stage_curate <- function(
       details <- intersect(c("preferredName", "casrn", "molecular_formula", "molecular_weight", "synonyms"),
         names(enrichment_cache))
       empty <- Reduce(`&`, lapply(enrichment_cache[details], is.na))
-      saveRDS(enrichment_cache[!empty, ], enrichment_cache_path)
+      saveRDS(enrichment_cache[!empty & !enrichment_cache$dtxsid %in% enrichment_failed, ], enrichment_cache_path)
     }
     message(sprintf(
       "[headless] Candidate postprocessing: %d auto-resolved, %d suggested",
@@ -386,8 +445,51 @@ stage_curate <- function(
   state$postprocess_candidates <- isTRUE(postprocess_candidates)
   state$desalt <- isTRUE(desalt)
   state$desalt_workflows <- desalt_workflows
-  state$parent_cache_path <- if (!is.null(cache_dir)) file.path(cache_dir, "desalt_parents.rds")
+  # Parent lookups run after review edits, outside this stage's refresh scope.
+  state$refresh_parent_cache <- isTRUE(refresh_cache)
+  state$parent_cache_path <- if (!is.null(cache_dir)) {
+    file.path(cache_dir, paste0("desalt_parents-", chemi_endpoint_key(), ".rds"))
+  }
   state
+}
+
+warn_degraded_search <- function(failures, reused = FALSE) {
+  degraded <- search_failure_message(failures, "Rerun to retry failed lookups after the service recovers.")
+  if (!is.null(degraded)) {
+    if (reused) {
+      degraded <- paste("Reusing cached search with failed lookups.", degraded)
+    }
+    # Also a message: R keeps only the first 50 warnings of a long run.
+    message("[headless] ", degraded)
+    warning(degraded, call. = FALSE)
+  }
+}
+
+# PubChem evidence depends on the unresolved source queries and their row
+# positions. Scoring can change disagreements, never these unresolved rows.
+cached_pubchem_pass <- function(df, state, desalt, cache_dir) {
+  path <- evidence <- NULL
+  tags <- state$merged_chemical_tags
+  if (!is.null(cache_dir)) {
+    info <- unresolved_name_queries(df, names(tags)[tags == "Name"], state$clean_data)
+    key <- digest::digest(list(
+      "pubchem-form-v3",
+      nrow(df),
+      info,
+      pubchem_snapshot(),
+      getOption("concert.pubchem_evidence")
+    ))
+    path <- file.path(cache_dir, paste0("pubchem_", key, ".rds"))
+    if (file.exists(path)) {
+      evidence <- readRDS(path)
+      if (any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error", "pending"))) evidence <- NULL
+    }
+  }
+  df <- pubchem_pass(df, tags, state$clean_data, desalt, evidence)
+  if (is.null(evidence) && !is.null(path)) {
+    saveRDS(df[pubchem_fields], path)
+  }
+  df
 }
 
 #' Stage 4: apply Review Results edits
@@ -398,7 +500,9 @@ stage_curate <- function(
 #' @inheritParams curate_headless
 #' @return The state with `resolution_state` and `consensus_summary` updated,
 #'   plus `unmatched_decisions`: a character vector naming any `review_picks`
-#'   or `row_flags` entries that matched no row.
+#'   or `row_flags` entries that matched no row. If the state includes
+#'   `cas_evidence`, `cas_shadow` compares the proposed and current identities
+#'   as described in [curate_iterate()].
 #' @export
 stage_review <- function(
   state,
@@ -414,6 +518,7 @@ stage_review <- function(
   rs <- state$resolution_state
   automated <- rs
   unmatched <- character(0)
+  unmatched_group <- FALSE
   changed <- FALSE
 
   if (review_overrides_present(review_overrides)) {
@@ -430,6 +535,19 @@ stage_review <- function(
   name_col <- first_tag_col(state$merged_chemical_tags, "Name")
   cas_col <- first_tag_col(state$merged_chemical_tags, "CASRN")
   scope_cols <- review_scope_columns(state, rs)
+  grouped <- "review_group" %in% c(names(review_picks), names(row_flags))
+  if (grouped) {
+    for (decisions in list(review_picks, row_flags)) {
+      ids <- decisions[["review_group"]]
+      if (anyNA(ids) || any(!nzchar(trimws(ids)))) stop("Missing review_group on a grouped decision.")
+    }
+    if ("review_group" %in% names(rs)) {
+      stop("The source already contains a review_group column.")
+    }
+    group_ids <- review_group_ids(state, seq_len(nrow(rs)))
+    rs$review_group <- group_ids
+    scope_cols <- c(scope_cols, "review_group")
+  }
 
   if (!is.null(review_picks) && NROW(review_picks) > 0) {
     picks <- tibble::as_tibble(review_picks)
@@ -484,6 +602,7 @@ stage_review <- function(
       narrow <- decision_scope(picks, i, scope_cols)
       mask <- content_row_mask(rs, name_col, cas_col, picks$name[i], picks$casrn[i], narrow)
       if (!any(mask)) {
+        unmatched_group <- unmatched_group || "review_group" %in% names(picks)
         unmatched <- c(unmatched, sprintf("review_picks: name=%s casrn=%s%s", picks$name[i], picks$casrn[i],
           scope_label(narrow)))
         next
@@ -530,6 +649,7 @@ stage_review <- function(
       narrow <- decision_scope(flags, i, scope_cols)
       mask <- content_row_mask(rs, name_col, cas_col, flags$name[i], flags$casrn[i], narrow)
       if (!any(mask)) {
+        unmatched_group <- unmatched_group || "review_group" %in% names(flags)
         unmatched <- c(unmatched, sprintf("row_flags: name=%s casrn=%s%s", flags$name[i], flags$casrn[i],
           scope_label(narrow)))
         next
@@ -539,6 +659,9 @@ stage_review <- function(
     changed <- TRUE
   }
 
+  if (grouped) {
+    rs$review_group <- NULL
+  }
   state$resolution_state <- rs
   # The frame decisions are fingerprinted against; the ledger recorder reads it back.
   state$identity_decision_input <- rs
@@ -566,42 +689,33 @@ stage_review <- function(
   }
 
   # Parents follow the final DTXSIDs, so they run after every review edit.
-  if (isTRUE(state$desalt)) {
-    path <- state$parent_cache_path
-    cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
-    parents <- add_structure_parents(rs, cache, state$desalt_workflows)
-    rs <- parents$data
-    if (!is.null(path)) saveRDS(parents$cache, path)
-    # Loud, not strict, like a degraded search: the run still finishes.
-    n_failed <- structure_parent_error_rows(rs)
-    failures <- state$search_failures
-    state$search_failures <- dplyr::bind_rows(
-      failures[failures$lookup != "structure_parent", ],
-      if (n_failed) tibble::tibble(lookup = "structure_parent", n = n_failed, unit = "rows")
-    )
-    if (n_failed) {
-      degraded <- sprintf(
-        "Structure parent lookup or standardization failed for %d rows; their parent_status is \"error\". %s",
-        n_failed,
-        "Rerun to retry them."
-      )
-      message("[headless] ", degraded)
-      warning(degraded, call. = FALSE)
-    }
-  }
-
   state$resolution_state <- rs
+  if (isTRUE(state$desalt)) {
+    state <- review_structure_parents(state)
+    rs <- state$resolution_state
+  }
   if (changed) {
     state$consensus_summary <- recalc_consensus_summary(rs)
   }
   state$unmatched_decisions <- unmatched
+  state$unmatched_group <- unmatched_group
   state$review_decision_evidence <- validate_review_evidence(review_decision_evidence)
   state$candidate_validation <- normalize_review_validation(candidate_validation)
   state$identity_decisions <- strip_ledger_fields(identity_decisions)
-  if (!is.na(name_col)) row_flags <- effective_review_flags(rs, name_col, cas_col, row_flags, scope_cols)
+  if (!is.na(name_col)) {
+    flags_input <- rs
+    if (grouped) {
+      flags_input$review_group <- group_ids
+    }
+    row_flags <- effective_review_flags(flags_input, name_col, cas_col, row_flags, scope_cols)
+  }
   state$review_row_flags <- row_flags
   state$review_automated_state <- automated
   cols <- review_scope_columns(state, automated)
+  if (grouped) {
+    automated$review_group <- group_ids
+    cols <- c(cols, "review_group")
+  }
   source_cols <- names(state$merged_chemical_tags)[unlist(state$merged_chemical_tags) %in% "DTXSID"]
   state$review_reconciliation <- empty_review_reconciliation()
   state$candidate_review <- candidate_review_table()
@@ -614,6 +728,70 @@ stage_review <- function(
     state$candidate_review <- do.call(build_candidate_review, args)
   }
   state$accepted_identity_state <- identity_review_state(rs)
+  if (!is.null(state$cas_evidence)) {
+    state$cas_shadow <- cas_shadow_report(state)
+  }
+  state
+}
+
+# When both lookups are deferred, final_review is a lazy expression. Evaluate
+# it while the worker is busy, before serial requests or after a cache hit.
+review_structure_parents <- function(state, final_review = state) {
+  rs <- state$resolution_state
+  path <- state$parent_cache_path
+  deferred <- !missing(final_review)
+  refresh <- isTRUE(state$refresh_parent_cache)
+  batch <- function(smiles, workflows) {
+    files <- chemi_checkpoints(smiles, workflows, path)
+    large <- length(smiles) >= 16L
+    if (deferred && large && requireNamespace("callr", quietly = TRUE)) {
+      return(concurrent_chemi(smiles, workflows, final_review, files, refresh))
+    }
+    if (deferred) {
+      force(final_review)
+    }
+    chemi_standardizations(smiles, workflows, files = files, refresh = refresh, single = if (!large) desalt_standardize)
+  }
+  cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
+  parents <- add_structure_parents(
+    rs,
+    cache,
+    state$desalt_workflows,
+    refresh_cache = state$refresh_parent_cache,
+    enrichment_cache = state$enrichment_cache,
+    batch_fn = batch
+  )
+  if (!is.null(path)) {
+    saveRDS(parents$cache, path)
+  }
+  if (!missing(final_review)) {
+    state <- final_review
+    if (!identical(rs$consensus_dtxsid, state$resolution_state$consensus_dtxsid)) {
+      # Review edits can depend on PubChem evidence. Rejoin by the final IDs,
+      # fetching only missing parents from the checkpoint just written.
+      return(review_structure_parents(state))
+    }
+    rs <- attach_structure_parents(state$resolution_state, parents$cache, state$desalt_workflows)
+  } else {
+    rs <- parents$data
+  }
+  # Loud, not strict, like a degraded search: the run still finishes.
+  n_failed <- structure_parent_error_rows(rs)
+  failures <- state$search_failures
+  state$search_failures <- dplyr::bind_rows(
+    failures[failures$lookup != "structure_parent", ],
+    if (n_failed) tibble::tibble(lookup = "structure_parent", n = n_failed, unit = "rows")
+  )
+  if (n_failed) {
+    degraded <- sprintf(
+      "Structure parent lookup or standardization failed for %d rows; their parent_status is \"error\". %s",
+      n_failed,
+      "Rerun to retry them."
+    )
+    message("[headless] ", degraded)
+    warning(degraded, call. = FALSE)
+  }
+  state$resolution_state <- rs
   state
 }
 
@@ -755,6 +933,9 @@ stage_harmonize <- function(
 #' @export
 stage_export <- function(state, output_path = NULL, format = "parquet", write_files = TRUE) {
   if (write_files) {
+    if (isTRUE(state$unmatched_group)) {
+      stop("Unmatched review_group. Check the current group keys before exporting.", call. = FALSE)
+    }
     sheets <- build_export_sheets(
       raw = state$raw_df,
       resolution_state = state$resolution_state,

@@ -32,3 +32,9 @@ Runs a three-tier lookup: (1) exact canonical, (2) alias crosswalk,
 (3) Jaro-Winkler fuzzy against canonical names only. Returns a tibble
 with one row per input name.
 }
+\details{
+Fuzzy searches reuse nearest distances and ties from the user chemical
+cache for the same ordered canonical keys. The current input, threshold
+and dictionary always determine acceptance and CAS evidence. Set
+\code{options(concert.chemical_cache = FALSE)} to disable sharing.
+}

@@ -20,6 +20,7 @@ This function searches for and extracts all valid Chemical Abstracts Service
 Registry Numbers (CASRNs) from a character vector. It uses a flexible
 pattern to find candidate strings (including those without hyphens) and then
 validates each one using the \code{as_cas()} coercion and validation function.
+Model and product codes are skipped without hiding other CASRNs in the cell.
 }
 \examples{
 text <- c(

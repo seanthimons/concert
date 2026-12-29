@@ -45,7 +45,9 @@ curate_headless(
   ignored_identifier_cols = character(),
   toxval_identity_mode = "lookup",
   cache_dir = NULL,
-  refresh_cache = FALSE
+  refresh_cache = FALSE,
+  offline = FALSE,
+  strict = FALSE
 )
 }
 \arguments{
@@ -187,8 +189,8 @@ Omitted names keep their defaults. The \code{unicode} step converts only tagged 
 package defaults plus embedded deltas. Mutually exclusive with \code{media_map}.}
 
 \item{write_files}{Logical. If TRUE (default), writes XLSX and optional
-parquet/CSV outputs. If FALSE, runs fully in memory and returns the same
-list without requiring or creating output files.}
+parquet/CSV outputs. If FALSE, returns the same list without writing exports.
+Cache settings apply independently.}
 
 \item{source_name}{Optional dataset identifier for ToxVal \code{source}. Defaults
 to the input filename stem.}
@@ -199,7 +201,7 @@ exports candidates without assigning DTXSIDs.}
 \item{desalt}{Logical. If TRUE, suggests salt parent candidates without
 assigning parent DTXSIDs, and adds structure-based \code{parent_dtxsid_},
 \code{parent_name_}, \code{parent_casrn_}, and \verb{parent_status_<workflow>} columns for resolved
-rows via the chemi standardizer. Independent of \code{pubchem}.}
+rows via local structure matching and Chemi fallback. Independent of \code{pubchem}.}
 
 \item{desalt_workflows}{Standardizer workflows used when \code{desalt = TRUE}:
 "qsar-ready", "ms-ready", or both (default).}
@@ -211,26 +213,30 @@ treated as metadata. These columns never supply identity evidence.}
 the existing audit export default; "accepted" gates IDs and preserves
 every measurement row with NA IDs when blocked.}
 
-\item{cache_dir}{Optional directory for on-disk curation state. When set,
-the CompTox/PubChem search result, candidate enrichment, and structure
-parents are stored there and reused by later calls, so a re-run that only
-changes review inputs (\code{review_picks}, \code{row_flags}, \code{review_overrides},
-\code{accept_suggestions}, \code{review_decision_evidence}, \code{candidate_validation},
-\code{identity_decisions}) skips the search. File reading and cleaning always
-re-run, and the search is repeated whenever their output, the tag map, the
-search switches, the WQX dictionary, or the concert or ComptoxR version
-changes. After a concert upgrade the repeated search still reuses the
-stored per-query lookups and enrichment, which are kept per ComptoxR
-version. A progress message says whether the search was reused. The cache
-is a snapshot of the external services: use \code{refresh_cache} to pick up
-upstream changes. Use one directory per dataset, not shared by concurrent
-runs. Default NULL: nothing is cached.}
+\item{cache_dir}{Optional directory for one dataset's search snapshots,
+candidate enrichment and structure parents. Use separate directories for
+concurrent runs. Reading and cleaning always run. An unchanged primary
+search can be reused when review inputs change or PubChem is enabled later.
+With NULL (default), no dataset snapshot is saved. Chemical queries and
+answers are still shared across projects and package upgrades under
+\code{file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")}.
+Set \code{options(concert.chemical_cache = FALSE)} to disable sharing or set
+that option to a private cache root. Shared entries can contain sensitive
+query text. Source rows and review decisions stay in the dataset.}
 
-\item{refresh_cache}{Logical. If TRUE, discards the cached state in
-\code{cache_dir} and searches afresh.}
+\item{refresh_cache}{Logical. If TRUE, discard active run caches under
+\code{cache_dir} and bypass shared answers for this search. Successful responses
+update the user cache without clearing unrelated entries.}
+
+\item{offline}{Use only cached and local chemical evidence. Unanswered searches remain retryable.}
+
+\item{strict}{Block export and completion on failed or unverified searches.
+The resulting \code{concert_verification_error} carries a \code{recovery} table.}
 }
 \value{
-Invisibly returns a list:
+Invisibly returns a list including \code{recovery}, the outstanding lookups.
+When writing files, outstanding lookups are saved beside the output with
+the suffix \code{.recovery.csv}. Other elements depend on harmonization.
 \describe{
 \item{When \code{harmonize=FALSE}:}{
 \itemize{
@@ -253,6 +259,9 @@ detection, media, duration, and date fields
 }
 }
 }
+Shadow mode also returns \code{tie_shadow} as described in \code{\link[=run_curation_pipeline]{run_curation_pipeline()}}.
+With \code{options(concert.cas_evidence = "shadow")}, the result includes
+\code{cas_evidence} and \code{cas_shadow} in memory as described in \code{\link[=curate_iterate]{curate_iterate()}}.
 }
 \description{
 Runs the complete CONCERT curation pipeline - file read, frontmatter

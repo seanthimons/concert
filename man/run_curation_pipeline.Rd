@@ -63,11 +63,55 @@ fingerprints; the matcher's \code{match_distance} remains numeric.}
 \value{
 List with results, dedup_summary, search_summary, consensus_summary,
 synonym_diagnostics (columns that look comma-delimited), and
-search_failures (lookups whose API call failed; see \code{\link[=search_failure_summary]{search_failure_summary()}})
+search_failures (lookups whose API call failed; see \code{\link[=search_failure_summary]{search_failure_summary()}}).
+In shadow mode a full run also returns \code{tie_shadow}, one row per distinct
+CICHEM name selected for an individual CompTox tie check.
 }
 \description{
+When a local CICHEM database is available, scytale looks up names and
+validated CAS numbers first. Only a single matching chemical with one active
+DTXSID can supply a local hit. Ambiguous and missing matches go to CompTox.
+CONCERT cross-checks local hits against CompTox and retains conflicting
+identities as tied candidates, even on the first search.
+Set \code{options(concert.cichem_path = FALSE)} to disable local search, or set
+it to an extracted CICHEM DuckDB file to select a specific snapshot.
+}
+\details{
 A conflict between an exact Name hit and a CAS hit requires manual review.
-A missed Name with a trailing isomer or technical qualifier gets a second
-exact lookup without the qualifier. The original name stays intact. A
-\code{qualifier_fallback} hit needs a matching CAS hit or an explicit reviewer pick.
+Whole-field disclosures such as \verb{Listed Below} stay in the review data
+without generating a name query. Independent CAS and DTXSID evidence
+remains available.
+
+A missed Name with a source prefix (\verb{NFIDB:} or a component label such
+as \verb{Part A:}) gets a second exact lookup without the prefix. Otherwise,
+a trailing isomer or technical qualifier can be omitted for that lookup.
+The original name stays intact and the fallback query is recorded in
+the source's \code{searchName} field. A \code{qualifier_fallback} hit needs a
+matching CAS hit or an explicit reviewer pick.
+
+Exact queries, resolver responses and PubChem evidence are shared across
+projects for the current OS user. See \code{\link[=curate_headless]{curate_headless()}} for cache controls.
+Set \code{options(concert.chemical_cache = FALSE)} to opt out.
+
+\strong{Shadow mode}
+Set \code{options(concert.local_name_ties = "shadow")} to evaluate the local
+DSSTox shortcut while keeping normal individual CompTox checks and cache
+reuse. The default (\code{FALSE}) runs those checks without the comparison.
+\code{TRUE} enables the shortcut. These settings do not add a consensus vote.
+
+In \code{tie_shadow}, \code{eligible} predicts which names qualify on a cold run.
+\code{would_skip} excludes names with a cached GET answer. Counts refer to
+result rows for each name. \code{extra_dtxsids} lists IDs returned only by GET,
+including lower-ranked hits. \code{missed_conflict} flags an eligible name with
+a best-ranked GET alternative, even when replaying saved evidence. It is
+\code{NA} for ineligible names or when no ranked GET result was available
+(\code{get_verified = FALSE}). A matching result measures agreement with the
+full search and does not establish the correct chemical identity.
+
+Each normalized CAS number and DTXSID pair counts once per row in
+consensus and QC, even when supplied, extracted or found through a name.
+A class or form that disagrees with the lookup evidence requires a scoped
+identity decision before a candidate can become an accepted identity.
+All mapped lookup fields remain available for audit. A separate name
+match still corroborates a CAS hit and conflicting DTXSIDs still disagree.
 }

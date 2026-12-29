@@ -1,5 +1,5 @@
 # Accepted identity policy is separate from lookup consensus.
-identity_policy_version <- function() "1"
+identity_policy_version <- function() "8"
 
 identity_col <- function(df, name, default = NA_character_) {
   df[[name]] %||% rep(default, nrow(df))
@@ -26,6 +26,103 @@ qualified_nutrient_rows <- function(df) {
     flag, ignore.case = TRUE, perl = TRUE
   )
   fraction & identity_col(df, "consensus_dtxsid") %in% qualified_nutrient_dtxsids()
+}
+
+# A chain length qualifies an alkyl group but cannot identify what it is
+# attached to. More specific substances can share that range.
+family_description <- function(x) {
+  grepl(FAMILY_PATTERN, x, perl = TRUE) |
+    grepl(r"((?i)^alkyl[ (\[]*[)\]]*$)", sub(CARBON_RANGE_PATTERN, "", x, perl = TRUE), perl = TRUE)
+}
+
+# Registry names may move the range ahead of the alkyl group. Require all
+# substituents and the counterion to correspond. Check the bounds separately.
+family_label <- function(x) {
+  x <- sub(CARBON_RANGE_PATTERN, "RANGE", x, perl = TRUE)
+  x <- sub(
+    r"(^quaternary ammonium compounds,\s*([a-z]+)[ -]+RANGE[ -]+alkyl([a-z]+),?\s+([a-z]+)$)",
+    r"(RANGE-alkyl\1\2ammonium \3)",
+    x,
+    perl = TRUE
+  )
+  gsub("[[:space:]]+", "", x)
+}
+
+# Compare complete source names with the preferred labels of actual lookup
+# candidates. A CAS lookup can corroborate a parent without identifying its
+# salt, and an exact synonym may still describe a narrower substance.
+scope_mismatch <- function(source, preferred) {
+  source <- tolower(gsub("[\u200b\u00ad]", "", source))
+  preferred <- tolower(gsub("[\u200b\u00ad]", "", preferred))
+  family <- family_description(source)
+  conflict <- family & (is.na(preferred) | family_label(source) != family_label(preferred))
+
+  # Compare each qualifier independently, allowing spacing and C12-C16.
+  for (pattern in c(CARBON_RANGE_PATTERN, RATIO_PATTERN, HYDRATE_PATTERN, HYDROHALIDE_PATTERN)) {
+    required <- stringr::str_extract(source, pattern)
+    found <- stringr::str_extract(preferred, pattern)
+    if (identical(pattern, CARBON_RANGE_PATTERN)) {
+      required <- gsub("[^0-9]+", "-", required)
+      found <- gsub("[^0-9]+", "-", found)
+    }
+    conflict <- conflict |
+      (!is.na(required) &
+        (is.na(found) |
+          gsub(" ", "", required, fixed = TRUE) != gsub(" ", "", found, fixed = TRUE)))
+  }
+
+  # A preferred name can name the counterion without the word "salt"
+  # (chlorous acid, sodium salt -> sodium chlorite).
+  counterion <- stringr::str_extract(source, r"(\b[a-z-]+(?= salt\b))")
+  salt <- grepl(r"(\bsalt\b)", source)
+  supported <- stringr::str_detect(preferred, stringr::fixed(counterion)) %in% TRUE
+  conflict <- conflict |
+    (salt &
+      !supported &
+      (grepl(COUNTERION_PATTERN, counterion, perl = TRUE) |
+        !grepl(r"(\bsalt\b)", preferred)))
+  free <- grepl(r"(\bfree[- ](?:base|acid)\b)", source)
+  conflict <- conflict | (free & grepl(SALT_PATTERN, preferred, perl = TRUE))
+
+  # A terminal salt descriptor gives a concrete parent to compare. Do not
+  # infer a conflict just because a registry uses another name for the salt.
+  parent <- sub(paste0("[ (\\[](", SALT_SUFFIX, ")[)\\]]?$"), "", source, perl = TRUE)
+  conflict |
+    (parent != source &
+      normalize_identity_evidence_name(preferred) == normalize_identity_evidence_name(parent))
+}
+
+mark_identity_scope <- function(df, tags, fields) {
+  scope <- identity_col(df, "identity_scope")
+  original <- scope
+  for (col in intersect(names(tags)[unlist(tags) == "Name"], names(df))) {
+    source <- as.character(df[[col]])
+    rows <- which(
+      grepl(REVIEW_SCOPE_PATTERN, source, perl = TRUE) & !identity_col(df, "identity_scope_reviewed", FALSE) %in% TRUE
+    )
+    if (!length(rows)) {
+      next
+    }
+    value <- source[rows]
+    family <- family_description(value)
+    found <- rep(FALSE, length(rows))
+    conflict <- df$consensus_status[rows] %in% "disagree"
+    for (field in fields) {
+      hit <- which(!is.na(df[[field]][rows]))
+      if (!length(hit)) {
+        next
+      }
+      preferred <- identity_col(df, source_field_column(field, "preferredName"))[rows[hit]]
+      found[hit] <- TRUE
+      conflict[hit] <- conflict[hit] | scope_mismatch(value[hit], preferred) %in% TRUE
+    }
+    scope[rows[conflict]] <- "unknown"
+    scope[rows[family & (conflict | !found)]] <- "class"
+  }
+  if (!identical(original, scope)) {
+    df$identity_scope <- scope
+  }
+  df
 }
 
 identity_scope_blockers <- function(df) {
@@ -123,6 +220,7 @@ identity_review_state <- function(df) {
     excluded = flag %in% "BAD",
     incoming_review = identity_col(df, "needs_review", FALSE) %in% TRUE,
     unresolved_scope = scope$scope,
+    identity_verification = quality_review_rows(df),
     source_conflict = scope$conflict,
     stale_scope_decision = scope$stale,
     source_identifier_invalid = source$invalid,

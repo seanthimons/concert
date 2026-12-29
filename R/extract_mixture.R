@@ -8,6 +8,8 @@
 #'
 #' @param name_vector A character vector of chemical names to search.
 #'
+#' @param include_keywords Also flag explicit mixture, blend, combination,
+#'   formulation, composition and compounded wording. Defaults to FALSE.
 #' @return A logical vector of the same length as `name_vector`. Returns `TRUE`
 #'   if a ratio pattern is found, `FALSE` if not, and `NA` for `NA` inputs.
 #'
@@ -30,7 +32,7 @@
 #' test_names %>% enframe(., name = 'idx', value = 'name') %>% mutate(bool_mix = extract_mixture(name))
 #' # Expected output: TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, NA
 #' }
-extract_mixture <- function(name_vector) {
+extract_mixture <- function(name_vector, include_keywords = FALSE) {
   stopifnot(is.character(name_vector))
 
   # Core ratio like "2:1", "1.5/1", "3-2"
@@ -41,5 +43,9 @@ extract_mixture <- function(name_vector) {
   # Allow ratios with or without surrounding () or []
   pattern <- paste0("(?:\\(|\\[)?\\s*", ratio_core, units_opt, "\\s*(?:\\)|\\])?")
 
-  stringr::str_detect(name_vector, pattern)
+  hit <- stringr::str_detect(name_vector, pattern)
+  if (include_keywords) {
+    hit <- hit | mixture_keyword(name_vector)
+  }
+  hit
 }

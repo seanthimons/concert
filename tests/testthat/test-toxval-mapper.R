@@ -564,3 +564,35 @@ test_that("a NULL unit map is fine when no unit conversion runs", {
   )
   expect_equal(nrow(result$toxval_output), 1)
 })
+
+test_that("ToxVal mapping meets the time budget for distinct measurement rows", {
+  skip_on_cran()
+  n <- 12000L
+  measurements <- harmonized_fixture[rep(1:2, n / 2), ]
+  measurements$harmonized_value <- seq_len(n) / 1000
+  elapsed <- system.time(mapped <- map_to_toxval_schema(curated_fixture, measurements))[["elapsed"]]
+  expect_equal(length(unique(mapped$source_hash)), n)
+  expect_lt(elapsed, 4)
+})
+
+test_that("ToxVal fingerprints preserve mixed encodings and repeated rows in input order", {
+  skip_if_not(l10n_info()[["UTF-8"]])
+  curated <- tibble::tibble(
+    dtxsid = NA_character_,
+    casrn = NA_character_,
+    name = c(iconv("caf\u00e9", "UTF-8", "latin1"), "caf\u00e9", "A|B", NA_character_)
+  )
+  measured <- tibble::tibble(
+    orig_row_id = c(1L, 2L, 3L, 4L, 1L),
+    orig_unit = rawToChar(charToRaw("\u03bcg/L")),
+    harmonized_unit = "mg/L",
+    harmonized_value = c(1, 1, NaN, 1 / 3, 1)
+  )
+  # Stored hashes from the scalar mapper, including an unmarked UTF-8 unit.
+  expected <- c(
+    "79e86a0162b297b569f0948eb116e700814506e66cbbb4b7e5a3c9a20f63e45b",
+    "836b33bf49856b9368504ac372f3724cc32299d220bc357e628a3765c2700fa7",
+    "cf833f5969dd71ce968f1379514cc27d23c3ace316bf18d3e704b6a75a3e0867"
+  )
+  expect_identical(map_to_toxval_schema(curated, measured)$source_hash, expected[c(1, 1, 2, 3, 1)])
+})

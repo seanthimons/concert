@@ -4644,6 +4644,42 @@
       "Maintainer": "Thomas Lin Pedersen <thomas.pedersen@posit.co>",
       "Repository": "CRAN"
     },
+    "scytale": {
+      "Package": "scytale",
+      "Version": "0.0.0.9000",
+      "Source": "GitHub",
+      "Title": "Access UL Chemical Insights CIPHER Data",
+      "Authors@R": "person(\"Sean\", \"Thimons\", email = \"thimons.sean@gmail.com\", role = c('aut', 'cre'))",
+      "Description": "Search chemicals, retrieve exposure, hazard and toxicokinetic data and explore collections with an unofficial client for the UL Chemical Insights CIPHER platform. Resolve chemical names, synonyms and identifiers offline using a CICHEM snapshot. Query versioned DuckDB databases on Figshare or download them for offline analysis.",
+      "License": "MIT + file LICENSE",
+      "Encoding": "UTF-8",
+      "Depends": [
+        "R (>= 4.1.0)"
+      ],
+      "Imports": [
+        "curl",
+        "digest",
+        "httr2 (>= 1.3.0)",
+        "jsonlite",
+        "zip (>= 3.0.0)"
+      ],
+      "Suggests": [
+        "DBI",
+        "duckdb (>= 1.4.0)",
+        "promises",
+        "testthat (>= 3.2.0)",
+        "withr"
+      ],
+      "Config/testthat/edition": "3",
+      "Author": "Sean Thimons [aut, cre]",
+      "Maintainer": "Sean Thimons <thimons.sean@gmail.com>",
+      "RemoteType": "github",
+      "RemoteHost": "api.github.com",
+      "RemoteUsername": "seanthimons",
+      "RemoteRepo": "scytale",
+      "RemoteRef": "699af6b813b4197b84b4071a75b9e0832e0377e3",
+      "RemoteSha": "699af6b813b4197b84b4071a75b9e0832e0377e3"
+    },
     "sessioninfo": {
       "Package": "sessioninfo",
       "Version": "1.2.4",

@@ -17,7 +17,8 @@ List with cleaned_data, audit_trail, and new_tags (mapping cas_extract columns t
 \description{
 Uses extract_cas() to find CAS-RNs embedded in Name/Other columns.
 Extracted CAS values are placed in new \verb{cas_extract_\{source\}} columns.
-Source text is stripped of the CAS pattern.
+Source text is stripped of the CAS pattern. Labelled model and product
+codes stay intact. Existing extracted evidence is retained on repeat runs.
 }
 \examples{
 df <- tibble::tibble(name = c("acetone (67-64-1)", "water"))

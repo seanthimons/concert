@@ -108,9 +108,13 @@ test_that("search_exact returns empty tibble for empty input", {
 test_that("search_exact calls CompTox API for known chemicals", {
   skip_if_not(nzchar(Sys.getenv("ctx_api_key")), "CompTox API key not set")
 
-  result <- tryCatch(
+  result <- withCallingHandlers(
     search_exact(c("Toluene", "Ethanol")),
-    error = function(e) skip(paste("API unavailable:", conditionMessage(e)))
+    warning = function(w) {
+      if (grepl("^API request to .*failed.*(429|50[0234]|timed out|connect)", conditionMessage(w))) {
+        skip("CompTox exact search temporarily unavailable")
+      }
+    }
   )
 
   expect_s3_class(result, "data.frame")

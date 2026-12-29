@@ -380,6 +380,7 @@ load_functional_categories <- function(cache_dir) {
     tryCatch(
       {
         if (requireNamespace("ComptoxR", quietly = TRUE)) {
+          require_online()
           raw <- ComptoxR::ct_exposure_functional_use_category()
           if (is.data.frame(raw) && nrow(raw) > 0 && "category" %in% names(raw)) {
             # Strip source tags like (EPA), extract clarifying synonyms
@@ -2161,6 +2162,7 @@ load_all_reference_lists <- function(cache_dir = NULL) {
   # Download both zips
   char_zip <- file.path(tmp_dir, "char.zip")
   alias_zip <- file.path(tmp_dir, "alias.zip")
+  require_online()
   utils::download.file(char_url, destfile = char_zip, mode = "wb", quiet = TRUE)
   utils::download.file(alias_url, destfile = alias_zip, mode = "wb", quiet = TRUE)
 

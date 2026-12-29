@@ -1,3 +1,17 @@
+formula_elements <- local({
+  # Periodic table symbols (including lanthanides/actinides + common elements).
+  # Longer symbols first so the alternation prefers two-letter matches.
+  #fmt:skip
+  elements_list <- c(
+    "He", "Li", "Be", "Ne", "Na", "Mg", "Al", "Si", "Cl", "Ar", "Ca", "Sc", "Ti", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se",
+    "Br", "Kr", "Rb", "Sr", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd",
+    "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At",
+    "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds",
+    "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og", "H", "B", "C", "N", "O", "F", "P", "S", "K", "V", "I", "Y", "W", "U"
+  )
+  paste(elements_list, collapse = "|")
+})
+
 #' Extract molecular formulas from text
 #'
 #' Finds and returns chemically valid molecular formulas from a character vector,
@@ -27,19 +41,7 @@
 #' )
 #' extract_formulas(texts)
 extract_formulas <- function(text_vector) {
-  # Periodic table symbols (including lanthanides/actinides + common elements).
-  # Longer symbols first so the alternation prefers two-letter matches.
-  #fmt:skip
-  elements_list <- c(
-    "He", "Li", "Be", "Ne", "Na", "Mg", "Al", "Si", "Cl", "Ar", "Ca", "Sc", "Ti", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se",
-    "Br", "Kr", "Rb", "Sr", "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd",
-    "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At",
-    "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr", "Rf", "Db", "Sg", "Bh", "Hs", "Mt", "Ds",
-    "Rg", "Cn", "Nh", "Fl", "Mc", "Lv", "Ts", "Og", "H", "B", "C", "N", "O", "F", "P", "S", "K", "V", "I", "Y", "W", "U"
-  )
-  elements_pattern <- paste(elements_list, collapse = "|")
-
-  element_chunk <- paste0("(?:", elements_pattern, ")\\d*")
+  element_chunk <- paste0("(?:", formula_elements, ")\\d*")
   group_chunk <- paste0(
     "(?:\\((?:",
     element_chunk,

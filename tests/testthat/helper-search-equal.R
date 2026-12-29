@@ -27,3 +27,8 @@ fanout_stub <- function(single) {
     out
   }
 }
+
+# CompTox echoes an explicit miss. A missing echo requires another request.
+bulk_no_hits <- function(query, ...) {
+  tibble::tibble(searchValue = query, dtxsid = NA_character_, preferredName = NA_character_, rank = NA_integer_)
+}

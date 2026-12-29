@@ -15,9 +15,9 @@ strip_quality_adjectives(df, name_cols)
 List with cleaned_data and audit_trail
 }
 \description{
-Removes quality words like "pure", "purified", "technical", "grade", "chemical"
-from Name-tagged columns. Keeps "technical", "technical grade" and
-"technical mixture" at the end of a name or enclosure.
+Removes leading purity and technical-grade labels, trailing purity labels
+and a grade suffix after an enclosure. Keeps technical suffixes, chemical
+parameter names and descriptions such as "purification reagent".
 }
 \examples{
 df <- tibble::tibble(chemical_name = c("technical grade ethanol", "purified water"))

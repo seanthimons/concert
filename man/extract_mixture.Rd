@@ -4,10 +4,13 @@
 \alias{extract_mixture}
 \title{Detects chemical mixtures by name based on ratio patterns}
 \usage{
-extract_mixture(name_vector)
+extract_mixture(name_vector, include_keywords = FALSE)
 }
 \arguments{
 \item{name_vector}{A character vector of chemical names to search.}
+
+\item{include_keywords}{Also flag explicit mixture, blend, combination,
+formulation, composition and compounded wording. Defaults to FALSE.}
 }
 \value{
 A logical vector of the same length as \code{name_vector}. Returns \code{TRUE}

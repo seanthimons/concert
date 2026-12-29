@@ -100,6 +100,7 @@ with_pipeline_mocks <- function(
   mock_sw = empty_sw,
   code
 ) {
+  local_mocked_bindings(add_resolver_candidates = function(df, ...) df)
   ns <- asNamespace("concert")
   fns <- c(
     "search_exact",

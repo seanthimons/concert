@@ -26,6 +26,7 @@ resolution_state with similarity_score column added
 \description{
 For each disagree row, scores each candidate DTXSID by comparing the user's
 original Name-tagged column value against the candidate's preferredName and
-all cached synonyms. Returns the best (max) candidate score per row.
+all cached synonyms. Separately stored tied identities contribute to the
+comparison. Returns the best (max) candidate score per row.
 Non-disagree rows get NA_real_.
 }

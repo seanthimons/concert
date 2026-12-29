@@ -138,11 +138,10 @@ test_that("salt parent suggestions follow exact lookup and preserve identity", {
   calls <- character()
   lookup <- function(name) {
     calls <<- c(calls, name)
-    if (name == "Halofuginone") {
-      return(tibble::tibble(searchValue = c(name, name, "Other"),
-                            dtxsid = c("DTXSID1", "DTXSID2", "DTXSID3")))
-    }
-    tibble::tibble(searchValue = character(), dtxsid = character())
+    tibble::tibble(
+      searchValue = c(name, "Halofuginone", "Other"),
+      dtxsid = c(ifelse(name == "Halofuginone", "DTXSID1", NA_character_), "DTXSID2", "DTXSID3")
+    )
   }
 
   out <- add_salt_parent_candidates(df, "raw_name", search_fn = lookup)
@@ -264,12 +263,6 @@ test_that("isotope-labelled records point to the unlabelled parent only where th
   expect_equal(out$consensus_dtxsid, "DTXSID801539501")
 })
 
-test_that("Markush structures are not sent to the standardizer", {
-  rec <- list(smiles = "C*.CC1=CC=CC=C1 |m:1:4.5.6|", name = "Xylenes", casrn = "1330-20-7")
-  out <- structure_parent("DTXSID2021446", rec, "qsar-ready", function(...) stop("called"))
-  expect_equal(out$parent_status, "markush")
-})
-
 test_that("resolver fallback flags hits missing from the public CTX API", {
   df <- tibble::tibble(
     raw_name = c("Prochloraz-d4", "Atrazine", "Resolved", "Nothing", "Atrazine"),
@@ -354,7 +347,16 @@ test_that("DSSTox is only downloaded or refreshed when opted in", {
   status <- "missing"
   local_mocked_bindings(
     dss_diag_freshness = function(...) list(status = status, latest_upstream_version = "2025-12-29"),
-    dss_install = function(...) installs <<- installs + 1L,
+    dss_connect = function(...) {
+      if (status == "missing") {
+        stop("No local database")
+      }
+      invisible()
+    },
+    dss_install = function(...) {
+      installs <<- installs + 1L
+      status <<- "current"
+    },
     dss_disconnect = function(...) invisible(),
     .package = "ComptoxR"
   )

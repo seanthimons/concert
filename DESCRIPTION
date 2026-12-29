@@ -20,6 +20,7 @@ Imports:
     bslib,
     cli,
     ComptoxR (>= 4.0.8),
+    curl,
     DBI,
     digest,
     dplyr (>= 1.1.0),
@@ -28,6 +29,7 @@ Imports:
     fs,
     htmltools,
     htmlwidgets,
+    httr2 (>= 1.3.0),
     janitor,
     jsonlite,
     lubridate,
@@ -38,6 +40,7 @@ Imports:
     readr (>= 2.0.0),
     readxl,
     rio,
+    scytale (>= 0.0.0.9000),
     shiny,
     shinyjs,
     stats,
@@ -51,17 +54,20 @@ Imports:
     units (>= 0.8-0),
     V8,
     vctrs,
-    writexl
+    writexl,
+    xml2
 Suggests:
     knitr,
     rmarkdown,
     autonewsmd,
     bench,
+    callr,
     devtools,
     testthat (>= 3.0.0),
     withr
 Remotes:
     glin/reactable@7839a5b7b86b454c393a7613d56ff4d96fbdb885,
-    seanthimons/ComptoxR@v4.0.9
+    seanthimons/ComptoxR@v4.0.9,
+    seanthimons/scytale@699af6b813b4197b84b4071a75b9e0832e0377e3
 Config/roxygen2/version: 8.1.2
 VignetteBuilder: knitr

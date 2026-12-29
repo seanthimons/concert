@@ -1,3 +1,12 @@
+cas_label_pattern <- "(?i)\\bCAS(?:RN|[ -]*(?:Reg\\. *)?No\\.?)?\\s*[:#]?\\s*"
+
+# A model or product number may satisfy a CAS checksum by coincidence.
+# Match just the labelled code so separate CAS evidence remains available.
+product_code_pattern <- paste0(
+  "(?i:\\b(?:model|product(?:\\s+code)?|sku)\\b\\s*(?:no\\.?|number|[:#])?\\s*",
+  "[a-z0-9.-]*[0-9][a-z0-9.-]*\\b)"
+)
+
 #' Checks if a string is a syntactically and algorithmically valid CASRN
 #'
 #' A valid CAS Registry Number (CASRN) is a string in the format "dd...d-dd-d",
@@ -42,10 +51,13 @@ is_cas <- function(x) {
 #' This function attempts to convert a string into a valid Chemical Abstracts
 #' Service Registry Number (CASRN). It handles common data quality issues such
 #' as extra non-digit characters, missing hyphens, and leading zeros.
-#' The function extracts all digits, trims any leading zeros, formats the
-#' result into the standard "xx-yy-z" structure, and then validates it using
-#' the `is_cas()` check-digit algorithm.
-#' EC-formatted identifiers, EC/EINECS/ELINCS labels and E-prefixed numeric
+#' The digits must belong to one uninterrupted block, optionally hyphenated.
+#' Surrounding text is allowed. Separate numbers in the same string are
+#' never joined. Use [extract_cas()] to search text for multiple CASRNs.
+#' The function trims leading zeros, formats the number as "xx-yy-z" and
+#' validates it using the `is_cas()` check-digit algorithm.
+#' Labelled model and product codes, EC-formatted identifiers,
+#' EC/EINECS/ELINCS labels and E-prefixed numeric
 #' identifiers such as SRS codes are rejected before stripping non-digits.
 #'
 #' @param x A character vector of potential CASRN strings.
@@ -76,10 +88,14 @@ as_cas <- function(x) {
   # Source identifiers such as NOCAS_1355346 are not CAS numbers, even if
   # their digits happen to satisfy the CAS checksum after reformatting.
   nocas <- grepl("^\\s*NO[_[:space:]-]*CAS(?:[_[:space:]-]|$)", x, ignore.case = TRUE, perl = TRUE)
-  other_id <- grepl("(?<![0-9])[0-9]{3}-[0-9]{3}-[0-9](?![0-9])", x, perl = TRUE) |
+  other_id <- grepl(product_code_pattern, x, perl = TRUE) |
+    grepl("(?<![0-9])[0-9]{3}-[0-9]{3}-[0-9](?![0-9])", x, perl = TRUE) |
     grepl("^\\s*(EC|EINECS|ELINCS)\\b|\\bE[0-9]", x, ignore.case = TRUE, perl = TRUE)
 
-  # Keep only digits, trim leading zeros; a CASRN has 5 to 10 digits
+  # Check boundaries before removing formatting. For example, the tracer
+  # code and locants in "T-305a tracer : 1,3,5" must never form 305-13-5.
+  block <- grepl("^[^0-9]*[0-9][0-9-]*+[^0-9]*$", x, perl = TRUE)
+  x[!block] <- NA_character_
   digits <- sub("^0+", "", gsub("[^0-9]", "", x))
   n <- nchar(digits)
   ok <- !is.na(x) & !nocas & !other_id & n >= 5 & n <= 10
@@ -97,6 +113,7 @@ as_cas <- function(x) {
 #' Registry Numbers (CASRNs) from a character vector. It uses a flexible
 #' pattern to find candidate strings (including those without hyphens) and then
 #' validates each one using the `as_cas()` coercion and validation function.
+#' Model and product codes are skipped without hiding other CASRNs in the cell.
 #'
 #' @param x A character vector of text to be searched.
 #'
@@ -135,6 +152,7 @@ as_cas <- function(x) {
 #' # [[5]]
 #' # character(0)
 extract_cas <- function(x) {
+  x <- gsub(product_code_pattern, " ", x, perl = TRUE)
   x <- gsub("\\b(?:EC|EINECS|ELINCS)(?:[\\h\\p{Pd}]*(?:No\\.?|Nr\\.?|numbers?))?\\h*[:#]?\\h*[0-9-]+\\b", " ", x,
     ignore.case = TRUE, perl = TRUE)
   # Candidates are "words" of 5 to 12 digits and hyphens: well-formatted,
