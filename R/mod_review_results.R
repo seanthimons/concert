@@ -780,7 +780,15 @@ review_empty_columns <- function(df) {
   if (nrow(df) == 0L) {
     return(character())
   }
-  empty <- names(df)[vapply(df, function(values) all(review_filter_blank(values)), logical(1))]
+  # Most columns are populated from the first row or consist entirely of NA.
+  # Only ambiguous columns need whitespace checks down to the last row.
+  is_empty <- function(values) {
+    if (isFALSE(review_filter_blank(values[1L]))) {
+      return(FALSE)
+    }
+    all(is.na(values)) || all(review_filter_blank(values))
+  }
+  empty <- names(df)[vapply(df, is_empty, logical(1))]
   required <- c("Resolution", ".review_row")
   if (any(df$consensus_status %in% c("error", "unresolvable"))) {
     required <- c(required, "consensus_dtxsid")
@@ -2271,8 +2279,8 @@ mod_review_results_server <- function(id, data_store) {
       )
     })
 
-    # Column visibility dropdown
-    output$col_visibility_dropdown <- renderUI({
+    # A column toggle changes the selection, never the source frame.
+    review_columns <- reactive({
       req(data_store$resolution_state, data_store$column_tags, data_store$clean)
 
       df_names <- derive_review_display_column_names(names(data_store$resolution_state), data_store$qc_results)
@@ -2281,18 +2289,27 @@ mod_review_results_server <- function(id, data_store) {
         review_internal_hidden_cols(df_names, data_store$dtxsid_cols %||% character(0)),
         review_empty_columns(data_store$resolution_state)
       )
-      choices <- derive_review_column_choices(upload_col_names, df_names, internal_hidden)
+      list(
+        upload = upload_col_names,
+        display = df_names,
+        hidden = internal_hidden,
+        choices = derive_review_column_choices(upload_col_names, df_names, internal_hidden)
+      )
+    })
 
+    output$col_visibility_dropdown <- renderUI({
+      columns <- review_columns()
+      choices <- columns$choices
       if (length(choices) == 0) {
         return(tags$small(class = "text-muted", "No toggleable columns available"))
       }
 
       visible_cols <- reconcile_visible_review_columns(
         isolate(data_store$review_visible_cols),
-        upload_col_names,
+        columns$upload,
         data_store$column_tags,
-        df_names,
-        internal_hidden
+        columns$display,
+        columns$hidden
       )
 
       selected <- intersect(visible_cols, choices)
@@ -2322,21 +2339,14 @@ mod_review_results_server <- function(id, data_store) {
     })
 
     output$visible_cols_count <- renderText({
-      req(data_store$resolution_state, data_store$column_tags, data_store$clean)
-
-      df_names <- derive_review_display_column_names(names(data_store$resolution_state), data_store$qc_results)
-      upload_col_names <- names(data_store$clean)
-      internal_hidden <- c(
-        review_internal_hidden_cols(df_names, data_store$dtxsid_cols %||% character(0)),
-        review_empty_columns(data_store$resolution_state)
-      )
+      columns <- review_columns()
       selected_source <- if (!is.null(input$visible_cols)) input$visible_cols else data_store$review_visible_cols
       visible_cols <- reconcile_visible_review_columns(
         selected_source,
-        upload_col_names,
+        columns$upload,
         data_store$column_tags,
-        df_names,
-        internal_hidden
+        columns$display,
+        columns$hidden
       )
 
       paste0("(", length(visible_cols), ")")
@@ -2345,28 +2355,20 @@ mod_review_results_server <- function(id, data_store) {
     observeEvent(
       input$visible_cols,
       {
-        req(data_store$resolution_state, data_store$column_tags, data_store$clean)
-
-        df_names <- derive_review_display_column_names(names(data_store$resolution_state), data_store$qc_results)
-        upload_col_names <- names(data_store$clean)
-        internal_hidden <- c(
-          review_internal_hidden_cols(df_names, data_store$dtxsid_cols %||% character(0)),
-          review_empty_columns(data_store$resolution_state)
-        )
-        choices <- derive_review_column_choices(upload_col_names, df_names, internal_hidden)
-        data_store$review_visible_cols <- intersect(clean_column_names(input$visible_cols), choices)
+        columns <- review_columns()
+        data_store$review_visible_cols <- intersect(clean_column_names(input$visible_cols), columns$choices)
         hidden <- derive_hidden_review_columns(
           input$visible_cols,
-          upload_col_names,
+          columns$upload,
           data_store$column_tags,
-          df_names,
-          internal_hidden
+          columns$display,
+          columns$hidden
         )
         session$sendCustomMessage(
           "review-columns",
           list(
             id = session$ns("curation_table"),
-            columns = unique(c(hidden, internal_hidden))
+            columns = unique(c(hidden, columns$hidden))
           )
         )
       },
