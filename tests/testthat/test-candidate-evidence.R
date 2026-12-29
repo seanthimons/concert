@@ -181,3 +181,113 @@ test_that("source isotope notation survives cleaning and excludes carbon chain d
   expect_identical(out$original_row_id, 3L)
   expect_identical(out$cas_isotope, "unexpected_label")
 })
+
+test_that("unlabeled name aliases and contradictory CAS-only isotope matches stay in review without shadow mode", {
+  input <- tibble::tibble(
+    chemical = c("Phosphonic acid salt", "Fresh water", "Deuterium oxide", "Heavy water", "Water"),
+    registry = c("Proprietary", "7789-20-0", "7789-20-0", NA, "7732-18-5"),
+    id = 1:5
+  )
+  forms <- tibble::tibble(
+    DTXSID = rep(paste0("DTXSID", 3000001:3000003), c(3, 4, 3)),
+    parent_col = c(
+      "PREFERRED_NAME",
+      "IDENTIFIER",
+      "SMILES",
+      "PREFERRED_NAME",
+      "CASRN",
+      "SMILES",
+      "IDENTIFIER",
+      "PREFERRED_NAME",
+      "CASRN",
+      "SMILES"
+    ),
+    values = c(
+      "(3H)Phosphoric acid",
+      "Phosphonic acid salt",
+      "[2H]OP(=O)(O[2H])O[2H]",
+      "Deuterium oxide",
+      "7789-20-0",
+      "[2H]O[2H]",
+      "Heavy water",
+      "Water",
+      "7732-18-5",
+      "O"
+    )
+  )
+  result <- candidate_run(withr::local_tempdir(), input, forms, enabled = FALSE)
+  expect_identical(result$pending$row_index, 1:2)
+  expect_identical(result$state$resolution_state$consensus_dtxsid[1:2], c("DTXSID3000001", "DTXSID3000002"))
+  expect_identical(
+    result$state$accepted_identity_state$accepted_dtxsid,
+    c(NA, NA, "DTXSID3000002", "DTXSID3000002", "DTXSID3000003")
+  )
+})
+
+test_that("natural phosphorus is distinguished from generic phosphorus and unsupported salt assignments", {
+  input <- tibble::tibble(
+    chemical = c(
+      "Phosphorus",
+      "Inorganic phosphorus",
+      "Acetic acid salt",
+      "Sodium acetate",
+      "Phosphorus-32",
+      "Nitrogen"
+    ),
+    registry = "Proprietary",
+    id = 1:6
+  )
+  forms <- tibble::tibble(
+    DTXSID = rep(paste0("DTXSID", 4000001:4000005), c(4, 3, 2, 2, 2)),
+    parent_col = c(
+      "PREFERRED_NAME",
+      "IDENTIFIER",
+      "IDENTIFIER",
+      "SMILES",
+      "PREFERRED_NAME",
+      "IDENTIFIER",
+      "SMILES",
+      rep(c("PREFERRED_NAME", "SMILES"), 3)
+    ),
+    values = c(
+      "Phosphorus-31",
+      "Phosphorus",
+      "Inorganic phosphorus",
+      "[31P]",
+      "Acetic acid",
+      "Acetic acid salt",
+      "CC(O)=O",
+      "Sodium acetate",
+      "[Na+].CC([O-])=O",
+      "Phosphorus-32",
+      "[32P]",
+      "Nitrogen",
+      "[15N]"
+    )
+  )
+  result <- candidate_run(withr::local_tempdir(), input, forms)
+  expect_equal(sort(result$pending$row_index), c(2, 3, 6))
+  rs <- result$state$resolution_state
+  expect_identical(rs$verification_reason[c(2, 3)], rep("chemical_scope_conflict", 2))
+  expect_identical(rs$verification_reason[6], "unsupported_isotope")
+  expect_false(1L %in% result$state$candidate_evidence$original_row_id)
+})
+
+test_that("a free acid hold requires a supported structure and excludes acidic salts", {
+  input <- tibble::tibble(
+    chemical = c("Phosphoric acid salt", "Citrate salt", "Benzoic acid salt"),
+    registry = c("7664-38-2", "6132-04-3", "65-85-0"),
+    id = 1:3
+  )
+  forms <- tibble::tibble(
+    DTXSID = rep(paste0("DTXSID", 5000001:5000003), each = 3),
+    parent_col = rep(c("PREFERRED_NAME", "CASRN", "SMILES"), 3),
+    values = as.vector(rbind(
+      c("Phosphoric acid", "Citric acid", "Benzoic acid"),
+      input$registry,
+      c("OP(O)(O)=O", "[Na+].OC(=O)CC(O)(CC([O-])=O)C(O)=O", NA_character_)
+    ))
+  )
+  result <- candidate_run(withr::local_tempdir(), input, forms, enabled = FALSE)
+  expect_identical(result$state$resolution_state$verification_reason, c("chemical_scope_conflict", NA, NA))
+})

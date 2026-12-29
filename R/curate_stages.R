@@ -274,6 +274,7 @@ stage_curate <- function(
       "qualifier-fallback-v2",
       "exact-name-cas-hold-v1",
       identity_policy_version(),
+      local_structure_version(),
       comptoxr_cache_version(),
       unname(tools::md5sum(file.path(resolve_curation_reference_cache_dir(), "wqx_dictionary.rds"))),
       wqx_threshold,

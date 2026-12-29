@@ -52,6 +52,12 @@ assess_identity_quality <- function(df, tags, suffixes, synonym_queries = NULL) 
     conflict <- evidence$position[evidence$action %in% "would_hold"]
     risk[conflict] <- "cas_family_conflict"
   }
+  # A unique alias or CAS lookup alone does not justify adding an isotope.
+  # Keep the registry candidate for review, including when shadow mode is off.
+  rows <- which(is.na(risk) & !is_blank_text(selected) & df$consensus_status %in% "single")
+  if (length(rows) && length(name_cols)) {
+    risk[rows] <- single_identity_risk(df, rows, selected[rows], suffixes, name_cols)
+  }
   df$verification_reason <- risk
   df
 }
@@ -90,6 +96,8 @@ quality_review_rows <- function(df) {
   held <- identity_col(df, "verification_reason") %in%
     c(
       "generic_description",
+      "unsupported_isotope",
+      "chemical_scope_conflict",
       "cas_family_conflict",
       "ambiguous_abbreviation",
       "inconsistent_cas_identity",
@@ -184,4 +192,51 @@ primary_verification <- function(df, dedup, suffixes) {
     TRUE ~ NA_character_
   )
   df
+}
+
+# A mass number for a naturally monoisotopic element is not evidence of
+# enrichment. CIAAW https://ciaaw.org/monoisotopic-elements.htm
+natural_isotope_pattern <- r"(\[(?:9Be|19F|23Na|27Al|31P|45Sc|55Mn|59Co|75As|89Y|93Nb|103Rh|127I|133Cs|141Pr|159Tb|165Ho|169Tm|197Au|209Bi|231Pa)(?![a-z]))"
+
+registry_isotope_label <- function(smiles, formula, explicit = FALSE) {
+  atom <- gsub(natural_isotope_pattern, "[", smiles, perl = TRUE)
+  atom[explicit] <- smiles[explicit]
+  grepl(r"(\[[0-9]{1,3}[A-Za-z])", atom, perl = TRUE) |
+    grepl(r"((?:D|T)(?![a-z]))", formula, perl = TRUE)
+}
+
+single_identity_risk <- function(df, rows, ids, suffixes, name_cols) {
+  risk <- rep(NA_character_, length(rows))
+  forms <- tryCatch(scope_original_forms(unique(ids)), error = function(e) NULL)
+  if (!NROW(forms)) {
+    return(risk)
+  }
+  j <- match(ids, forms$dtxsid)
+  smiles <- forms$smiles[j]
+  labeled <- registry_isotope_label(smiles, forms$formula[j])
+  # Require a bare atom or a single neutral acid structure. A salt with
+  # acidic groups and disconnected fragments is not a free acid.
+  element <- grepl(r"(^\[(?:[0-9]+)?[A-Z][a-z]?\]$)", smiles)
+  acid <- !is_blank_text(smiles) &
+    !grepl(r"([.*+\-])", smiles) &
+    grepl(r"((?:O[CPS]\(=O\)|[CPS]\(=O\)O|[CPS]\(O\)(?:\(O\))?=O))", smiles, perl = TRUE)
+  preferred <- rep(NA_character_, length(rows))
+  for (suffix in suffixes) {
+    match_id <- which(identity_col(df, paste0("dtxsid", suffix))[rows] == ids)
+    preferred[match_id] <- identity_col(df, paste0("preferredName", suffix))[rows[match_id]]
+  }
+  acid <- acid & grepl(" acid$", preferred, ignore.case = TRUE)
+  for (col in name_cols) {
+    original <- trimws(as.character(df[[col]][rows]))
+    value <- tolower(original)
+    family <- element &
+      grepl("^(inorganic|organic|total) [a-z]+$", value) &
+      sub("^[a-z]+ ", "", value) == sub("-[0-9]+$", "", tolower(preferred))
+    risk[which(family | (acid & grepl(" salts?$", value)))] <- "chemical_scope_conflict"
+    check <- which(labeled & !is_blank_text(value))
+    if (length(check)) {
+      risk[check[!candidate_isotope_label(original[check])]] <- "unsupported_isotope"
+    }
+  }
+  risk
 }

@@ -20,7 +20,8 @@ candidate_evidence_report <- function(state) {
     tied <- lookup("tied_dtxsids")
     hits <- dplyr::coalesce(tied, lookup("dtxsid"))
     dplyr::bind_rows(lapply(if (length(supplied)) supplied else NA_character_, function(cas) {
-      cas_id <- identity_col(rs, cas)
+      cas_id <- identity_col(rs, if (is.na(cas)) "" else cas)
+      source <- if (is.na(cas)) "" else sources[[cas]]
       i <- which(!is_blank_text(value) & (!is_blank_text(hits) | !is_blank_text(cas_id)))
       tibble::tibble(
         position = i,
@@ -30,9 +31,9 @@ candidate_evidence_report <- function(state) {
         name = value[i],
         name_id = hits[i],
         tied = tied[i],
-        original_cas = as.character(identity_col(raw, sources[cas])[input[i]]),
+        original_cas = as.character(identity_col(raw, source)[input[i]]),
         cas_column = rep(unname(sources[cas]), length(i)),
-        casrn = as.character(identity_col(rs, sources[cas]))[i],
+        casrn = as.character(identity_col(rs, source))[i],
         cas_id = cas_id[i],
         accepted_dtxsid = state$accepted_identity_state$accepted_dtxsid[i]
       )
@@ -54,8 +55,7 @@ candidate_evidence_report <- function(state) {
     alias <- paste(id, toupper(report$name)) %in% local$aliases
     structure <- !is_blank_text(value("smiles")) & !grepl("*", value("smiles"), fixed = TRUE)
     formula <- !is_blank_text(value("formula"))
-    labeled <- grepl(r"(\[[0-9]{1,3}[A-Za-z])", value("smiles"), perl = TRUE) |
-      grepl(r"((?:D|T)(?![a-z]))", value("formula"), perl = TRUE)
+    labeled <- registry_isotope_label(value("smiles"), value("formula"), report$source_label)
     report[[paste0(side, "_isotope")]] <- dplyr::case_when(
       labeled & !report$source_label ~ "unexpected_label",
       !labeled & structure & report$source_label ~ "missing_label",
@@ -94,7 +94,7 @@ candidate_isotope_label <- function(name) {
   # does not create zinc-2 evidence from a locant.
   mass <- stringr::str_match(tolower(name), r"(\b([a-z]+)[ -]?([0-9]{1,3}m?)\b)")
   explicit <- paste(mass[, 2], mass[, 3]) %in% paste(tolower(lookup$element_name), lookup$mass)
-  pattern <- r"((?i:\bdeuter(?:ated|ium|io)|\btriti(?:ated|um))|\[[0-9]{1,3}[A-Z][a-z]?\]|\b(?:13C|14C|15N|18O)\b|(?:-d[0-9]+\b|^d[0-9]+-))"
+  pattern <- r"((?i:\bheavy water\b|\bd2o\b|\bdeuter(?:ated|ium|io)|\btriti(?:ated|um))|\[[0-9]{1,3}[A-Z][a-z]?\]|\b(?:13C|14C|15N|18O)\b|(?:-d[0-9]+\b|^d[0-9]+-))"
   explicit | known_isotope_shortcode_mask(name, lookup) | grepl(pattern, name, perl = TRUE)
 }
 
