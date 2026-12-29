@@ -1,4 +1,4 @@
-source("scripts/snapshots/db.R")
+source("inst/scripts/curation_snapshots.R", local = TRUE)
 
 # Compare the same keys via a relation. Preserve the position in the filtered
 # input separately from source IDs (which can be nonconsecutive or repeated).

@@ -1,5 +1,5 @@
 source("scripts/tests/snapshot_fixture.R")
-source("scripts/snapshots/archive.R")
+source("inst/scripts/curation_snapshots.R", local = TRUE)
 
 testthat::test_that("a verified archive reproduces the complete SQL comparison and evidence", {
   root <- withr::local_tempdir()

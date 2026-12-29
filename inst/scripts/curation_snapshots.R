@@ -1,0 +1,623 @@
+# Explicit, offline snapshot operations. Source into a private environment.
+# See the curation skill for the required inputs and read-only SQL examples.
+
+# All connections belong to one process. Only a private build may be writable.
+analytical_db <- function(path = ":memory:", read_only = FALSE) {
+  DBI::dbConnect(duckdb::duckdb(
+    dbdir = path,
+    read_only = read_only,
+    shared_home = FALSE,
+    config = list(threads = "1", memory_limit = "1GB")
+  ))
+}
+
+sql_name <- function(con, x) as.character(DBI::dbQuoteIdentifier(con, x))
+sql_string <- function(con, x) as.character(DBI::dbQuoteString(con, x))
+
+# Project the existing result. No acceptance or lookup work happens here.
+snapshot_json <- function(value) {
+  as.character(jsonlite::toJSON(value, auto_unbox = TRUE, null = "null", na = "null", digits = NA))
+}
+
+snapshot_frame <- function(df) {
+  if (
+    !is.data.frame(df) || anyDuplicated(tolower(names(df))) || any(tolower(names(df)) %in% c("run_id", "snapshot_row"))
+  ) {
+    stop("Ambiguous snapshot columns")
+  }
+  columns <- lapply(df, function(col) {
+    if (is.list(col)) {
+      return(vapply(col, snapshot_json, character(1), USE.NAMES = FALSE))
+    }
+    if (is.factor(col)) {
+      return(as.character(col))
+    }
+    if (is.object(col) && !inherits(col, c("Date", "POSIXct"))) {
+      stop("Unsupported snapshot type")
+    }
+    col
+  })
+  as.data.frame(columns, optional = TRUE, stringsAsFactors = FALSE)
+}
+
+# The release normalizer understands paired PubChem IDs, WQX attribution,
+# structured query details, ties and parent suggestions. Apply it once per
+# distinct vector of evidence. Direct lookup columns are projected in SQL.
+snapshot_candidates <- function(rows, tags) {
+  ids <- names(tags)[unlist(tags, use.names = FALSE) %in% "DTXSID"]
+  wqx <- concert:::wqx_review_columns(rows, "wqx_cas_dtxsid_candidates")
+  token <- intersect(
+    names(rows),
+    c(
+      ids,
+      wqx,
+      grep("^tied_dtxsids($|_)", names(rows), value = TRUE),
+      "resolver_dtxsid_candidate",
+      "resolver_query_details",
+      "pubchem_dtxsid_candidates",
+      "pubchem_query_details",
+      "parent_dtxsid_candidates"
+    )
+  )
+  active <- rep(FALSE, nrow(rows))
+  for (field in token) {
+    value <- rows[[field]]
+    active <- active | (!is.na(value) & nzchar(value))
+  }
+  selected <- which(active)
+  template <- cbind(data.frame(source_key = character()), concert:::review_candidate_table())
+  if (!length(selected)) {
+    return(template)
+  }
+  fields <- intersect(
+    names(rows),
+    c(
+      token,
+      "resolver_query",
+      "pubchem_query",
+      "parent_name_candidate",
+      "lookup_evidence_columns",
+      sub("^wqx_cas_dtxsid_candidates", "wqx_cas", wqx)
+    )
+  )
+  group <- vctrs::vec_group_loc(rows[selected, fields, drop = FALSE])$loc
+  projection <- rows[unique(c(fields, concert::find_dtxsid_cols(rows)))]
+  answers <- lapply(group, function(index) {
+    source <- projection[selected[index[1]], , drop = FALSE]
+    record <- concert:::normalize_review_candidates(source, 1L, ids)
+    if (!nrow(record)) {
+      return(NULL)
+    }
+    take <- rep(seq_len(nrow(record)), times = length(index))
+    cbind(source_key = rep(rows$source_key[selected[index]], each = nrow(record)), record[take, , drop = FALSE])
+  })
+  dplyr::bind_rows(template, answers)
+}
+
+snapshot_decisions <- function(rows) {
+  field <- function(name) {
+    if (name %in% names(rows)) rows[[name]] else rep(NA_character_, nrow(rows))
+  }
+  method <- field(".resolution_method")
+  flag <- field("row_flag")
+  record <- field("identity_decision_record")
+  # The same legacy pick and suggestion methods recognized by mapping_table().
+  methods <- c("manual", "manual_wqx", "user-pick", "bulk-accept", "suggested-accept")
+  keep <- which(!is.na(flag) | !is.na(record) | field(".pinned") %in% TRUE | method %in% methods)
+  data.frame(
+    source_key = rows$source_key[keep],
+    method = method[keep],
+    reason = field(".resolution_reason")[keep],
+    row_flag = flag[keep],
+    row_flag_reason = field("row_flag_reason")[keep],
+    review_note = field("review_note")[keep],
+    wqx_override_name = field("wqx_override_name")[keep],
+    identity_decision_record = record[keep],
+    consensus_dtxsid = rows$consensus_dtxsid[keep],
+    accepted_dtxsid = rows$accepted_dtxsid[keep]
+  )
+}
+
+snapshot_tables <- function(iteration, key) {
+  state <- iteration$state
+  rows <- state$resolution_state
+  identity <- state$accepted_identity_state
+  if (
+    !is.data.frame(rows) ||
+      !nrow(rows) ||
+      !is.data.frame(identity) ||
+      nrow(identity) != nrow(rows) ||
+      !is.data.frame(iteration$recovery) ||
+      !ncol(iteration$recovery) ||
+      !all(c("original_row_id", "consensus_status", "consensus_dtxsid") %in% names(rows)) ||
+      !"accepted_dtxsid" %in% names(identity)
+  ) {
+    stop("Incomplete resolution state")
+  }
+  accepted <- iteration$accepted_identity_rows
+  if (!is.null(accepted) && !isTRUE(accepted == sum(identity$identity_eligible))) {
+    stop("Inconsistent accepted identity count")
+  }
+  if (
+    length(key) != 1L ||
+      !key %in% names(rows) ||
+      key == "original_row_id" ||
+      ("source_key" %in% names(rows) && key != "source_key")
+  ) {
+    stop("Specify a stable source key")
+  }
+  keys <- as.character(rows[[key]])
+  if (anyNA(keys) || any(!nzchar(trimws(keys))) || anyDuplicated(keys)) {
+    stop("Missing or duplicate source key")
+  }
+  rows$source_key <- keys
+  for (field in names(identity)) {
+    if (field %in% names(rows) && !identical(rows[[field]], identity[[field]])) {
+      stop("Conflicting identity projection")
+    }
+    rows[[field]] <- identity[[field]]
+  }
+  link <- function(df, column) {
+    if (!is.data.frame(df) || !column %in% names(df)) {
+      stop("Missing review lineage")
+    }
+    id <- df[[column]]
+    # Pending rows in the release carry the original source ID, not an R index.
+    index <- match(id, rows$original_row_id)
+    if (anyNA(index) || anyNA(id) || anyDuplicated(rows$original_row_id[rows$original_row_id %in% id])) {
+      stop("Ambiguous review lineage")
+    }
+    df$source_key <- keys[index]
+    df
+  }
+  pending <- link(iteration$pending, "row_index")
+  drift <- iteration$identity_drift
+  if (!NROW(drift)) {
+    drift <- data.frame(
+      original_row_id = integer(),
+      multi_analyte_part_index = integer(),
+      action = character(),
+      scope = character(),
+      selected_dtxsid = character(),
+      reason = character(),
+      evidence_reference = character(),
+      recorded_fingerprint = character(),
+      current_fingerprint = character(),
+      changed_columns = character(),
+      decision = character(),
+      current_evidence = character()
+    )
+  }
+  tables <- list(
+    rows = rows,
+    candidate_details = snapshot_candidates(rows, state$merged_chemical_tags),
+    decisions_applied = snapshot_decisions(rows),
+    pending = pending,
+    drift = link(drift, "original_row_id"),
+    recovery = iteration$recovery,
+    raw = state$raw_df,
+    clean = state$clean_data,
+    cleaned = state$cleaning_result$cleaned_data,
+    cleaning_audit = state$cleaning_result$audit_trail,
+    harmonized = state$harmonization_runtime_result$data,
+    harmonization_audit = state$harmonization_runtime_result$harmonize_audit,
+    toxval = state$toxval_output
+  )
+  extra <- intersect(
+    names(state),
+    c(
+      "cas_evidence",
+      "source_identifier_evidence",
+      "identifier_diagnostics",
+      "tie_shadow",
+      "candidate_evidence",
+      "candidate_validation",
+      "candidate_review",
+      "review_reconciliation",
+      "cas_shadow",
+      "cas_only_shadow",
+      "name_ambiguity",
+      "scope_shadow",
+      "review_row_flags"
+    )
+  )
+  # A reviewer may have recorded evidence for a pick, a flag, or an
+  # acknowledgment even if there is no row-scoped identity override.
+  evidence <- state$review_decision_evidence
+  if (length(evidence$decisions) || length(evidence$acknowledgments)) {
+    tables$review_evidence <- data.frame(record = snapshot_json(evidence))
+  }
+  tables <- c(tables, state[extra])
+  lapply(Filter(function(x) !is.null(x) && NCOL(x) > 0L, tables), snapshot_frame)
+}
+
+# Keep the wide inputs once. These views expose queryable long form.
+snapshot_views <- function(con, lookup, evidence, temporary = FALSE) {
+  create <- if (temporary) "CREATE TEMP VIEW" else "CREATE VIEW"
+  unpivot <- function(fields, label) {
+    cols <- sql_name(con, fields)
+    paste0(
+      "(UNPIVOT (SELECT run_id, source_key, snapshot_row, ",
+      paste0(cols, "::VARCHAR AS ", cols, collapse = ", "),
+      ' FROM "rows") ON ',
+      # DuckDB persists the UNPIVOT list as string literals on checkpoint.
+      paste(sql_string(con, fields), collapse = ", "),
+      " INTO NAME field VALUE ",
+      label,
+      ")"
+    )
+  }
+  DBI::dbExecute(con, paste(create, "evidence AS SELECT * FROM", unpivot(evidence, "value")))
+  candidates <- "SELECT run_id, source_key, source, query, cid, dtxsid, role FROM candidate_details"
+  if (length(lookup)) {
+    candidates <- paste(
+      candidates,
+      "UNION ALL SELECT run_id, source_key, field, NULL, NULL, dtxsid, 'lookup' FROM",
+      unpivot(lookup, "dtxsid"),
+      "WHERE dtxsid <> ''"
+    )
+  }
+  DBI::dbExecute(con, paste(create, "candidates AS", candidates))
+}
+
+# Standalone, opt-in writer for a trusted curate_iterate() result and its final
+# run_lock.json. It has no project catalog and never opens a live cache.
+
+file_sha256 <- function(path) digest::digest(file = path, algo = "sha256")
+value_sha256 <- function(x) digest::digest(x, algo = "sha256", serializeVersion = 2L)
+
+snapshot_lock <- function(iteration, lock, decisions) {
+  text <- paste(readLines(lock, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  record <- jsonlite::parse_json(text)
+  files <- unlist(record$files, use.names = TRUE)
+  if (
+    !is.logical(record$done) ||
+      length(record$done) != 1L ||
+      !identical(record$done, iteration$done) ||
+      !all(c("concert", "ComptoxR", "dsstox") %in% names(record$versions)) ||
+      !length(files) ||
+      anyDuplicated(names(files)) ||
+      !all(grepl("^[0-9a-f]{64}$", files)) ||
+      (record$done && (NROW(iteration$pending) || NROW(iteration$identity_drift)))
+  ) {
+    stop("Incomplete or inconsistent run lock")
+  }
+  paths <- file.path(dirname(normalizePath(decisions, mustWork = TRUE)), names(files))
+  required <- c(decisions, iteration$state$input_path)
+  if (
+    length(required) != 2L ||
+      !all(file.exists(paths)) ||
+      !all(normalizePath(required, mustWork = TRUE) %in% normalizePath(paths)) ||
+      !all(vapply(paths, file_sha256, character(1)) == files)
+  ) {
+    stop("Files changed since the run lock")
+  }
+  text
+}
+
+# Hash typed columns individually so checking a large frame never requires
+# serializing a second complete copy of it.
+frame_checksum <- function(df) value_sha256(vapply(df, value_sha256, character(1)))
+
+# Adding the digest column can change the order of R data-frame attributes.
+# Hash the ordered, named, typed columns independently of those attributes.
+snapshot_checksum <- function(runs, checks) value_sha256(c(frame_checksum(runs), frame_checksum(checks)))
+
+snapshot_plan <- function(iteration, lock, decisions, key, revision, run_id) {
+  stopifnot(
+    length(run_id) == 1L,
+    is.character(run_id),
+    grepl("^[A-Za-z0-9_-]+$", run_id),
+    length(revision) == 1L,
+    is.numeric(revision),
+    revision >= 0,
+    as.integer(revision) == revision
+  )
+  text <- snapshot_lock(iteration, lock, decisions)
+  tables <- snapshot_tables(iteration, key)
+  checks <- data.frame(
+    run_id = run_id,
+    table_name = names(tables),
+    records = vapply(tables, nrow, integer(1), USE.NAMES = FALSE),
+    checksum = vapply(tables, frame_checksum, character(1), USE.NAMES = FALSE)
+  )
+  original <- iteration$state$resolution_state
+  runs <- data.frame(
+    run_id,
+    schema_version = 1L,
+    decision_revision = as.integer(revision),
+    done = iteration$done,
+    run_lock = text,
+    source_key_column = key,
+    source_sha256 = file_sha256(iteration$state$input_path),
+    lookup_columns = as.character(jsonlite::toJSON(concert::find_dtxsid_cols(original))),
+    evidence_columns = as.character(jsonlite::toJSON(concert:::identity_evidence_columns(original))),
+    row_count = nrow(original),
+    pending_count = nrow(iteration$pending),
+    recovery_count = NROW(iteration$recovery)
+  )
+  runs$content_sha256 <- snapshot_checksum(runs, checks)
+  list(tables = tables, runs = runs, checks = checks)
+}
+
+create_snapshot_views <- function(con, runs, temporary = FALSE) {
+  fields <- function(text) as.character(jsonlite::parse_json(text, simplifyVector = TRUE))
+  snapshot_views(con, fields(runs$lookup_columns), fields(runs$evidence_columns), temporary)
+}
+
+verify_snapshot_views <- function(con, runs) {
+  # Compare DuckDB's canonical SQL against fresh connection-local definitions.
+  # This also detects an empty or substituted view without expanding every row.
+  create_snapshot_views(con, runs, temporary = TRUE)
+  definitions <- DBI::dbGetQuery(
+    con,
+    "SELECT temporary, sql FROM duckdb_views()
+    WHERE NOT internal AND view_name IN ('candidates', 'evidence') ORDER BY view_name"
+  )
+  expected <- sub("^CREATE TEMP VIEW ", "CREATE VIEW ", definitions$sql[definitions$temporary])
+  if (length(expected) != 2L || !identical(definitions$sql[!definitions$temporary], expected)) {
+    stop("Invalid snapshot view definition")
+  }
+}
+
+build_snapshot <- function(path, plan) {
+  db <- analytical_db(path)
+  on.exit(DBI::dbDisconnect(db, shutdown = TRUE))
+  DBI::dbWriteTable(db, "runs", plan$runs)
+  DBI::dbWriteTable(db, "table_checks", plan$checks)
+  for (table in names(plan$tables)) {
+    df <- plan$tables[[table]]
+    df$run_id <- rep(plan$runs$run_id, nrow(df))
+    df$snapshot_row <- seq_len(nrow(df))
+    DBI::dbWriteTable(db, table, df)
+    count <- DBI::dbGetQuery(db, paste("SELECT count(*) AS n FROM", sql_name(db, table)))$n
+    if (count != nrow(df)) stop("Incomplete snapshot table")
+  }
+  create_snapshot_views(db, plan$runs)
+  DBI::dbExecute(db, "CHECKPOINT")
+}
+
+verify_snapshot <- function(path, expected = NULL) {
+  if (nzchar(Sys.readlink(path)) || bitwAnd(file.mode(path), as.octmode("222")) != 0L) {
+    stop("Expected a sealed snapshot")
+  }
+  path <- normalizePath(path, mustWork = TRUE)
+  if (file.exists(paste0(path, ".wal"))) {
+    stop("Unexpected snapshot journal")
+  }
+  con <- analytical_db(path, read_only = TRUE)
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  runs <- DBI::dbReadTable(con, "runs")
+  checks <- DBI::dbReadTable(con, "table_checks")
+  if (
+    nrow(runs) != 1L ||
+      runs$schema_version != 1L ||
+      !nrow(checks) ||
+      anyDuplicated(checks$table_name) ||
+      !all(checks$run_id == runs$run_id) ||
+      !all(
+        c("rows", "candidate_details", "decisions_applied", "pending", "drift", "recovery") %in% checks$table_name
+      ) ||
+      !setequal(DBI::dbListTables(con), c("runs", "table_checks", checks$table_name, "candidates", "evidence"))
+  ) {
+    stop("Invalid snapshot schema")
+  }
+  content <- runs$content_sha256
+  runs$content_sha256 <- NULL
+  if (
+    !identical(content, snapshot_checksum(runs, checks)) ||
+      (!is.null(expected) && !identical(content, expected))
+  ) {
+    stop("Snapshot conflict or invalid manifest")
+  }
+  stopifnot(
+    identical(jsonlite::parse_json(runs$run_lock)$done, runs$done),
+    runs$row_count == checks$records[checks$table_name == "rows"],
+    runs$pending_count == checks$records[checks$table_name == "pending"],
+    runs$recovery_count == checks$records[checks$table_name == "recovery"]
+  )
+  verify_snapshot_views(con, runs)
+  for (i in seq_len(nrow(checks))) {
+    table <- checks$table_name[i]
+    df <- DBI::dbGetQuery(con, paste("SELECT * FROM", sql_name(con, table), "ORDER BY snapshot_row"))
+    if (
+      nrow(df) != checks$records[i] ||
+        !identical(df$snapshot_row, seq_len(nrow(df))) ||
+        !identical(df$run_id, rep(runs$run_id, nrow(df)))
+    ) {
+      stop("Incomplete snapshot rows")
+    }
+    df$snapshot_row <- df$run_id <- NULL
+    if (!identical(frame_checksum(df), checks$checksum[i])) {
+      stop("Snapshot checksum mismatch: ", table)
+    }
+    rm(df)
+  }
+  list(
+    path = path,
+    run_id = runs$run_id,
+    revision = runs$decision_revision,
+    done = runs$done,
+    recovery = runs$recovery_count,
+    content = content,
+    sha256 = file_sha256(path)
+  )
+}
+
+# Private sibling directories keep staging on the same volume. A hard link
+# publishes a closed inode without replacing an existing reader's file.
+publish_snapshot <- function(path, expected, build) {
+  parent <- normalizePath(dirname(path), mustWork = TRUE)
+  if (!endsWith(path, ".duckdb")) {
+    stop("Supply an explicit .duckdb path")
+  }
+  if (file.exists(paste0(path, ".wal"))) {
+    stop("Unexpected snapshot journal")
+  }
+  if (!file.exists(path)) {
+    private <- tempfile(".building-", tmpdir = parent)
+    stopifnot(dir.create(private, mode = "0700"))
+    on.exit(unlink(private, recursive = TRUE, expand = FALSE), add = TRUE)
+    stage <- file.path(private, "run.duckdb")
+    build(stage)
+    stopifnot(Sys.chmod(stage, "0400"))
+    verified <- verify_snapshot(stage, expected)
+    if (suppressWarnings(file.link(stage, path))) {
+      verified$path <- normalizePath(path, mustWork = TRUE)
+      return(verified)
+    }
+    if (!file.exists(path)) stop("Atomic no-replace publication failed")
+  }
+  verify_snapshot(path, expected)
+}
+
+write_run_snapshot <- function(iteration, lock, decisions, key, revision, run_id, path) {
+  plan <- snapshot_plan(iteration, lock, decisions, key, revision, run_id)
+  publish_snapshot(path, plan$runs$content_sha256, function(stage) build_snapshot(stage, plan))
+}
+
+attach_snapshots <- function(before, after) {
+  con <- analytical_db()
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbExecute(con, paste("ATTACH", sql_string(con, normalizePath(before, mustWork = TRUE)), "AS prior (READ_ONLY)"))
+  DBI::dbExecute(
+    con,
+    paste("ATTACH", sql_string(con, normalizePath(after, mustWork = TRUE)), "AS current_run (READ_ONLY)")
+  )
+  on.exit(NULL)
+  con
+}
+
+compare_snapshots <- function(before, after) {
+  con <- attach_snapshots(before, after)
+  on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
+  DBI::dbGetQuery(
+    con,
+    r"(
+    SELECT coalesce(a.source_key, b.source_key) AS source_key,
+           CASE WHEN a.source_key IS NULL THEN 'added'
+                WHEN b.source_key IS NULL THEN 'removed' ELSE 'changed' END AS change,
+           a.consensus_status AS old_status, b.consensus_status AS new_status,
+           a.accepted_dtxsid AS old_id, b.accepted_dtxsid AS new_id,
+           a.consensus_dtxsid AS old_consensus, b.consensus_dtxsid AS new_consensus
+    FROM prior."rows" a FULL OUTER JOIN current_run."rows" b USING (source_key)
+    WHERE a.source_key IS NULL OR b.source_key IS NULL
+       OR a.accepted_dtxsid IS DISTINCT FROM b.accepted_dtxsid
+       OR a.consensus_status IS DISTINCT FROM b.consensus_status
+       OR a.consensus_dtxsid IS DISTINCT FROM b.consensus_dtxsid
+    ORDER BY 1)"
+  )
+}
+
+archive_schema <- function(db, name) {
+  schema <- DBI::dbGetQuery(db, paste("DESCRIBE", sql_name(db, name)))
+  setNames(as.list(schema$column_type), schema$column_name)
+}
+
+archive_snapshot <- function(path, archive) {
+  verified <- verify_snapshot(path)
+  db <- analytical_db(path, read_only = TRUE)
+  on.exit(DBI::dbDisconnect(db, shutdown = TRUE))
+  # A fresh directory per attempt. Only a finished directory has a manifest.
+  stopifnot(dir.create(archive, mode = "0700"))
+  finished <- FALSE
+  on.exit(if (!finished) unlink(archive, recursive = TRUE, expand = FALSE), add = TRUE)
+  runs <- DBI::dbReadTable(db, "runs")
+  checks <- DBI::dbReadTable(db, "table_checks")
+  tables <- c("runs", "table_checks", checks$table_name)
+  parts <- lapply(tables, function(name) {
+    part <- file.path(archive, paste0(name, ".parquet"))
+    count <- DBI::dbExecute(
+      db,
+      paste(
+        "COPY (SELECT * FROM",
+        sql_name(db, name),
+        "ORDER BY rowid) TO",
+        sql_string(db, part),
+        "(FORMAT PARQUET, COMPRESSION ZSTD)"
+      )
+    )
+    stopifnot(Sys.chmod(part, "0400"))
+    list(name = name, records = count, columns = archive_schema(db, name), sha256 = file_sha256(part))
+  })
+  manifest <- file.path(archive, "manifest.json")
+  stage <- file.path(archive, ".manifest")
+  jsonlite::write_json(
+    list(schema_version = 1L, run = runs, source = verified$sha256, tables = parts),
+    stage,
+    auto_unbox = TRUE,
+    pretty = TRUE
+  )
+  stopifnot(Sys.chmod(stage, "0400"), file.rename(stage, manifest))
+  finished <- TRUE
+  list(
+    path = normalizePath(archive),
+    sha256 = file_sha256(manifest),
+    bytes = sum(file.size(list.files(archive, full.names = TRUE)))
+  )
+}
+
+restore_snapshot <- function(archive, manifest_sha256, path) {
+  manifest <- file.path(archive, "manifest.json")
+  if (!file.exists(manifest) || !identical(file_sha256(manifest), manifest_sha256)) {
+    stop("Invalid archive manifest")
+  }
+  meta <- jsonlite::read_json(manifest)
+  tables <- vapply(meta$tables, "[[", character(1), "name")
+  if (
+    !identical(meta$schema_version, 1L) ||
+      length(meta$run) != 1L ||
+      anyDuplicated(tables) ||
+      !all(grepl("^[a-z_]+$", tables)) ||
+      !all(c("runs", "table_checks", "rows") %in% tables)
+  ) {
+    stop("Invalid archive schema")
+  }
+  files <- file.path(archive, paste0(tables, ".parquet"))
+  if (
+    !all(file.exists(files)) ||
+      any(nzchar(Sys.readlink(files))) ||
+      !all(vapply(files, file_sha256, character(1)) == vapply(meta$tables, "[[", character(1), "sha256"))
+  ) {
+    stop("Archive checksum mismatch")
+  }
+  build <- function(stage) {
+    db <- analytical_db(stage)
+    on.exit(DBI::dbDisconnect(db, shutdown = TRUE))
+    for (i in seq_along(tables)) {
+      table <- tables[i]
+      count <- DBI::dbExecute(
+        db,
+        paste0(
+          "CREATE TABLE ",
+          sql_name(db, table),
+          " AS SELECT * FROM read_parquet(",
+          sql_string(db, files[i]),
+          ")"
+        )
+      )
+      if (count != meta$tables[[i]]$records || !identical(meta$tables[[i]]$columns, archive_schema(db, table))) {
+        stop("Restored schema or row count changed")
+      }
+    }
+    create_snapshot_views(db, DBI::dbReadTable(db, "runs"))
+    DBI::dbExecute(db, "CHECKPOINT")
+  }
+  publish_snapshot(path, meta$run[[1]]$content_sha256, build)
+}
+
+# Both physical copies have passed full column-by-column verification. Also
+# compare the derived views as multisets so repeated candidates are counted.
+check_restoration <- function(before, after) {
+  stopifnot(identical(verify_snapshot(before)$content, verify_snapshot(after)$content))
+  db <- attach_snapshots(before, after)
+  on.exit(DBI::dbDisconnect(db, shutdown = TRUE))
+  for (table in c("candidates", "evidence")) {
+    name <- sql_name(db, table)
+    a <- paste0("SELECT * FROM prior.", name)
+    b <- paste0("SELECT * FROM current_run.", name)
+    diff <- paste0("(", a, " EXCEPT ALL ", b, ") UNION ALL (", b, " EXCEPT ALL ", a, ") LIMIT 1")
+    if (nrow(DBI::dbGetQuery(db, diff))) stop("Restored view changed: ", table)
+  }
+  TRUE
+}

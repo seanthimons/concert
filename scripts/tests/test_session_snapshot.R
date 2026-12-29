@@ -1,5 +1,5 @@
 source("scripts/tests/snapshot_fixture.R")
-source("scripts/snapshots/publish.R")
+source("inst/scripts/curation_snapshots.R", local = TRUE)
 
 testthat::test_that("an explicit snapshot preserves source attribution and review status without touching the ledger", {
   root <- withr::local_tempdir()

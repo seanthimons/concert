@@ -1,6 +1,6 @@
 source("scripts/session-benchmark/session.R")
 source("scripts/benchmark_ingestion.R")
-source("scripts/snapshots/db.R")
+source("inst/scripts/curation_snapshots.R", local = TRUE)
 
 ingestion_edges <- function(root) {
   table <- data.frame(

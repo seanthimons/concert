@@ -1,6 +1,6 @@
 # Disposable catalog experiment only. No application or headless run uses it.
 source("scripts/session-benchmark/recovery.R")
-source("scripts/snapshots/publish.R")
+source("inst/scripts/curation_snapshots.R", local = TRUE)
 source("scripts/tests/snapshot_fixture.R")
 
 create_trial_catalog <- function(db) {
@@ -85,9 +85,6 @@ publication_worker <- function(project, args, control = "normal") {
     }
     linked
   }
-  # source() inside the harness may load the writer in the global environment.
-  environment(publish_snapshot) <- environment()
-  environment(write_run_snapshot) <- environment()
   result <- do.call(write_run_snapshot, args)
   db <- open_trial_db(project, "project")
   on.exit(DBI::dbDisconnect(db))
@@ -142,7 +139,7 @@ publication_trial <- function(root) {
   # The killed workers are dead. Only their abandoned, private files can remain.
   abandoned <- list.files(root, pattern = "^[.]building-", all.files = TRUE, full.names = TRUE)
   stopifnot(length(abandoned) == 2L)
-  unlink(abandoned, recursive = TRUE)
+  unlink(abandoned, recursive = TRUE, expand = FALSE)
   stopifnot(!any(file.exists(abandoned)), verify_snapshot(b$path)$run_id == "B")
   recovered <- finish(run(b)) == "advanced" && finish(run(b)) == "advanced"
   stopifnot(recovered, current() == "B", reading_a())
