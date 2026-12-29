@@ -116,3 +116,22 @@ testthat::test_that("candidate and evidence views are verified before accepting 
   testthat::expect_error(verify_snapshot(desc$path), "view")
   testthat::expect_error(do.call(write_run_snapshot, args), "view")
 })
+
+testthat::test_that("wide table verification checks the last column and the original row order", {
+  db <- analytical_db()
+  withr::defer(DBI::dbDisconnect(db, shutdown = TRUE))
+  n <- 100000L
+  # 81 fields cross the eight million cell read boundary. Store the rows
+  # backwards to check that the verifier follows the recorded ordinal.
+  fields <- paste0("value_", 1:81)
+  data <- as.data.frame(setNames(rep(list(seq_len(n)), length(fields)), fields))
+  expected <- frame_checksum(data)
+  data$run_id <- "wide"
+  data$snapshot_row <- seq_len(n)
+  DBI::dbWriteTable(db, "wide", data[rev(seq_len(n)), ])
+  testthat::expect_identical(snapshot_table_checksum(db, "wide", n, "wide"), expected)
+  DBI::dbExecute(db, "UPDATE wide SET value_81 = -1 WHERE snapshot_row = 1")
+  testthat::expect_false(identical(snapshot_table_checksum(db, "wide", n, "wide"), expected))
+  DBI::dbExecute(db, "UPDATE wide SET snapshot_row = 2 WHERE snapshot_row = 1")
+  testthat::expect_error(snapshot_table_checksum(db, "wide", n, "wide"), "Incomplete snapshot rows")
+})

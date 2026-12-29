@@ -305,7 +305,35 @@ snapshot_lock <- function(iteration, lock, decisions) {
 
 # Hash typed columns individually so checking a large frame never requires
 # serializing a second complete copy of it.
-frame_checksum <- function(df) value_sha256(vapply(df, value_sha256, character(1)))
+column_checksums <- function(df) vapply(df, value_sha256, character(1))
+frame_checksum <- function(df) value_sha256(column_checksums(df))
+
+# Keep roughly 64 MB of column slots per read, plus strings and provenance.
+# Hash every typed column in its recorded order, including empty tables.
+snapshot_table_checksum <- function(con, table, records, run_id) {
+  keys <- c("snapshot_row", "run_id")
+  fields <- setdiff(DBI::dbListFields(con, table), keys)
+  width <- max(1L, 8000000L %/% max(1L, records))
+  groups <- split(fields, (seq_along(fields) - 1L) %/% width)
+  hashes <- lapply(groups, function(batch) {
+    columns <- paste(sql_name(con, c(batch, keys)), collapse = ", ")
+    df <- DBI::dbGetQuery(con, paste("SELECT", columns, "FROM", sql_name(con, table)))
+    # The writer normally inserts in order. An archive may have a different
+    # physical order. Always check the ordinal before trusting the values.
+    if (is.unsorted(df$snapshot_row, na.rm = TRUE)) {
+      df <- df[order(df$snapshot_row), , drop = FALSE]
+    }
+    if (
+      nrow(df) != records ||
+        !identical(df$snapshot_row, seq_len(records)) ||
+        !identical(df$run_id, rep(run_id, records))
+    ) {
+      stop("Incomplete snapshot rows")
+    }
+    column_checksums(df[batch])
+  })
+  value_sha256(do.call(c, unname(hashes)))
+}
 
 # Adding the digest column can change the order of R data-frame attributes.
 # Hash the ordered, named, typed columns independently of those attributes.
@@ -428,19 +456,10 @@ verify_snapshot <- function(path, expected = NULL) {
   verify_snapshot_views(con, runs)
   for (i in seq_len(nrow(checks))) {
     table <- checks$table_name[i]
-    df <- DBI::dbGetQuery(con, paste("SELECT * FROM", sql_name(con, table), "ORDER BY snapshot_row"))
-    if (
-      nrow(df) != checks$records[i] ||
-        !identical(df$snapshot_row, seq_len(nrow(df))) ||
-        !identical(df$run_id, rep(runs$run_id, nrow(df)))
-    ) {
-      stop("Incomplete snapshot rows")
-    }
-    df$snapshot_row <- df$run_id <- NULL
-    if (!identical(frame_checksum(df), checks$checksum[i])) {
+    actual <- snapshot_table_checksum(con, table, checks$records[i], runs$run_id)
+    if (!identical(actual, checks$checksum[i])) {
       stop("Snapshot checksum mismatch: ", table)
     }
-    rm(df)
   }
   list(
     path = path,
