@@ -50,4 +50,10 @@ testthat::test_that("a completed iteration exports and restores the same row has
   withr::defer(DBI::dbDisconnect(db, shutdown = TRUE))
   hashes <- DBI::dbGetQuery(db, "SELECT source_hash FROM toxval ORDER BY snapshot_row")
   testthat::expect_identical(hashes$source_hash, iteration$state$toxval_output$source_hash)
+  keys <- DBI::dbGetQuery(
+    db,
+    'SELECT e.source_key FROM evidence e JOIN "rows" r USING (run_id, source_key, snapshot_row)
+     WHERE e.field = \'source_key\' AND e.value = r.source_key ORDER BY e.snapshot_row'
+  )
+  testthat::expect_identical(keys$source_key, iteration$state$resolution_state$source_key)
 })

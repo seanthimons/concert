@@ -31,6 +31,22 @@ testthat::test_that("an explicit snapshot preserves source attribution and revie
   testthat::expect_error(DBI::dbExecute(db, 'DELETE FROM "rows"'), "read-only|read.only")
 })
 
+testthat::test_that("a source_key input remains both a join key and an evidence field", {
+  root <- withr::local_tempdir()
+  args <- fixture_snapshot(root, "key-evidence")
+  rows <- args$iteration$state$resolution_state
+  rows$source_key <- rows$key
+  rows$key <- NULL
+  args$iteration$state$resolution_state <- rows
+  args$key <- "source_key"
+  receipt <- do.call(write_run_snapshot, args)
+  db <- analytical_db(receipt$path, read_only = TRUE)
+  withr::defer(DBI::dbDisconnect(db, shutdown = TRUE))
+  result <- DBI::dbGetQuery(db, "SELECT source_key, value FROM evidence WHERE field='source_key' ORDER BY snapshot_row")
+  testthat::expect_identical(result$source_key, rows$source_key)
+  testthat::expect_identical(result$value, rows$source_key)
+})
+
 testthat::test_that("invalid locks, shifted keys and conflicting publications fail closed", {
   root <- withr::local_tempdir()
   args <- fixture_snapshot(root, "run-b")

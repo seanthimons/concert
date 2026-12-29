@@ -49,15 +49,15 @@ benchmark_publication <- function(root, decisions, key, id, path) {
   peak <- curation_peak_mib()
   db <- analytical_db(receipt$path, read_only = TRUE)
   on.exit(DBI::dbDisconnect(db, shutdown = TRUE))
-  count <- function(from) DBI::dbGetQuery(db, paste("SELECT count(*) FROM", from))[[1]]
+  count <- function(from, column = "*") DBI::dbGetQuery(db, paste0("SELECT count(", column, ") FROM ", from))[[1]]
   result <- data.frame(
     wall = cost[["elapsed"]],
     cpu = sum(cost[1:2]),
     rss = peak,
     db_bytes = file.size(receipt$path),
     rds_bytes = file.size(checkpoint),
-    candidates = count("candidates"),
-    evidence = count("evidence"),
+    candidates = count("candidates", "source_key"),
+    evidence = count("evidence", "source_key"),
     reviewed = count('"rows"'),
     accepted = count('"rows" WHERE accepted_dtxsid IS NOT NULL'),
     pending = count("pending"),

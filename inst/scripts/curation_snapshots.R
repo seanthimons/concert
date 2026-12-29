@@ -244,8 +244,14 @@ snapshot_views <- function(con, lookup, evidence, temporary = FALSE) {
   create <- if (temporary) "CREATE TEMP VIEW" else "CREATE VIEW"
   unpivot <- function(fields, label) {
     cols <- sql_name(con, fields)
-    paste0(
-      "(UNPIVOT (SELECT run_id, source_key, snapshot_row, ",
+    # An input named source_key is itself chemical evidence. Keep a distinct
+    # copy for joins so UNPIVOT cannot consume or rename the published key.
+    key <- make.unique(c(tolower(fields), "source_key"))[length(fields) + 1L]
+    key_sql <- sql_name(con, key)
+    query <- paste0(
+      "(UNPIVOT (SELECT run_id, source_key",
+      if (key != "source_key") paste(" AS", key_sql) else "",
+      ", snapshot_row, ",
       paste0(cols, "::VARCHAR AS ", cols, collapse = ", "),
       ' FROM "rows") ON ',
       # DuckDB persists the UNPIVOT list as string literals on checkpoint.
@@ -254,6 +260,10 @@ snapshot_views <- function(con, lookup, evidence, temporary = FALSE) {
       label,
       ")"
     )
+    if (key == "source_key") {
+      return(query)
+    }
+    paste0("(SELECT run_id, ", key_sql, " AS source_key, snapshot_row, field, ", label, " FROM ", query, ")")
   }
   DBI::dbExecute(con, paste(create, "evidence AS SELECT * FROM", unpivot(evidence, "value")))
   candidates <- "SELECT run_id, source_key, source, query, cid, dtxsid, role FROM candidate_details"
@@ -383,6 +393,15 @@ create_snapshot_views <- function(con, runs, temporary = FALSE) {
 }
 
 verify_snapshot_views <- function(con, runs) {
+  if (
+    !identical(DBI::dbListFields(con, "evidence"), c("run_id", "source_key", "snapshot_row", "field", "value")) ||
+      !identical(
+        DBI::dbListFields(con, "candidates"),
+        c("run_id", "source_key", "source", "query", "cid", "dtxsid", "role")
+      )
+  ) {
+    stop("Invalid snapshot view columns")
+  }
   # Compare DuckDB's canonical SQL against fresh connection-local definitions.
   # This also detects an empty or substituted view without expanding every row.
   create_snapshot_views(con, runs, temporary = TRUE)
