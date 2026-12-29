@@ -53,7 +53,7 @@ deduplicate_tagged_columns <- function(df, tag_map, skip_flags = NULL, skip_rows
   other_cols <- names(tag_map)[tag_map == "Other"]
   synonym_cols <- names(tag_map)[tag_map == "Synonym"]
 
-  # Identify rows to skip from API search (e.g., isotope_match)
+  # Identify rows to skip from API search.
   skipped_rows <- integer(0)
   if (!is.null(skip_rows)) {
     skipped_rows <- sort(unique(as.integer(skip_rows)))
@@ -140,9 +140,9 @@ deduplicate_tagged_columns <- function(df, tag_map, skip_flags = NULL, skip_rows
 #' Identify isotope rows that are already pre-resolved to DTXSID
 #'
 #' Isotope normalization can canonicalize WQX radiochemical names without a
-#' CompTox DTXSID. Only rows that actually have an isotope DTXSID should skip
-#' the normal curation search pool; unresolved isotope matches must continue to
-#' WQX matching.
+#' CompTox DTXSID. An isotope ID can replace a search for the matching name
+#' alone. CAS numbers and other tagged cells remain independent. Unresolved
+#' isotope names remain eligible for WQX matching.
 #'
 #' @param clean_data Cleaned data frame containing cleaning_flag and isotope_dtxsid
 #' @return Integer row indices for pre-resolved isotope rows
@@ -158,6 +158,52 @@ get_pre_resolved_isotope_rows <- function(clean_data) {
       !is.na(clean_data$isotope_dtxsid) &
       nzchar(clean_data$isotope_dtxsid)
   )
+}
+
+# The cleaning hint belongs to a name, never to a whole row. Mask only that
+# cell during search so CAS, synonyms and other evidence still get checked.
+curation_search_keys <- function(clean_data, column_tags) {
+  blocked <- get_blocked_cleaning_rows(clean_data)
+  rows <- setdiff(get_pre_resolved_isotope_rows(clean_data), blocked)
+  name_cols <- names(column_tags)[column_tags == "Name"]
+  if (!length(rows) || !length(name_cols)) {
+    return(deduplicate_tagged_columns(clean_data, column_tags, skip_rows = blocked))
+  }
+
+  # Cleaning records a single ID per row. With multiple names, verify the
+  # canonical name/ID pair and search normally if attribution is ambiguous.
+  if (length(name_cols) == 1L) {
+    matched <- lapply(clean_data[name_cols], function(x) !is_blank_text(x[rows]))
+  } else {
+    lookup <- load_isotope_lookup(resolve_curation_reference_cache_dir())$lookup
+    canonical <- lookup$canonical[match(clean_data$isotope_dtxsid[rows], lookup$dtxsid)]
+    matched <- lapply(clean_data[name_cols], function(x) (x[rows] == canonical) %in% TRUE)
+  }
+  unique_match <- Reduce(`+`, matched) == 1L
+  column <- rep(NA_character_, length(rows))
+  for (col in name_cols) {
+    take <- unique_match & matched[[col]]
+    clean_data[[col]][rows[take]] <- NA_character_
+    column[take] <- col
+  }
+  rows <- rows[unique_match]
+  column <- column[unique_match]
+  result <- deduplicate_tagged_columns(clean_data, column_tags, skip_rows = blocked)
+  keys <- result$dedup_key_map
+  loc <- match(keys$row_idx, rows)
+  result$dedup_key_map$isotope <- !is.na(loc) & keys$column_name == column[loc]
+  result$pre_resolved <- tibble::tibble(
+    row_idx = rows,
+    column_name = column,
+    dtxsid = clean_data$isotope_dtxsid[rows],
+    source_tier = "isotope_match"
+  )
+  result
+}
+
+# A pre-resolved name has no search key but still contributes evidence.
+active_lookup_keys <- function(keys) {
+  (!is.na(keys$dedup_key) & nzchar(keys$dedup_key)) | (keys[["isotope"]] %||% FALSE)
 }
 
 get_blocked_cleaning_rows <- function(clean_data) {
@@ -1149,9 +1195,9 @@ lookup_suffixes <- function(tag_cols, input_names) {
 #' @param df Original data frame
 #' @param dedup_key_map Dedup key map from deduplicate_tagged_columns
 #' @param lookup_results Lookup results from run_tiered_search
-#' @param pre_resolved Optional tibble with columns (row_idx, dtxsid, preferredName, source_tier)
-#'   for rows that were resolved without API search (e.g. isotope_match). These are injected
-#'   directly into the result vectors, overriding any API results for those row indices.
+#' @param pre_resolved Optional tibble with row_idx, column_name, dtxsid,
+#'   preferredName and source_tier for pre-resolved name cells. Only the
+#'   matching name cell receives this evidence.
 #' @return Original df with lookup columns joined back
 map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved = NULL) {
   input_rows <- nrow(df)
@@ -1186,11 +1232,14 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
     nrow(lookup_deduped)
   ))
 
-  # Filter out NA/empty dedup keys
-  dedup_key_map <- dedup_key_map |>
-    dplyr::filter(!is.na(dedup_key) & dedup_key != "")
+  dedup_key_map <- dedup_key_map[active_lookup_keys(dedup_key_map), , drop = FALSE]
 
   tag_cols <- unique(dedup_key_map$column_name)
+  if (NROW(pre_resolved) > 0L && !"column_name" %in% names(pre_resolved)) {
+    # Legacy callers supplied row indices only.
+    name_cols <- unique(dedup_key_map$column_name[dedup_key_map$tag_type == "Name"])
+    if (length(name_cols) == 1L) pre_resolved$column_name <- name_cols
+  }
   base_cols <- tag_cols[!startsWith(as.character(tag_cols), "cas_extract_")]
   suffixes <- lookup_suffixes(tag_cols, names(df))
   synonym_queries <- list()
@@ -1301,8 +1350,8 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       audit[details$row_idx] <- details$detail
       df[[paste0("name_lookup_audit", suffix)]] <- audit
     }
-    if (NROW(pre_resolved) > 0L) {
-      picks <- if (col %in% base_cols) pre_resolved else pre_resolved[pre_resolved$row_idx %in% rows, , drop = FALSE]
+    if (NROW(pre_resolved) > 0L && col %in% pre_resolved[["column_name"]]) {
+      picks <- pre_resolved[pre_resolved$column_name == col, , drop = FALSE]
       idx <- picks$row_idx
       dtxsid_vec[idx] <- picks$dtxsid
       pref_vec[idx] <- picks$preferredName
@@ -1573,28 +1622,9 @@ run_curation_pipeline <- function(
   synonym_diagnostics <- synonym_delimiter_diagnostics(clean_data, column_tags)
   warn_synonym_delimiter(synonym_diagnostics)
   column_tags <- column_tags[unlist(column_tags) %in% c("Name", "CASRN", "Other", "Synonym")]
-  # Build pre-resolved tibble for isotope-matched rows with known DTXSIDs.
-  # Isotope matches without DTXSID must remain searchable so WQX can resolve
-  # radiochemical canonical names such as Potassium-40, Lead-212, and Thallium-208.
-  pre_resolved <- NULL
-  isotope_skip_rows <- get_pre_resolved_isotope_rows(clean_data)
-  blocked_skip_rows <- get_blocked_cleaning_rows(clean_data)
-  if (length(isotope_skip_rows) > 0) {
-    pre_resolved <- tibble::tibble(
-      row_idx = isotope_skip_rows,
-      dtxsid = clean_data$isotope_dtxsid[isotope_skip_rows],
-      preferredName = NA_character_,
-      source_tier = "isotope_match"
-    )
-    message(sprintf("[pipeline] %d isotope-matched rows with DTXSID will skip API search", length(isotope_skip_rows)))
-  }
-  if (length(blocked_skip_rows) > 0) {
-    message(sprintf("[pipeline] %d BLOCK-flagged rows will skip API search", length(blocked_skip_rows)))
-  }
-
-  # Stage 1: Deduplication (skip pre-resolved isotopes and hard BLOCK rows)
-  search_skip_rows <- sort(unique(c(isotope_skip_rows, blocked_skip_rows)))
-  dedup_result <- deduplicate_tagged_columns(clean_data, column_tags, skip_rows = search_skip_rows)
+  dedup_result <- curation_search_keys(clean_data, column_tags)
+  search_skip_rows <- dedup_result$skipped_rows
+  pre_resolved <- dedup_result$pre_resolved
 
   n_other <- sum(column_tags %in% c("Other", "Synonym"))
   dedup_msg <- sprintf(
@@ -1618,7 +1648,7 @@ run_curation_pipeline <- function(
     ))
   }
 
-  # Isotope rows skip the name search, so look up their names here, after the count-only preview.
+  # Look up names for pre-resolved cells only after the count-only preview.
   if (NROW(pre_resolved) > 0L) {
     pre_resolved$preferredName <- isotope_preferred_names(pre_resolved$dtxsid, source_lookup_fn)
   }
@@ -1889,7 +1919,7 @@ run_curation_pipeline <- function(
   held <- !is.na(conflicts)
   resolved_df$.resolution_reason[held] <- conflicts[held]
   keys <- dedup_result$dedup_key_map
-  used <- unique(keys$column_name[!is.na(keys$dedup_key) & nzchar(keys$dedup_key)])
+  used <- unique(keys$column_name[active_lookup_keys(keys)])
   suffixes <- lookup_suffixes(used, names(clean_data))
   resolved_df <- assess_identity_quality(
     resolved_df,
@@ -2506,11 +2536,7 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
 #' @return List with n_names and n_cas
 #' @export
 get_dedup_preview <- function(clean_data, column_tags) {
-  search_skip_rows <- sort(unique(c(
-    get_pre_resolved_isotope_rows(clean_data),
-    get_blocked_cleaning_rows(clean_data)
-  )))
-  dedup_result <- deduplicate_tagged_columns(clean_data, column_tags, skip_rows = search_skip_rows)
+  dedup_result <- curation_search_keys(clean_data, column_tags)
 
   list(
     n_names = length(dedup_result$unique_names),

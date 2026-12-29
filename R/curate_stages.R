@@ -232,6 +232,7 @@ stage_curate <- function(
   .lookup_cache$refresh <- refresh_cache
   on.exit(.lookup_cache$refresh <- previous_refresh, add = TRUE)
   cleaned <- state$cleaning_result$cleaned_data
+  has_isotopes <- length(get_pre_resolved_isotope_rows(cleaned)) > 0L
   search_cache_path <- NULL
   enrichment_cache_path <- NULL
   retry_resolver <- FALSE
@@ -280,6 +281,10 @@ stage_curate <- function(
       FALSE, # PubChem is a separate pass over the same primary result.
       desalt
     ))
+    # Older searches copied isotope evidence into unrelated fields.
+    if (has_isotopes) {
+      key <- digest::digest(list(key, "isotope-name-cell-v1"))
+    }
     snapshot <- cichem_version()
     if (!is.null(snapshot)) {
       key <- digest::digest(list(key, snapshot, "cichem-conflicts-v1"))
@@ -317,7 +322,7 @@ stage_curate <- function(
 
   reused <- !is.null(pipeline_result)
   enrichment_cache <- NULL
-  need_names <- !reused && length(get_pre_resolved_isotope_rows(cleaned)) > 0L
+  need_names <- !reused && has_isotopes
   if (
     (isTRUE(postprocess_candidates) || need_names) &&
       !is.null(enrichment_cache_path) &&
