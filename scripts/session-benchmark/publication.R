@@ -74,8 +74,8 @@ publication_worker <- function(project, args, control = "normal") {
       tools::pskill(Sys.getpid(), 9L)
     }
     if (control == "hold") {
-      file.create(file.path(root, "ready"))
-      await_markers(file.path(root, "publish"))
+      file.create(file.path(root, paste0("ready-", args$run_id)))
+      await_markers(file.path(root, paste0("publish-", args$run_id)))
     }
     linked <- base::file.link(from, to)
     if (control == "after") {
@@ -148,25 +148,22 @@ publication_trial <- function(root) {
   DBI::dbDisconnect(fresh, shutdown = TRUE)
 
   late <- run(prepare("C"), "hold")
-  await_markers(file.path(root, "ready"))
+  await_markers(file.path(root, "ready-C"))
   stopifnot(!file.exists(file.path(root, "C.duckdb")), reading_a(), current() == "B")
   stopifnot(finish(run(prepare("D"))) == "advanced", current() == "D", reading_a())
-  file.create(file.path(root, "publish"))
+  file.create(file.path(root, "publish-C"))
   stopifnot(finish(late) == "reconcile", current() == "D", finish(run(b)) == "advanced", current() == "D")
 
-  e <- prepare("E")
-  df <- review_fixture()
-  decision <- list(
-    selector = list(original_row_id = 1L, chemical = "Mixture A"),
-    action = "retain_unresolved",
-    scope = "aggregate",
-    conflict = "scope",
-    reason = "Unresolved scope",
-    evidence_reference = "fixture:1",
-    evidence_fingerprint = concert::identity_evidence_fingerprint(df, 1L)
-  )
-  save_choice(db, trial_state(db), "later-choice", prepare_event(df, decision, "reviewer"))
-  stopifnot(finish(run(e)) == "reconcile", finish(run(prepare("F", FALSE))) == "reconcile")
+  # Commit from the real Shiny review module while E is waiting to publish.
+  # E must reconcile before the same live session observes a headless edit.
+  editing <- run(prepare("E"), "hold")
+  await_markers(file.path(root, "ready-E"))
+  review <- review_round_trip(root, project, db, after_save = function() {
+    stopifnot(trial_state(db)$revision == 1L, !file.exists(file.path(root, "E.duckdb")), reading_a())
+    file.create(file.path(root, "publish-E"))
+    stopifnot(finish(editing) == "reconcile", current() == "D", reading_a())
+  })
+  stopifnot(finish(run(prepare("F", FALSE))) == "reconcile")
   statuses <- DBI::dbGetQuery(db, "SELECT path, sha256, status FROM jobs")
   stopifnot(
     all(vapply(statuses$path, file_sha256, character(1)) == statuses$sha256),
@@ -179,6 +176,8 @@ publication_trial <- function(root) {
     advanced = sum(statuses$status == "advanced"),
     reconcile = sum(statuses$status == "reconcile"),
     events = length(trial_history(db)),
+    observed = review$observed,
+    evidence = review$evidence,
     old_reader = reading_a(),
     recovered
   )

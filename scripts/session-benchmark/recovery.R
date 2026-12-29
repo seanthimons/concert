@@ -72,10 +72,14 @@ restart_worker <- function(path, df, reopen) {
 }
 
 review_restart_trial <- function(root) {
-  local_registry()
   path <- file.path(root, "project.sqlite")
   db <- open_trial_db(path, "project", TRUE)
   on.exit(DBI::dbDisconnect(db))
+  review_round_trip(root, path, db)
+}
+
+review_round_trip <- function(root, path, db, after_save = function() NULL) {
+  local_registry()
   df <- review_fixture()
   store <- review_store(df)
   lookup <- file.path(root, "lookup.sqlite")
@@ -103,6 +107,7 @@ review_restart_trial <- function(root) {
     expected <- concert::identity_review_state(store$resolution_state)$accepted_dtxsid
     event <- prepare_event(df, store$identity_decisions[[1]], "shiny")
     save_choice(db, original, "app", event)
+    after_save()
     session$elapse(101)
     stopifnot(current()$revision == 1L, file.remove(lookup))
     external <- callr::r(restart_worker, list(path, df, FALSE), user_profile = FALSE)
