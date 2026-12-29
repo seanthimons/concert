@@ -113,3 +113,28 @@ test_that("CAS agreement needs an actual answer and failed checks retry independ
   expect_identical(stage_curate(state, cache_dir = folder)$resolution_state, retried)
   expect_identical(calls, 2L)
 })
+
+test_that("an exact match to an expanded isotope label cannot overrule an independent CAS", {
+  tags <- list(chemical = "Name", registry = "CASRN")
+  input <- data.frame(
+    chemical = "Carbon-13",
+    registry = "629-50-5",
+    dtxsid_chemical = "DTXSID20912297",
+    preferredName_chemical = "Carbon-13",
+    source_tier_chemical = "isotope_match",
+    rank_chemical = 0L,
+    dtxsid_registry = "DTXSID6027266",
+    preferredName_registry = "Tridecane",
+    source_tier_registry = "cas",
+    rank_registry = 5L
+  )
+  cols <- c("dtxsid_chemical", "dtxsid_registry")
+  for (order in list(cols, rev(cols))) {
+    result <- classify_auto_resolve(classify_consensus(input, cols), NULL, order, tags)
+    expect_identical(result$consensus_status, "disagree")
+    expect_match(result$.resolution_reason, "^held: .*isotope.*CAS")
+    expect_true(is.na(apply_priority_chain(result, order, cols)$consensus_dtxsid))
+    picked <- resolve_row(result, 1L, "dtxsid_registry", cols)
+    expect_identical(identity_review_state(picked)$accepted_dtxsid, "DTXSID6027266")
+  }
+})

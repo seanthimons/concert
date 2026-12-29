@@ -50,7 +50,7 @@ Unresolved conflicts cannot be automatically accepted.
 
 Rows are also held as disagree, with the reason in \code{.resolution_reason},
 when WQX name evidence conflicts with the DTXSID candidates, when a stripped
-name lacks CAS confirmation, when a CAS hit conflicts with an exact Name hit
+name lacks CAS confirmation, when a CAS hit conflicts with an exact or pre-resolved isotope name
 or another match for a chemical form, family, isomer or technical grade, or when a
 would-be suggestion's name has token Jaccard similarity below 0.5 with the input
 (or either name is missing)

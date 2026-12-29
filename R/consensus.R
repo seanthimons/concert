@@ -821,6 +821,7 @@ unresolved_identity_conflicts <- function(df) {
     identity_col(df, ".resolution_reason") %in%
       c(
         EXACT_CAS_HOLD,
+        ISOTOPE_CAS_HOLD,
         SCOPE_CAS_HOLD,
         QUALIFIED_CAS_HOLD,
         QUALIFIER_FALLBACK_HOLD,
@@ -935,7 +936,7 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
   }
   cas_cols <- names(column_tags)[column_tags == "CASRN"]
   first_id <- rep(NA_character_, length(rows))
-  has_cas <- has_exact <- conflict <- rep(FALSE, length(rows))
+  has_cas <- has_exact <- has_isotope <- conflict <- rep(FALSE, length(rows))
   for (col in dtxsid_cols) {
     id <- df[[col]][rows]
     tier <- df[[source_field_column(col, "source_tier")]]
@@ -943,10 +944,13 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
     from_cas <- if (is.null(tier)) source %in% cas_cols else tier[rows] %in% "cas"
     from_name <- !is.null(tier) && (source %in% name_cols || col == "dtxsid")
     exact <- if (from_name) tier[rows] %in% "exact" else FALSE
+    # A perfect score against an expanded isotope name can be circular.
+    isotope <- if (from_name) tier[rows] %in% "isotope_match" else FALSE
+    has_isotope <- has_isotope | (isotope & !is.na(id))
     has_cas <- has_cas | (from_cas & !is.na(id))
     has_exact <- has_exact | (exact & !is.na(id))
     # Other fields can disagree even when the exact name and CAS agree.
-    id[!qualified & !scoped & !from_cas & !exact] <- NA_character_
+    id[!qualified & !scoped & !from_cas & !exact & !isotope] <- NA_character_
     first_id <- dplyr::coalesce(first_id, id)
     conflict <- conflict | (!is.na(id) & id != first_id)
   }
@@ -954,6 +958,7 @@ cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
   reason[rows[unresolved]] <- TIED_HOLD
   reason[rows[unresolved & has_cas]] <- TIED_CAS_HOLD
   reason[rows[has_cas & conflict & has_exact]] <- EXACT_CAS_HOLD
+  reason[rows[has_cas & conflict & has_isotope]] <- ISOTOPE_CAS_HOLD
   reason[rows[has_cas & conflict & scoped]] <- SCOPE_CAS_HOLD
   reason[rows[has_cas & conflict & qualified]] <- QUALIFIED_CAS_HOLD
   reason
@@ -964,6 +969,7 @@ VERIFICATION_HOLD <- "held: conflicting identity evidence requires review"
 TIED_HOLD <- "held: unresolved tied lookup candidates"
 TIED_CAS_HOLD <- "held: CAS lookup conflicts with tied candidates"
 EXACT_CAS_HOLD <- "held: exact name and CAS lookup identify different substances"
+ISOTOPE_CAS_HOLD <- "held: isotope name and CAS lookup identify different substances"
 SCOPE_CAS_HOLD <- "held: chemical form or scope with conflicting CAS evidence"
 QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS evidence"
 
@@ -981,7 +987,7 @@ QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS 
 #'
 #' Rows are also held as disagree, with the reason in `.resolution_reason`,
 #' when WQX name evidence conflicts with the DTXSID candidates, when a stripped
-#' name lacks CAS confirmation, when a CAS hit conflicts with an exact Name hit
+#' name lacks CAS confirmation, when a CAS hit conflicts with an exact or pre-resolved isotope name
 #' or another match for a chemical form, family, isomer or technical grade, or when a
 #' would-be suggestion's name has token Jaccard similarity below 0.5 with the input
 #' (or either name is missing)
