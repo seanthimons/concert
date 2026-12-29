@@ -609,12 +609,34 @@ benchmark_cleaning(1000000L)
 ```
 
 Cold runs start with empty response caches and keep installed databases.
-Warm and seeded offline runs copy the supplied cache. Comparisons check
+Iterations use gzip-compressed RDS. Warm and seeded offline runs work on a
+private copy. After a successful run, identical seed files are stored once
+by SHA-256 in `.benchmark-references` alongside the run directories. Keep
+that directory with the runs. Subsequent benchmarks can still use
+`seed = "output/warm/shared"`. Comparisons check
 cleaning, gained, lost or reassigned identities, and evidence fields that
 changed or became empty. Inspect differences in the saved iterations.
 The simulated outage uses mocked HTTP 503 failures and checks recovery.
 The synthetic scale test exercises repeated-name cleaning and formula
 detection in 50,000-row blocks.
+
+For private benchmark storage, preview the retention plan with Python 3.9+
+before applying it. Keep the two newest verified measurements per decisions
+file unpacked. Mark additional runs or whole studies with a `.pin` file.
+Runs without a completion marker, with outstanding recovery, or marked
+`.running` are skipped. Keep active work outside the archive operation.
+
+```sh
+python3 scripts/benchmark_archive.py output
+python3 scripts/benchmark_archive.py output --apply
+python3 scripts/benchmark_archive.py output --restore cold output/restored-cold
+```
+
+Only older iteration objects and private chemistry cache files are archived.
+The command verifies each gzip object against the original SHA-256 before
+removing the source file. Keep `.benchmark-archive` with each run's
+`benchmark-archive.json`. Restore uses a new directory and verifies every
+payload. Reports, inputs and seed indexes remain in place.
 
 To benchmark the review table on the 8,216-row case:
 
