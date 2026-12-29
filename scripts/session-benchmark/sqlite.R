@@ -177,14 +177,30 @@ cache_read <- function(con, path, queries = NULL, refresh = FALSE) {
   list(queried = if (is.null(queries)) keys$query else intersect(queries, keys$query), rows = if (NROW(rows)) rows)
 }
 
-# Install only inside the benchmark process and scope bindings to its lifetime.
-with_cache_trial <- function(con, code) {
+# Timings always fail on storage errors. Separately exercise the release's
+# ability to run without its disposable cache. Never retry a failed write,
+# trust an unreadable block, or handle errors from the service or ledger.
+with_cache_trial <- function(con, code, allow_bypass = FALSE) {
+  disabled <- FALSE
+  access <- function(expr, skipped) {
+    if (!allow_bypass) {
+      return(force(expr))
+    }
+    if (disabled) {
+      return(skipped)
+    }
+    tryCatch(force(expr), error = function(e) {
+      disabled <<- TRUE
+      warning("Lookup cache disabled for this run. Requests will continue without it.", call. = FALSE)
+      skipped
+    })
+  }
   testthat::local_mocked_bindings(
     read_chemical_cache = function(path, queries = NULL, refresh = concert:::.lookup_cache$refresh) {
-      cache_read(con, path, queries, refresh)
+      access(cache_read(con, path, queries, refresh), list(queried = character(), rows = NULL))
     },
     checkpoint_chemicals = function(path, queried, rows, invalidate = character()) {
-      cache_write(con, path, queried, rows, invalidate)
+      access(cache_write(con, path, queried, rows, invalidate), invisible(NULL))
     },
     .package = "concert"
   )

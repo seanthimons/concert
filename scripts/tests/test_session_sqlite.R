@@ -119,3 +119,47 @@ testthat::test_that("a full database leaves the checkpoint intact and corrupt lo
   DBI::dbExecute(cache, "UPDATE blocks SET payload = zeroblob(length(payload))")
   testthat::expect_error(cache_read(cache, "exact", "A"), "checksum")
 })
+
+testthat::test_that("cache damage and a busy writer can be isolated without converting hits to misses", {
+  root <- withr::local_tempdir()
+  path <- file.path(root, "lookup.sqlite")
+  db <- open_trial_db(path, "cache", create = TRUE)
+  withr::defer(DBI::dbDisconnect(db))
+  withr::local_options(list(concert.chemical_cache = root))
+  requests <- 0L
+  fetch <- function(query) {
+    requests <<- requests + length(query)
+    tibble::tibble(searchValue = query, dtxsid = "DTXSID1", rank = 9L)
+  }
+  testthat::local_mocked_bindings(ct_chemical_search_equal_bulk = fetch, .package = "ComptoxR")
+  lookup <- function() concert:::search_exact(c("one", "two"))
+  original <- with_cache_trial(db, lookup())
+  DBI::dbExecute(db, "UPDATE blocks SET checksum = 'bad'")
+  testthat::expect_error(with_cache_trial(db, lookup()), "checksum")
+  testthat::expect_warning(
+    with_cache_trial(
+      db,
+      {
+        testthat::expect_identical(lookup(), original)
+        testthat::expect_identical(lookup(), original)
+      },
+      allow_bypass = TRUE
+    ),
+    "Lookup cache disabled"
+  )
+  testthat::expect_equal(requests, 6L)
+  testthat::expect_identical(scalar_sql(db, "SELECT checksum FROM blocks"), "bad")
+
+  blocker <- open_trial_db(path, "cache")
+  withr::defer(DBI::dbDisconnect(blocker))
+  DBI::dbExecute(blocker, "BEGIN IMMEDIATE")
+  withr::local_options(list(ComptoxR.ctx_burl = "https://example.org/another-service/"))
+  testthat::expect_warning(
+    value <- with_cache_trial(db, lookup(), allow_bypass = TRUE),
+    "Lookup cache disabled"
+  )
+  DBI::dbRollback(blocker)
+  testthat::expect_identical(value, original)
+  testthat::expect_equal(requests, 8L)
+  testthat::expect_equal(scalar_sql(db, "SELECT count(*) FROM answers"), 2L)
+})
