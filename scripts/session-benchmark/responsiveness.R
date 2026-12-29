@@ -53,8 +53,10 @@ reactive_costs <- function(df, n = 10L) {
 # columns, filters and positions. The server still renders the normal widget.
 time_review_module <- function(df, db, engine) {
   sql <- engine %in% c("duckdb", "both")
-  pick <- if (engine %in% c("vectorized", "both")) review_alignment() else concert:::pick_source_aligned_values
-  original <- concert:::deduplicate_review_rows
+  current <- engine %in% c("current", "both")
+  module <- if (current) comparison_review_module() else asNamespace("concert")
+  pick <- module$pick_source_aligned_values
+  original <- module$deduplicate_review_rows
   stats <- new.env(parent = emptyenv())
   stats$group <- numeric(2)
   stats$tier <- 0
@@ -80,13 +82,18 @@ time_review_module <- function(df, db, engine) {
     }
     result
   }
-  testthat::local_mocked_bindings(
-    deduplicate_review_rows = group,
-    pick_source_aligned_values = select,
-    .package = "concert"
-  )
+  if (current) {
+    module$deduplicate_review_rows <- group
+    module$pick_source_aligned_values <- select
+  } else {
+    testthat::local_mocked_bindings(
+      deduplicate_review_rows = group,
+      pick_source_aligned_values = select,
+      .package = "concert"
+    )
+  }
   store <- session_review_store(df)
-  shiny::testServer(concert::mod_review_results_server, args = list(data_store = store), {
+  shiny::testServer(module$mod_review_results_server, args = list(data_store = store), {
     begin <- proc.time()
     payload <- output$curation_table
     ready <- proc.time() - begin
@@ -96,6 +103,11 @@ time_review_module <- function(df, db, engine) {
     stats$map <- store$dedup_group_map
     stats$display <- review_table_data()
     stats$serialized <- attrs$data
+    start <- proc.time()
+    session$setInputs(visible_cols = c("chemical", "result"))
+    stats$visible <- output$visible_cols_count
+    toggle <- proc.time() - start
+    stopifnot(identical(payload, output$curation_table))
     update <- store$resolution_state
     reason <- update$row_flag_reason
     reason[1] <- "Test note"
@@ -114,6 +126,8 @@ time_review_module <- function(df, db, engine) {
       first = ready[["elapsed"]],
       first_cpu = sum(ready[1:2]),
       group = stats$group[1],
+      toggle = toggle[["elapsed"]],
+      toggle_cpu = sum(toggle[1:2]),
       assign = (assigned - start)[["elapsed"]],
       flush = flushed[["elapsed"]],
       flush_cpu = sum(flushed[1:2]),
@@ -132,7 +146,7 @@ benchmark_responsiveness <- function(checkpoints, rows, root, sql_first = FALSE)
   utils::write.csv(costs, file.path(root, "assign.csv"), row.names = FALSE)
   db <- analytical_db()
   on.exit(DBI::dbDisconnect(db, shutdown = TRUE))
-  engines <- c("release", "vectorized", "duckdb", "both")
+  engines <- c("release", "current", "duckdb", "both")
   if (sql_first) {
     engines <- rev(engines)
   }
@@ -142,7 +156,12 @@ benchmark_responsiveness <- function(checkpoints, rows, root, sql_first = FALSE)
   })
   a <- results[[1]]
   for (b in results[-1]) {
-    stopifnot(identical(a$map, b$map), identical(a$display, b$display), identical(a$serialized, b$serialized))
+    stopifnot(
+      identical(a$map, b$map),
+      identical(a$display, b$display),
+      identical(a$serialized, b$serialized),
+      identical(a$visible, b$visible)
+    )
   }
   out <- do.call(rbind, lapply(results, "[[", "timings"))
   utils::write.csv(out, file.path(root, "module.csv"), row.names = FALSE)
