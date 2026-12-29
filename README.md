@@ -269,6 +269,9 @@ Cleaning preserves carbon chain lengths and distributions such as `C-12-16`
 and `C12 fatty alcohol`, including truncated ranges before chain descriptors.
 Standalone isotope codes such as `C14` and explicit labels such
 as `C14-labelled` expand to `Carbon-14` and `Carbon-14-labelled`.
+An isotope match from cleaning applies only to the matching name cell.
+CONCERT looks up the reported CAS number independently. If the two
+identify different substances, the row stays in review.
 
 Cleaning also keeps chemical fragments in parentheses and brackets, including
 `POLY (TETRAFLUOROETHYLENE)` and `NITRILOTRIS (METHYLENE PHOSPHONIC ACID)`.
