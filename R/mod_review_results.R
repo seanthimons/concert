@@ -34,43 +34,43 @@ pick_source_aligned_values <- function(df, prefix) {
 
   source <- if ("consensus_source" %in% names(df)) as.character(df$consensus_source) else rep(NA_character_, n)
   dtxsid <- if ("consensus_dtxsid" %in% names(df)) as.character(df$consensus_dtxsid) else rep(NA_character_, n)
-  dtxsid_cols <- find_dtxsid_cols(df)
+  related <- names(df)[startsWith(names(df), paste0(prefix, "_"))]
 
-  for (i in seq_len(n)) {
-    src <- source[i]
-
-    if (!is.na(src) && nzchar(src) && !src %in% c("consensus", "manual_entry")) {
-      source_col <- source_to_column(prefix, src)
-      if (!is.na(source_col) && source_col %in% names(df) && !is.na(df[[source_col]][i])) {
-        values[i] <- as.character(df[[source_col]][i])
-        next
-      }
+  # Only loop over available fields. Explicit source values take precedence,
+  # including an empty string. A missing value can still use the ID match.
+  labels <- c("Name", "dtxsid", substring(related, nchar(prefix) + 2L))
+  sources <- setdiff(intersect(labels, source), c("", "consensus", "manual_entry"))
+  for (src in sources) {
+    field <- source_to_column(prefix, src)
+    if (field %in% names(df)) {
+      column <- df[[field]]
+      take <- which(source == src & !is.na(column))
+      values[take] <- as.character(column[take])
     }
+  }
 
-    if (!is.na(dtxsid[i]) && length(dtxsid_cols) > 0) {
-      for (dc in dtxsid_cols) {
-        if (!is.na(df[[dc]][i]) && identical(as.character(df[[dc]][i]), dtxsid[i])) {
-          candidate_col <- source_field_column(dc, prefix)
-          if (candidate_col %in% names(df) && !is.na(df[[candidate_col]][i])) {
-            values[i] <- as.character(df[[candidate_col]][i])
-            break
-          }
-        }
-      }
+  # Registry order breaks ties. Leave metadata columns out of this pass.
+  for (dc in find_dtxsid_cols(df)) {
+    if (!anyNA(values)) {
+      break
     }
+    field <- source_field_column(dc, prefix)
+    if (field %in% names(df)) {
+      ids <- df[[dc]]
+      column <- df[[field]]
+      take <- which(is.na(values) & !is.na(ids) & as.character(ids) == dtxsid & !is.na(column))
+      values[take] <- as.character(column[take])
+    }
+  }
 
-    # Backward-compatible fallback for legacy rows/tests without consensus_source
-    # or rows that have no DTXSID-bearing source, e.g. WQX-only evidence.
-    if (is.na(values[i])) {
-      prefixed_cols <- if (prefix %in% names(df)) prefix else character(0)
-      prefixed_cols <- c(prefixed_cols, grep(paste0("^", prefix, "_"), names(df), value = TRUE))
-      for (pc in prefixed_cols) {
-        if (!is.na(df[[pc]][i])) {
-          values[i] <- as.character(df[[pc]][i])
-          break
-        }
-      }
+  # Legacy and WQX-only rows fall back to the first available field.
+  for (field in c(intersect(prefix, names(df)), related)) {
+    if (!anyNA(values)) {
+      break
     }
+    column <- df[[field]]
+    take <- which(is.na(values) & !is.na(column))
+    values[take] <- as.character(column[take])
   }
 
   values
