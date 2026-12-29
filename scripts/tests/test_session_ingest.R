@@ -43,3 +43,18 @@ testthat::test_that("a file allowed by transport can exceed the worksheet row li
   testthat::expect_error(concert::write_curation_output(path, "xlsx", sheets = list(Raw = oversized)), "rows")
   testthat::expect_false(file.exists(path))
 })
+
+testthat::test_that("a rejected wide sheet leaves the prior workbook and its last column intact", {
+  # A single row exercises the width limits without allocating a tall frame.
+  width <- 16384L
+  sheet <- function(n) as.data.frame(matrix(seq_len(n), nrow = 1L))
+  path <- file.path(withr::local_tempdir(), "wide.xlsx")
+  concert::write_curation_output(path, "xlsx", sheets = list(Raw = sheet(width)))
+  last <- readxl::read_xlsx(path, range = "XFD2:XFD2", col_names = FALSE, .name_repair = "minimal")
+  testthat::expect_equal(last[[1]], width)
+  before <- file_sha256(path)
+  oversized <- sheet(width + 1L)
+  testthat::expect_error(concert::validate_excel_size(oversized, "Raw"), "Sheet 'Raw' exceeds Excel column limit")
+  testthat::expect_error(concert::write_curation_output(path, "xlsx", sheets = list(Raw = oversized)), "columns")
+  testthat::expect_identical(file_sha256(path), before)
+})

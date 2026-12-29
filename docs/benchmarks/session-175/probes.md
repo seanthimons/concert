@@ -163,3 +163,11 @@ path. With a header, the writer produced a CRC-valid sheet ending at
 data rows without publishing a file, consistent with the
 [worksheet limit](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits).
 A narrow CSV can cross that boundary below the existing byte cap.
+
+Width matters too. One-row exports at 16,383 and 16,384 columns retained
+their final values at `XFC2` and `XFD2`. The writer refused 16,385 columns
+and left the previous workbook byte-identical. The v0.7.6 Shiny preflight
+rejects an exact 16,384-column frame even though the writer can save it.
+The spike preserves that existing user-visible limit. The
+[width probe](../../../scripts/tests/test_session_ingest.R) also checks
+the sheet name in the error using a fixture of about 2 MiB.
