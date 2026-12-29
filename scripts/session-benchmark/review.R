@@ -49,3 +49,9 @@ run_review_browser <- function(checkpoints, rows, port = 3841L) {
   }
   shiny::runApp(shiny::shinyApp(ui, server), host = "127.0.0.1", port = port, launch.browser = FALSE)
 }
+
+if (sys.nframe() == 0L) {
+  args <- commandArgs(trailingOnly = TRUE)
+  stopifnot(length(args) == 2L)
+  run_review_browser(args[1], as.integer(args[2]), port = NULL)
+}
