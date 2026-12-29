@@ -45,7 +45,7 @@ archive_snapshot <- function(path, archive) {
   # A fresh directory per attempt. Only a finished directory has a manifest.
   stopifnot(dir.create(archive, mode = "0700"))
   finished <- FALSE
-  on.exit(if (!finished) unlink(archive, recursive = TRUE), add = TRUE)
+  on.exit(if (!finished) unlink(archive, recursive = TRUE, expand = FALSE), add = TRUE)
   runs <- DBI::dbReadTable(db, "runs")
   checks <- DBI::dbReadTable(db, "table_checks")
   tables <- c("runs", "table_checks", checks$table_name)

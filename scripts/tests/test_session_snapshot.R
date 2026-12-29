@@ -75,3 +75,44 @@ testthat::test_that("an unsealed or changed snapshot cannot be trusted for publi
   testthat::expect_error(verify_snapshot(desc$path), "checksum")
   testthat::expect_error(do.call(write_run_snapshot, args), "checksum")
 })
+
+testthat::test_that("legacy picks and accepted suggestions are visible as applied decisions", {
+  root <- withr::local_tempdir()
+  args <- fixture_snapshot(root, "legacy")
+  rows <- args$iteration$state$resolution_state
+  rows$row_flag <- NA_character_
+  rows$.resolution_method <- c("user-pick", "bulk-accept", "suggested-accept")
+  args$iteration$state$resolution_state <- rows
+  applied <- snapshot_tables(args$iteration, args$key)$decisions_applied
+  testthat::expect_identical(applied$source_key, rows$key)
+})
+
+testthat::test_that("a stale final journal or mismatched run counts cannot be published", {
+  root <- withr::local_tempdir()
+  args <- fixture_snapshot(root, "unsafe")
+  bad <- args
+  bad$iteration$accepted_identity_rows <- 30L
+  testthat::expect_error(do.call(write_run_snapshot, bad), "identity count")
+  args <- fixture_snapshot(root, "stale")
+  file.create(paste0(args$path, ".wal"))
+  testthat::expect_error(do.call(write_run_snapshot, args), "journal")
+  testthat::expect_false(file.exists(args$path))
+})
+
+testthat::test_that("candidate and evidence views are verified before accepting a retry", {
+  root <- withr::local_tempdir()
+  args <- fixture_snapshot(root, "broken-views")
+  desc <- do.call(write_run_snapshot, args)
+  Sys.chmod(desc$path, "0600")
+  db <- analytical_db(desc$path)
+  tryCatch(
+    {
+      DBI::dbExecute(db, "CREATE OR REPLACE VIEW candidates AS SELECT * FROM candidate_details WHERE FALSE")
+      DBI::dbExecute(db, "CHECKPOINT")
+    },
+    finally = DBI::dbDisconnect(db, shutdown = TRUE)
+  )
+  Sys.chmod(desc$path, "0400")
+  testthat::expect_error(verify_snapshot(desc$path), "view")
+  testthat::expect_error(do.call(write_run_snapshot, args), "view")
+})

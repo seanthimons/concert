@@ -80,9 +80,24 @@ snapshot_plan <- function(iteration, lock, decisions, key, revision, run_id) {
   list(tables = tables, runs = runs, checks = checks)
 }
 
-create_snapshot_views <- function(con, runs) {
+create_snapshot_views <- function(con, runs, temporary = FALSE) {
   fields <- function(text) as.character(jsonlite::parse_json(text, simplifyVector = TRUE))
-  snapshot_views(con, fields(runs$lookup_columns), fields(runs$evidence_columns))
+  snapshot_views(con, fields(runs$lookup_columns), fields(runs$evidence_columns), temporary)
+}
+
+verify_snapshot_views <- function(con, runs) {
+  # Compare DuckDB's canonical SQL against fresh connection-local definitions.
+  # This also detects an empty or substituted view without expanding every row.
+  create_snapshot_views(con, runs, temporary = TRUE)
+  definitions <- DBI::dbGetQuery(
+    con,
+    "SELECT temporary, sql FROM duckdb_views()
+    WHERE NOT internal AND view_name IN ('candidates', 'evidence') ORDER BY view_name"
+  )
+  expected <- sub("^CREATE TEMP VIEW ", "CREATE VIEW ", definitions$sql[definitions$temporary])
+  if (length(expected) != 2L || !identical(definitions$sql[!definitions$temporary], expected)) {
+    stop("Invalid snapshot view definition")
+  }
 }
 
 build_snapshot <- function(path, plan) {
@@ -120,7 +135,9 @@ verify_snapshot <- function(path, expected = NULL) {
       !nrow(checks) ||
       anyDuplicated(checks$table_name) ||
       !all(checks$run_id == runs$run_id) ||
-      !all(c("rows", "candidate_details", "decisions_applied", "pending", "drift") %in% checks$table_name) ||
+      !all(
+        c("rows", "candidate_details", "decisions_applied", "pending", "drift", "recovery") %in% checks$table_name
+      ) ||
       !setequal(DBI::dbListTables(con), c("runs", "table_checks", checks$table_name, "candidates", "evidence"))
   ) {
     stop("Invalid snapshot schema")
@@ -136,8 +153,10 @@ verify_snapshot <- function(path, expected = NULL) {
   stopifnot(
     identical(jsonlite::parse_json(runs$run_lock)$done, runs$done),
     runs$row_count == checks$records[checks$table_name == "rows"],
-    runs$pending_count == checks$records[checks$table_name == "pending"]
+    runs$pending_count == checks$records[checks$table_name == "pending"],
+    runs$recovery_count == checks$records[checks$table_name == "recovery"]
   )
+  verify_snapshot_views(con, runs)
   for (i in seq_len(nrow(checks))) {
     table <- checks$table_name[i]
     df <- DBI::dbGetQuery(con, paste("SELECT * FROM", sql_name(con, table), "ORDER BY snapshot_row"))
@@ -172,10 +191,13 @@ publish_snapshot <- function(path, expected, build) {
   if (!endsWith(path, ".duckdb")) {
     stop("Supply an explicit .duckdb path")
   }
+  if (file.exists(paste0(path, ".wal"))) {
+    stop("Unexpected snapshot journal")
+  }
   if (!file.exists(path)) {
     private <- tempfile(".building-", tmpdir = parent)
     stopifnot(dir.create(private, mode = "0700"))
-    on.exit(unlink(private, recursive = TRUE), add = TRUE)
+    on.exit(unlink(private, recursive = TRUE, expand = FALSE), add = TRUE)
     stage <- file.path(private, "run.duckdb")
     build(stage)
     stopifnot(Sys.chmod(stage, "0400"))

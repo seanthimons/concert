@@ -85,7 +85,9 @@ snapshot_decisions <- function(rows) {
   method <- field(".resolution_method")
   flag <- field("row_flag")
   record <- field("identity_decision_record")
-  keep <- which(!is.na(flag) | !is.na(record) | field(".pinned") %in% TRUE | method %in% c("manual", "manual_wqx"))
+  # The same legacy pick and suggestion methods recognized by mapping_table().
+  methods <- c("manual", "manual_wqx", "user-pick", "bulk-accept", "suggested-accept")
+  keep <- which(!is.na(flag) | !is.na(record) | field(".pinned") %in% TRUE | method %in% methods)
   data.frame(
     source_key = rows$source_key[keep],
     method = method[keep],
@@ -109,10 +111,16 @@ snapshot_tables <- function(iteration, key) {
       !nrow(rows) ||
       !is.data.frame(identity) ||
       nrow(identity) != nrow(rows) ||
+      !is.data.frame(iteration$recovery) ||
+      !ncol(iteration$recovery) ||
       !all(c("original_row_id", "consensus_status", "consensus_dtxsid") %in% names(rows)) ||
       !"accepted_dtxsid" %in% names(identity)
   ) {
     stop("Incomplete resolution state")
+  }
+  accepted <- iteration$accepted_identity_rows
+  if (!is.null(accepted) && !isTRUE(accepted == sum(identity$identity_eligible))) {
+    stop("Inconsistent accepted identity count")
   }
   if (
     length(key) != 1L ||
@@ -208,20 +216,22 @@ snapshot_tables <- function(iteration, key) {
 }
 
 # Keep the wide inputs once. These views expose queryable long form.
-snapshot_views <- function(con, lookup, evidence) {
+snapshot_views <- function(con, lookup, evidence, temporary = FALSE) {
+  create <- if (temporary) "CREATE TEMP VIEW" else "CREATE VIEW"
   unpivot <- function(fields, label) {
     cols <- sql_name(con, fields)
     paste0(
       "(UNPIVOT (SELECT run_id, source_key, snapshot_row, ",
       paste0(cols, "::VARCHAR AS ", cols, collapse = ", "),
       ' FROM "rows") ON ',
-      paste(cols, collapse = ", "),
+      # DuckDB persists the UNPIVOT list as string literals on checkpoint.
+      paste(sql_string(con, fields), collapse = ", "),
       " INTO NAME field VALUE ",
       label,
       ")"
     )
   }
-  DBI::dbExecute(con, paste("CREATE VIEW evidence AS SELECT * FROM", unpivot(evidence, "value")))
+  DBI::dbExecute(con, paste(create, "evidence AS SELECT * FROM", unpivot(evidence, "value")))
   candidates <- "SELECT run_id, source_key, source, query, cid, dtxsid, role FROM candidate_details"
   if (length(lookup)) {
     candidates <- paste(
@@ -231,5 +241,5 @@ snapshot_views <- function(con, lookup, evidence) {
       "WHERE dtxsid <> ''"
     )
   }
-  DBI::dbExecute(con, paste("CREATE VIEW candidates AS", candidates))
+  DBI::dbExecute(con, paste(create, "candidates AS", candidates))
 }
