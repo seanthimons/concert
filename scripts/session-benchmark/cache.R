@@ -99,3 +99,45 @@ benchmark_lookup <- function(out, sizes = c(1000L, 25000L, 100000L)) {
   utils::write.csv(results, file.path(out, "cache.csv"), row.names = FALSE)
   results
 }
+
+# Price explicit opt-out at the search boundary, including request processing.
+# The disabled call must fetch all names and leave the warm results untouched.
+benchmark_search_modes <- function(root, engine = c("rds", "sqlite")) {
+  source("scripts/session-benchmark/session.R", local = TRUE)
+  engine <- match.arg(engine)
+  stopifnot(dir.create(root, recursive = TRUE, mode = "0700"))
+  terms <- session_vocabulary()$chemical
+  operation <- function(mode) {
+    result <- with_session_responses(root, {
+      if (mode == "disabled") {
+        withr::local_options(list(concert.chemical_cache = FALSE))
+      }
+      start <- proc.time()
+      if (mode == "refresh") {
+        concert:::read_chemical_cache(concert:::chemical_cache_path("search_equal_bulk"), terms, refresh = TRUE)
+      }
+      rows <- concert:::search_exact(terms)
+      times <- proc.time() - start
+      list(answer = rows, elapsed = times[["elapsed"]], cpu = sum(times[1:2]))
+    })
+    stopifnot(result$lookups == if (mode %in% c("warm", "reuse")) 0L else length(terms))
+    data.frame(
+      engine,
+      mode,
+      elapsed = result$elapsed,
+      cpu = result$cpu,
+      queries = result$lookups,
+      hash = digest::digest(result$answer, "sha256")
+    )
+  }
+  run <- function() do.call(rbind, lapply(c("cold", "warm", "disabled", "reuse", "refresh"), operation))
+  if (engine == "sqlite") {
+    con <- open_trial_db(file.path(root, "lookup.sqlite"), "cache", TRUE)
+    on.exit(DBI::dbDisconnect(con))
+    out <- with_cache_trial(con, run())
+  } else {
+    out <- run()
+  }
+  stopifnot(length(unique(out$hash)) == 1L)
+  out
+}
