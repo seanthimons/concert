@@ -1,25 +1,484 @@
 # Changelog
 
+## concert 0.7.6 (2026-12-29)
+
+#### New features
+
+- preview retention and restore checksum-verified archives
+  ([072305f](https://github.com/seanthimons/concert/tree/072305f8e196bb5a355aed65ad185c27277c5ad3))
+- flag joined names, implied elements and salt parents in candidate
+  shadow reports
+  ([1b7ad65](https://github.com/seanthimons/concert/tree/1b7ad652bf4c6ee429f4d613f8210849813f38c6))
+- compare formulation context and complete alkane series in shadow mode
+  ([f6d4a58](https://github.com/seanthimons/concert/tree/f6d4a58edaf5b5b4fad8a4e6aa8a7222f3216498))
+- compare candidate evidence and review groups in shadow mode
+  ([97ef5f9](https://github.com/seanthimons/concert/tree/97ef5f9c23a2c631889c495b72b0bb0f6df1ef0d))
+- flag contradictory peers and rank CAS holds by product context
+  ([755079f](https://github.com/seanthimons/concert/tree/755079f5fd95d1ad495763aec2d4a5d842009a4f))
+- compare descriptor fallback evidence without rewriting names
+  ([e958eba](https://github.com/seanthimons/concert/tree/e958eba7f7004865ac47d448f01a8fbf2803fce4))
+- flag CAS-only identity conflicts in an optional shadow report
+  ([420849d](https://github.com/seanthimons/concert/tree/420849db5b3f6e86991524c5538da74ab36b10f5))
+- audit ambiguous names and stripped qualifiers in shadow mode
+  ([86eee5e](https://github.com/seanthimons/concert/tree/86eee5e1dd6f26d0af7e1c72744c3ed1cc22613b))
+- compare chemical forms and broad names in shadow mode
+  ([d335239](https://github.com/seanthimons/concert/tree/d33523947fd1913e79a89529bf86a1c977419a6b))
+
+#### Bug fixes
+
+- ignore repeated words separated by whitespace in joined-name checks
+  ([f3fa308](https://github.com/seanthimons/concert/tree/f3fa308bc93f230a46565d7538a47d0dc3625487))
+- bound formulation previews after comparing full source values
+  ([fa0d6fb](https://github.com/seanthimons/concert/tree/fa0d6fb8fd2ffd674597c30eccac8448aeb7ae30))
+- hold unsupported isotope and chemical form assignments
+  ([e840c1a](https://github.com/seanthimons/concert/tree/e840c1aff4b4d3453b88b5fc0206971bb8c632b8))
+- hold isotope and CAS conflicts for manual review
+  ([2a319e9](https://github.com/seanthimons/concert/tree/2a319e9a5c2030165993fdb6472a77afa5a57c63))
+- limit isotope pre-resolution to the matching name cell
+  ([089e15b](https://github.com/seanthimons/concert/tree/089e15b6e2862a7595482d27a909869a9eb8c7d6))
+- enforce unresolved identity holds across automatic and bulk decisions
+  ([5f65d30](https://github.com/seanthimons/concert/tree/5f65d30d7d4a11e111b6d4fb299290514edee74b))
+- score distinct tied candidates and hold conflicts without a reliable
+  winner
+  ([766614b](https://github.com/seanthimons/concert/tree/766614b88312be300701a0a19403c733becaaafc))
+- preserve qualifier evidence and retry failed descriptor checks
+  ([56be663](https://github.com/seanthimons/concert/tree/56be663d655a8f642db2adba8863b2790e982dc6))
+- preserve clay stabilizers and multicomponent resin structures
+  ([4e0f757](https://github.com/seanthimons/concert/tree/4e0f757a44d49aa5e19e0f02f75d43891f4279dc))
+- skip standalone disclosure placeholders in name searches
+  ([8b37ba7](https://github.com/seanthimons/concert/tree/8b37ba7b38f46c76e040e0d856a1f03755fe5815))
+- check CAS family conflicts against produced-water exclusions
+  ([08c5eb5](https://github.com/seanthimons/concert/tree/08c5eb55d84fc5e33145d1a72ad05912393c4650))
+- hold unsupported CAS matches missing required elements
+  ([f66bf04](https://github.com/seanthimons/concert/tree/f66bf04675a586d16e3dc6fef1a1ade5cd513107))
+- preserve existing isomer lookup keys during fallback
+  ([aba72e1](https://github.com/seanthimons/concert/tree/aba72e1e1ad78a2ba06e83e8c5792b670229c96c))
+- hold ethanolamide aliases that add an unsupported feedstock
+  ([7377f51](https://github.com/seanthimons/concert/tree/7377f51c17f3dead80c2e26477a5547fdf6e1bd6))
+- retain nested descriptive measurements in the extraction audit
+  ([ed4e84e](https://github.com/seanthimons/concert/tree/ed4e84e57ec06f2d4c0994ce152ac62760aa277d))
+- check qualified chemical names against supplied CAS evidence before
+  fallback
+  ([5c4c678](https://github.com/seanthimons/concert/tree/5c4c678ff4aa90c9ddb4043a4500b123ead01d1e))
+- retry skeleton matches on chemical names in lowercase
+  ([e11a100](https://github.com/seanthimons/concert/tree/e11a1001a1ed126b22bea1053bcf7e6c2971d69a))
+- hold unsupported class-to-substance matches for review
+  ([7924f74](https://github.com/seanthimons/concert/tree/7924f740852c63a68f907872fc59774ee72e2fd3))
+- preserve group keys for rows without a scope hold
+  ([\#220](https://github.com/seanthimons/concert/issues/220))
+  ([0779235](https://github.com/seanthimons/concert/tree/0779235dfce21c0fd575af97c2bb141815586ffa))
+- distinguish aliases and complete labels from family scope
+  ([\#220](https://github.com/seanthimons/concert/issues/220))
+  ([4c62c69](https://github.com/seanthimons/concert/tree/4c62c693159d20ea18984483fadfdd09a6f5b700))
+- restrict quality removal to recognized labels
+  ([\#225](https://github.com/seanthimons/concert/issues/225))
+  ([54bed5e](https://github.com/seanthimons/concert/tree/54bed5edae6aec0c6db49abc81de50cab92c7248))
+- preserve chemical forms and review scope conflicts
+  ([\#220](https://github.com/seanthimons/concert/issues/220))
+  ([4328667](https://github.com/seanthimons/concert/tree/4328667eaa5ae7d1f50090d8010b4286cf585f16))
+- keep punctuation beside extracted CAS numbers
+  ([\#221](https://github.com/seanthimons/concert/issues/221))
+  ([d37cdef](https://github.com/seanthimons/concert/tree/d37cdef7c093d2069411819afac40bd97fe4a9f8))
+- keep cleaned disclosures out of source-name lookups
+  ([\#221](https://github.com/seanthimons/concert/issues/221))
+  ([0d20a88](https://github.com/seanthimons/concert/tree/0d20a8896863f55911923337d6f2f946294b27bf))
+- keep a single multi-analyte warning on repeat runs
+  ([\#219](https://github.com/seanthimons/concert/issues/219))
+  ([72c846f](https://github.com/seanthimons/concert/tree/72c846fec46882f196294c4a23a4bb2b2b9a574a))
+- preserve stereo lists and remove exposed terminal artifacts
+  ([\#219](https://github.com/seanthimons/concert/issues/219))
+  ([32a7284](https://github.com/seanthimons/concert/tree/32a7284bbc5fd50c70f7d64e9feb6135e185abab))
+- preserve enclosed chemical roots with internal yl
+  ([\#219](https://github.com/seanthimons/concert/issues/219))
+  ([cc1c340](https://github.com/seanthimons/concert/tree/cc1c340d5703e1f8ea165857f35e13f97ef63241))
+- separate disclosure and component labels from chemical evidence
+  ([\#221](https://github.com/seanthimons/concert/issues/221))
+  ([5d893a5](https://github.com/seanthimons/concert/tree/5d893a51afb5abe289bf2a7dcc599a50402599fa))
+- preserve CAS evidence without rescuing product codes
+  ([\#221](https://github.com/seanthimons/concert/issues/221))
+  ([bc372a4](https://github.com/seanthimons/concert/tree/bc372a4279579df3f0947304954dc1567f02a3bb))
+- check decimal conventions before converting measurements
+  ([\#218](https://github.com/seanthimons/concert/issues/218))
+  ([879a5be](https://github.com/seanthimons/concert/tree/879a5be3dc392c62fdf35fdd0051409d4c956eaf))
+- preserve chemical enclosures and distinct warnings on repeat passes
+  ([\#219](https://github.com/seanthimons/concert/issues/219))
+  ([d4f5484](https://github.com/seanthimons/concert/tree/d4f5484368271c30d7b26df5c54a747210d76846))
+- preserve damaged carbon ranges unless a locant list identifies an
+  isotope prefix
+  ([4201932](https://github.com/seanthimons/concert/tree/4201932ee7d581fda2272f3feadfce6ed9ea07ec))
+- retry parent and structure lookups after failed refreshes
+  ([20272d4](https://github.com/seanthimons/concert/tree/20272d451197c8ec5a20bdbb83f7048797d22a43))
+- recheck generic terms and short aliases across searched columns after
+  scoring
+  ([d595439](https://github.com/seanthimons/concert/tree/d595439125eee0acca08621c6fd625f6b6718192))
+- defer outstanding evidence after repeated service errors
+  ([195f5e4](https://github.com/seanthimons/concert/tree/195f5e457ec584abd5d7154f1335501a4efa276b))
+- defer long CompTox retries and verify fallback on missing batches
+  ([406bf02](https://github.com/seanthimons/concert/tree/406bf028f062020948cf3fe47bcf5837f7c12683))
+- retain truncated length ranges before chain descriptors
+  ([843c52f](https://github.com/seanthimons/concert/tree/843c52f22f8243b8b7f5ed0281a30b8f314b0130))
+- retain valid components with null metadata
+  ([82de29f](https://github.com/seanthimons/concert/tree/82de29fc7107aa0139090f3c3f0c2544e9408267))
+- keep default run locks compatible across Chemi endpoint changes
+  ([0bd3460](https://github.com/seanthimons/concert/tree/0bd3460a88df620b18109bb650c2e793d5478875))
+- retry missing CompTox echoes and retain explicit misses
+  ([c394548](https://github.com/seanthimons/concert/tree/c394548eec868bdb7510722b854557ea6bd10ef2))
+- retry incomplete lookups and block pending PubChem evidence in strict
+  runs
+  ([1fb6148](https://github.com/seanthimons/concert/tree/1fb6148368d6e878bb0f1830cb8f51254bf86724))
+
+#### Performance
+
+- compress iterations and reuse verified copies of response files
+  ([5a583ce](https://github.com/seanthimons/concert/tree/5a583cebdcbab52734a0400adad93faa6ca1239a))
+- reuse deferred review tables when the underlying evidence is unchanged
+  ([2ff3dbb](https://github.com/seanthimons/concert/tree/2ff3dbbf98d05f4c5f53f132bbf5c7a60ed7987d))
+- batch group fingerprints and alias comparisons while preserving
+  decision keys
+  ([a62f153](https://github.com/seanthimons/concert/tree/a62f1533291f0f928d8b9b85c2dd89a7607dca2b))
+- compute token overlap without building redundant sets
+  ([e7b9a71](https://github.com/seanthimons/concert/tree/e7b9a71f2f08cb7fdcf9f4616fb2929b5ccb5895))
+- publish the complete preliminary pending CSV before building group
+  keys
+  ([0900d84](https://github.com/seanthimons/concert/tree/0900d848b32c16ecc7776e55b9c1790dd9bb5492))
+- format columns once and reuse fingerprints for identical serialized
+  rows
+  ([c620a95](https://github.com/seanthimons/concert/tree/c620a951e71fe4e455c5825010f837140cc1423f))
+
+#### Tests
+
+- verify repeatable cleaning, row lineage and CAS evidence
+  ([\#221](https://github.com/seanthimons/concert/issues/221))
+  ([25148fa](https://github.com/seanthimons/concert/tree/25148faee94ff891eb09fd359d5317ca2091705d))
+- model explicit CompTox misses during deferred review
+  ([21ca9bf](https://github.com/seanthimons/concert/tree/21ca9bfaad5e9456a4cccf9d94108658fe629f90))
+
+#### Docs
+
+- show live identity safeguards and formulation shadow checks
+  ([0221ac2](https://github.com/seanthimons/concert/tree/0221ac2ff2f964c271ab27b9cc087ceadf9491e2))
+- explain independent CAS checks for isotope names
+  ([5ef2af8](https://github.com/seanthimons/concert/tree/5ef2af8deaddb2691a783183ddf7aee69ad87537))
+- explain how tied candidates and unresolved conflicts affect review
+  ([9ebbd09](https://github.com/seanthimons/concert/tree/9ebbd096a9207a1f7384fb67b3eb05a7591359fb))
+- explain CAS safeguards and reconcile produced-water lists
+  ([87da39e](https://github.com/seanthimons/concert/tree/87da39e357a317abf9cdbe86ec22c193b1c6906c))
+- explain live name checks and ambiguity diagnostics
+  ([534a06c](https://github.com/seanthimons/concert/tree/534a06c15a63024ae3fd786d3f3d34394eb93e0c))
+- show how to inspect identity scope shadow results
+  ([0bfe275](https://github.com/seanthimons/concert/tree/0bfe2755e4e25a2283521374433e17cb39b03c32))
+- explain ambiguous measurements and chemical lookup safeguards
+  ([\#218](https://github.com/seanthimons/concert/issues/218),
+  [\#219](https://github.com/seanthimons/concert/issues/219),
+  [\#221](https://github.com/seanthimons/concert/issues/221))
+  ([adf43ab](https://github.com/seanthimons/concert/tree/adf43ab2fc12f31aa3762ae5549fb80b374a2d14))
+- explain protected and successive name enclosures
+  ([\#219](https://github.com/seanthimons/concert/issues/219))
+  ([ab5a93a](https://github.com/seanthimons/concert/tree/ab5a93a5232af90763180687d50a0f6c300a88ca))
+- explain preliminary CSV availability and reuse within a run
+  ([18acff9](https://github.com/seanthimons/concert/tree/18acff90b8718c710db21f26ea9b561dc7e25e82))
+- explain grouped review safeguards, identity checks and cache retries
+  ([5341cdc](https://github.com/seanthimons/concert/tree/5341cdc7aef0de6401282e27576b69b4d297a322))
+
+#### Other changes
+
+- bump version to 0.7.6 \[skip ci\]
+  ([83fe1bf](https://github.com/seanthimons/concert/tree/83fe1bfa59656cf07e0294a812a3aaf4b13ee1de))
+- sync release metadata for the harmonization improvements
+  ([758dcb4](https://github.com/seanthimons/concert/tree/758dcb4382b74b9e67574c19c8ff206415c8cc39))
+
+Full set of changes:
+[`v0.7.5...v0.7.6`](https://github.com/seanthimons/concert/compare/v0.7.5...v0.7.6)
+
 ## concert 0.7.5 (2026-12-26)
+
+#### Bug fixes
+
+- isolate two rejected queries while bounding outage requests
+  ([4597177](https://github.com/seanthimons/concert/tree/4597177cb6b680379d131b87585f8c2b7660c304))
+- continue standardization after rejected input windows
+  ([15cc920](https://github.com/seanthimons/concert/tree/15cc9202d3084de55a0a80b5ca4f783489de89db))
+- isolate run snapshots and parent lookups by Chemi endpoint
+  ([0c02825](https://github.com/seanthimons/concert/tree/0c028255236313880b89a5d21ba31a52557118dd))
+- invalidate refreshed keys and recover abandoned writer locks
+  ([e2556eb](https://github.com/seanthimons/concert/tree/e2556eb3b979c2458a307786abdfe1287c0001a3))
+
+#### Docs
+
+- update NEWS.md for v0.7.5 \[skip ci\]
+  ([902e520](https://github.com/seanthimons/concert/tree/902e5202f7ff43aba7c7c290ea1660aee8df2e84))
 
 #### Other changes
 
 - bump version to 0.7.5 \[skip ci\]
   ([630ac8c](https://github.com/seanthimons/concert/tree/630ac8cbbf5ec243f52de7e668a085ce2a072b9a))
 
+Full set of changes:
+[`v0.7.4...v0.7.5`](https://github.com/seanthimons/concert/compare/v0.7.4...v0.7.5)
+
 ## concert 0.7.4 (2026-12-26)
+
+#### New features
+
+- summarize CAS shadow decisions and document the comparison reports
+  ([ee21622](https://github.com/seanthimons/concert/tree/ee2162284367ff1e7db6d738227bd8a1bcbc193a))
+- compare independent CAS matches without changing live decisions
+  ([fc9c4c4](https://github.com/seanthimons/concert/tree/fc9c4c49b0207f14a038188085986d6259c8dfa4))
+- trace CAS extraction and confidence in opt-in shadow mode
+  ([9ebd3e8](https://github.com/seanthimons/concert/tree/9ebd3e8a4157a718abad2d1c298447db4933a6d0))
+- group accepted similarity warnings and rank pending identities
+  ([f50538e](https://github.com/seanthimons/concert/tree/f50538e79fa63ad71d2a5ee35bfc543260bf24f8))
+- resume validated workflow transformations after interruption
+  ([2c64dc3](https://github.com/seanthimons/concert/tree/2c64dc33409f52fc83a64faf7f95cdb530bf2f68))
+- publish PubChem evidence while structure parents finish
+  ([c117978](https://github.com/seanthimons/concert/tree/c117978f373d90596133f4a80cf434e4333349b7))
+- defer unavailable lookups and gate verified exports on recovery
+  ([d955b3e](https://github.com/seanthimons/concert/tree/d955b3eca2fbdfceb5bc263597115eac84c28642))
+- flag formulas, mixtures and warnings without changing searches
+  ([340234c](https://github.com/seanthimons/concert/tree/340234ce41d754a9fab077efa85965476b883121))
+- group equivalent pending evidence and scope decisions by group
+  ([f38c5b3](https://github.com/seanthimons/concert/tree/f38c5b31f97810192671be5bd58cc432be6555c3))
+- make early structure-parent review opt-in with defer_parents
+  ([ad96d6e](https://github.com/seanthimons/concert/tree/ad96d6e4da14bca550f5f628594cd0dde4faf8ba))
+- publish a preliminary review before structure-parent lookups
+  ([ec32a8e](https://github.com/seanthimons/concert/tree/ec32a8e389eac624674ea0d9ef8b72b43542f6fa))
+- report CompTox tie checks and missed conflicts in shadow mode
+  ([9dfdda5](https://github.com/seanthimons/concert/tree/9dfdda5c8f34a1b07cdcbe4e220f59c6873443a4))
+- return the optional tie comparison alongside curated data
+  ([897e351](https://github.com/seanthimons/concert/tree/897e35116b182272a803720be07ecc54eb139b4b))
+- isolate shadow reports from shortcut and normal batch snapshots
+  ([1165501](https://github.com/seanthimons/concert/tree/1165501fd4f888414b83bd779edc55b8591a2630))
+- compare local tie predictions with all CompTox GET candidates in
+  shadow mode
+  ([0511b5e](https://github.com/seanthimons/concert/tree/0511b5e4070cb86368d94c7431e47c78d59d10b8))
+- search a verified local synonym database before online lookups
+  ([6d8f4f4](https://github.com/seanthimons/concert/tree/6d8f4f4a7dcde34997abf4775edd7029677ccae7))
+- let curate_iterate publish an early review before PubChem lookups
+  ([720fd42](https://github.com/seanthimons/concert/tree/720fd420612f7bcee6f6548335cf7b57a3721af0))
+- publish preliminary review tables before PubChem enrichment in a
+  two-pass example
+  ([26da2d3](https://github.com/seanthimons/concert/tree/26da2d37aede536100d935ef5c841e7a09f43aa3))
+- search local CICHEM before CompTox and preserve conflicting
+  identifiers for review
+  ([a26bde5](https://github.com/seanthimons/concert/tree/a26bde544910f0d4f2b28a6dda1e5579d1eda210))
+- reuse chemical lookups and candidate details across projects and
+  package upgrades
+  ([65bba64](https://github.com/seanthimons/concert/tree/65bba649651bd250b7953b3c462dfe1582c9a4e8))
+
+#### Bug fixes
+
+- preserve carbon distributions and expand isotope prefixes before
+  locants
+  ([0446868](https://github.com/seanthimons/concert/tree/04468682dfc3b4b556ca22cc6f0b73841a147ae6))
+- preserve group scope through harmonization and block unmatched exports
+  ([6eb1d7d](https://github.com/seanthimons/concert/tree/6eb1d7da417933cc00150996877baf4608ff4e8a))
+- count each CAS and DTXSID pair once per row while retaining all
+  lookups
+  ([222319a](https://github.com/seanthimons/concert/tree/222319a92a65ce477034f0472d5af8a31241afdf))
+- prevent CAS lookups from joining unrelated digit blocks
+  ([edfb6ac](https://github.com/seanthimons/concert/tree/edfb6acfb928007e015aa84974b5d624eee79e5e))
+- preserve source-only inputs in CAS shadow reports
+  ([7da11d9](https://github.com/seanthimons/concert/tree/7da11d9532d41238b0e7fcc121cc2280b2756158))
+- count CAS identifiers returned through exact name search only once
+  ([68ff45a](https://github.com/seanthimons/concert/tree/68ff45af59fc99c4fd7356f9eb914bd574aab132))
+- recheck name support after excluding duplicate and ambiguous CAS
+  evidence
+  ([9e4ebf9](https://github.com/seanthimons/concert/tree/9e4ebf99ad9469cc046fe2de3bb88b15440a5d3d))
+- display the original candidates on held automatic matches
+  ([43b728a](https://github.com/seanthimons/concert/tree/43b728a69f274b555c21d7209a6ba7101d8d7271))
+- preserve explicit refresh for failed searches without shared caching
+  ([690b21c](https://github.com/seanthimons/concert/tree/690b21c971fa5e3c4389899c19c2d3337f2c8d68))
+- use mapped evidence columns for single-name inputs
+  ([ac2c98c](https://github.com/seanthimons/concert/tree/ac2c98c9e531e7011f778bb1c70a514dbebe6958))
+- separate failed lookups from misses and hold conflicting CAS
+  assignments
+  ([e95f776](https://github.com/seanthimons/concert/tree/e95f7768134d29d11e95a3c6796b1d203a74ffb0))
+- retain registered substance names supported by matching CAS evidence
+  ([ec77e01](https://github.com/seanthimons/concert/tree/ec77e01ea517d459f54d9579cb1c14d78f133411))
+- hold generic descriptions and short aliases for corroboration
+  ([b7faa8d](https://github.com/seanthimons/concert/tree/b7faa8dc6a5d38a0a0282a2546d75cd5f72df1e0))
+- validate DSSTox forms independently and reject conflicting labels
+  ([450b225](https://github.com/seanthimons/concert/tree/450b2253d2b5fda69698f59c5e6771d1c55e143e))
+- retry failed single CompTox batches without caching outages as misses
+  ([f7946ed](https://github.com/seanthimons/concert/tree/f7946ed1c49af41a673af85cadc3cb0cc3b0dad3))
+- retain successful CompTox batches alongside forbidden responses
+  ([1b86f57](https://github.com/seanthimons/concert/tree/1b86f5729c57914d04708c389a15030588d377b6))
+- isolate CompTox batch results when switching servers
+  ([f4377d0](https://github.com/seanthimons/concert/tree/f4377d0141e845df65fa1d30e734c922e13fb255))
+- retry omitted CID synonym results without repeating successful
+  searches
+  ([7550628](https://github.com/seanthimons/concert/tree/75506282ae09ceb5bed340cdac232b9a13ff556f))
+- retry cached path misses and submit reserved names as forms
+  ([34cfda8](https://github.com/seanthimons/concert/tree/34cfda8c12edb15e55b5698bc98622c611a65bbe))
+- check CICHEM matches for CompTox conflicts on the first search
+  ([978f2ca](https://github.com/seanthimons/concert/tree/978f2ca34c07803944803fff1bacfa8f5344da99))
+- send literal percentages as form data and retry unconfirmed misses
+  ([34b608d](https://github.com/seanthimons/concert/tree/34b608d06a9d2e94b8352cb48dd9dfe04441ad80))
+- skip literal NA names and protect sodium from cached placeholder
+  matches
+  ([eb0dd10](https://github.com/seanthimons/concert/tree/eb0dd10717aff4aec7246ba55f73098f2251f4e7))
+- keep each parent warning when deduplicating names
+  ([c2719e2](https://github.com/seanthimons/concert/tree/c2719e2baf5136b396741356d6f703bdb868c3ce))
+- distinguish carbon chain lengths from isotope labels
+  ([cf80f5f](https://github.com/seanthimons/concert/tree/cf80f5f16e4f4294fa435819af29d6dd3f683910))
+- preserve ambiguous legacy labels for large tie sets
+  ([18d7e69](https://github.com/seanthimons/concert/tree/18d7e6939e7647000d386aa10fecb99ff6048873))
+- retain attributed DSSTox and CTX candidates after Chemi recovers
+  ([1a7158c](https://github.com/seanthimons/concert/tree/1a7158c6b6cf6e53fd39d762c2589a7bfcb2c47b))
+- isolate rejected Chemi queries and bound retries during outages
+  ([c51a722](https://github.com/seanthimons/concert/tree/c51a722a1b33a1c3351861f42eb382bda0fd803b))
+- skip zero placeholders without dropping source rows
+  ([c538312](https://github.com/seanthimons/concert/tree/c5383126ffe494cbd804100b0756211931d116fc))
+- retry omitted Chemi IDs and cache only confirmed missing structures
+  ([38dad1c](https://github.com/seanthimons/concert/tree/38dad1c4602547048174ba830e2361803cd88fb1))
+- preserve export column order for deferred and cached PubChem evidence
+  ([3e8b754](https://github.com/seanthimons/concert/tree/3e8b7540475d01a5cbc104a8c289d29b7ebe9f11))
 
 #### Performance
 
+- integrate media and embedded unit lookups from main
+  ([f768a87](https://github.com/seanthimons/concert/tree/f768a87fac84e8462b57c7cb31183005b73ccf3b))
 - check embedded numbers with one lookup per candidate
   ([219e980](https://github.com/seanthimons/concert/tree/219e980c040df6b1d712196c60ecb965d31c5847))
 - screen fallback terms before matching and resolve each once
   ([df4c62a](https://github.com/seanthimons/concert/tree/df4c62acf509fec87897ed9d365cbda9606e784b))
+- adapt connection limits to standardization responses
+  ([6588a6f](https://github.com/seanthimons/concert/tree/6588a6fde544484cfa944733c9177ecac3dbddf8))
+- compare curation timing, identity changes and outage recovery
+  ([d6480e6](https://github.com/seanthimons/concert/tree/d6480e618df6e21753c04cdc46c16d643b7d5c3a))
+- overlap deferred Chemi standardizations with PubChem evidence
+  ([29e9e69](https://github.com/seanthimons/concert/tree/29e9e69bb5520fd3e97c14636a1fb50bee14b09a))
+- reuse primary search and scoring throughout deferred PubChem review
+  ([4b69ee3](https://github.com/seanthimons/concert/tree/4b69ee308d4e56e539bf35f32c1bb625b4b387a9))
+- isolate long and Unicode queries from native scoring batches
+  ([0631ddd](https://github.com/seanthimons/concert/tree/0631dddf88651665a1cf683ac8d4305fc43644c4))
+- use unique standardized forms from long-form DSSTox databases
+  ([58b2a8e](https://github.com/seanthimons/concert/tree/58b2a8e5a9c8a8ba104dd0e42dfc80fe8370d3ce))
+- reuse two connections for individual Chemi transformations
+  ([59c1f6e](https://github.com/seanthimons/concert/tree/59c1f6eb5ec3b9cddfbfa1816f6760a18fbf0d5e))
+- classify simple structures by column and reuse identical
+  transformations
+  ([6a4599a](https://github.com/seanthimons/concert/tree/6a4599aa30b4cf64f153662b3ef90748aa79e1e2))
+- optionally verify unanimous CICHEM synonym hits with local DSSTox
+  ([f45569f](https://github.com/seanthimons/concert/tree/f45569fb28ef8c68666834597d9b05a494f75576))
+- send bounded CompTox batches and retry unanswered names
+  ([cedf253](https://github.com/seanthimons/concert/tree/cedf2538ddc8997dfd0c0683b11a98e8510a7a24))
+- coalesce ordinary case variants in CompTox name batches
+  ([dc9b6f7](https://github.com/seanthimons/concert/tree/dc9b6f7f2eed1aae8e5b75738a107e1c2586df96))
+- batch unresolved names with verified Identifier Exchange results
+  ([fd5c99c](https://github.com/seanthimons/concert/tree/fd5c99c84c0740ecc0dbe2ef9faac9a7401cd93e))
+- batch synonym requests and distribute evidence by CID
+  ([00aae39](https://github.com/seanthimons/concert/tree/00aae394854103bc6a7943077e1614320fc1f5cb))
+- build alias mappings and hash fuzzy cache keys in bulk
+  ([486b3bc](https://github.com/seanthimons/concert/tree/486b3bc4de5f76fc33eab6ffd9d55c1b86758749))
+- parse synonym bundles only for fuzzy matches with semicolons
+  ([2bd81a5](https://github.com/seanthimons/concert/tree/2bd81a5640354fd1a799f69f1a9b69569fce7f13))
+- reuse CICHEM lookups by snapshot and retry failed queries
+  ([45ddc58](https://github.com/seanthimons/concert/tree/45ddc585c20d0fe697ca2f9c3154b950a87fb8c0))
+- reuse enrichment for isotope names and retry missing answers
+  ([669d7c9](https://github.com/seanthimons/concert/tree/669d7c91b6128f677ca1fdac2d0f73036ada5372))
+- batch synonym comparisons and reuse candidate scores for
+  classification
+  ([9faa7ea](https://github.com/seanthimons/concert/tree/9faa7ea7950c679d6b0701512bab874ec5f85dbf))
+- assemble resolver and PubChem evidence in batches
+  ([1e62727](https://github.com/seanthimons/concert/tree/1e627275dc210de0ab56e361538df45ebf477675))
+- match simple salt parents in CICHEM and DSSTox before Chemi
+  ([60e2e28](https://github.com/seanthimons/concert/tree/60e2e28c3f5b96aca8a6856df2cbf3dded4d9fe7))
+- batch and cache salt name searches and retry missing replies
+  ([a4ac856](https://github.com/seanthimons/concert/tree/a4ac856dde596c06b2ce80eb92eab3666348cca4))
+- retain original and standardized SMILES for local parent matching
+  ([0503f50](https://github.com/seanthimons/concert/tree/0503f504cb00b22fa242c08f6dfa95433feaacef))
+- classify identifiers and compare WQX name evidence in bulk
+  ([18dd966](https://github.com/seanthimons/concert/tree/18dd966848ab3503089f5fa54453cc553691c865))
+- map chemical lookup hits by column
+  ([f3f0163](https://github.com/seanthimons/concert/tree/f3f0163367b134046496da8299b23dc93c00d13d))
+- format ranked pending candidates in bulk without unused enrichment
+  ([29d5eb1](https://github.com/seanthimons/concert/tree/29d5eb1bf0e8b9caae4a33d983f1541f28cf228d))
+- assemble pending WQX evidence by column
+  ([22fd752](https://github.com/seanthimons/concert/tree/22fd7520022e6948db6419413f10597ba79d7af9))
+- screen isotope candidates, trim and expand once, and remap audits in
+  bulk
+  ([b8ac5e0](https://github.com/seanthimons/concert/tree/b8ac5e0c9345ad34bf2ded794a45415437c85d97))
+- check public IDs locally without fetching release metadata or synonyms
+  ([61dcdc8](https://github.com/seanthimons/concert/tree/61dcdc811f39e650c8e81ba0681b9cd2127de083))
+- reuse completed Chemi conversions without inferring identities
+  ([27bf5ac](https://github.com/seanthimons/concert/tree/27bf5ac6d29363aeb107538e4e69a2f98c78d76f))
+- check WQX correspondence by column and skip unused candidate parsing
+  ([fed3a0b](https://github.com/seanthimons/concert/tree/fed3a0b05633a9ebac6d5e54ddcf858d62324f86))
+- reuse structure parents by Chemi endpoint, DTXSID and workflow
+  ([21fd196](https://github.com/seanthimons/concert/tree/21fd19698ca26de4b41672d9acc959e0912e5073))
+- narrow first-time fuzzy searches with a compiled Jaro shortlist
+  ([7263eed](https://github.com/seanthimons/concert/tree/7263eedc1f2a83741b36471a172fc3bd64d0a66e))
+- skip redundant token comparisons and locant normalization
+  ([21971c4](https://github.com/seanthimons/concert/tree/21971c4cc6383cac1f2d0e61e6957d18f1167cdf))
+- reuse nearest scores across batches without caching acceptance
+  decisions
+  ([98a7c99](https://github.com/seanthimons/concert/tree/98a7c99f58bb4476695c7c2ab55bdf1219abcd73))
+- prune impossible Jaro matches while preserving nearest distances and
+  ties
+  ([b83ecdd](https://github.com/seanthimons/concert/tree/b83ecddabdf0c9398f27565c64f2f716c6f9fdaf))
+- checkpoint PubChem separately and retry failed resolver batches
+  without repeating WQX
+  ([472b6d8](https://github.com/seanthimons/concert/tree/472b6d808ed3d1dcc85985430959b31a1fe80af6))
+- log elapsed time for each chemical search stage
+  ([11923c9](https://github.com/seanthimons/concert/tree/11923c91b9c4f226cfb2c0612cb7d7a0f142f873))
+- bound fuzzy matching memory and reuse normalized dictionary keys
+  ([f21d4ca](https://github.com/seanthimons/concert/tree/f21d4ca66f0bb6000da191924d763a5e89fc2010))
+
+#### Build
+
+- require scytale for offline CICHEM lookups
+  ([149d17e](https://github.com/seanthimons/concert/tree/149d17ee4ac2a0777f0724c825f851cf93a04dbc))
+
+#### Tests
+
+- check headless recovery and recognize live CompTox outages
+  ([fbed17b](https://github.com/seanthimons/concert/tree/fbed17b37b6312058ec8f6ef77f3d21e8c39de57))
+- confirm long throttle delays defer unanswered workflows
+  ([94734f4](https://github.com/seanthimons/concert/tree/94734f44c9ad9217fcd4617f66467304cbda0d66))
+- verify grouped replay rejects blank and stale decision keys
+  ([b1b594a](https://github.com/seanthimons/concert/tree/b1b594add5ab81af1942c304e5bbd6e8ea087a5d))
+- keep the large synonym benchmark off the CompTox network
+  ([bedf5d8](https://github.com/seanthimons/concert/tree/bedf5d8d4a51792f109f7da8a8315f29df8228a8))
+- verify fuzzy cache reuse across encodings and batch order
+  ([5e88bf4](https://github.com/seanthimons/concert/tree/5e88bf45ab4cdea2b9fdbea989c6be3cbf7d900b))
+- isolate pipeline ordering tests from the live resolver
+  ([53e560a](https://github.com/seanthimons/concert/tree/53e560a638cb769c1e20796bf61a9d1a38f9eb52))
 
 #### Docs
 
 - update NEWS.md for v0.7.4 \[skip ci\]
   ([914ef6f](https://github.com/seanthimons/concert/tree/914ef6f798678a0884ec32a9053c950084a87072))
+- explain digit boundaries in CAS lookups
+  ([764b574](https://github.com/seanthimons/concert/tree/764b574858c3bb29f192a6e0657d7e8d62efc201))
+- show how to inspect CAS evidence in shadow mode
+  ([ea862d5](https://github.com/seanthimons/concert/tree/ea862d5df70870361a1b0f056a23cf15df40452c))
+- explain identity holds, verification and warning priorities
+  ([c77d2a4](https://github.com/seanthimons/concert/tree/c77d2a401025610134b7523eb9ade459abf48e95))
+- explain review timing, resumable requests and local structures
+  ([9a2c2ba](https://github.com/seanthimons/concert/tree/9a2c2ba0f361ffde2e2e4a542ba913d8e4f1fa6b))
+- explain grouped review, offline verification and benchmark runs
+  ([119191a](https://github.com/seanthimons/concert/tree/119191ac57d18d120350c2a491bf5c7b5e1efa7b))
+- explain concurrent early review lookups and retries
+  ([0f626f8](https://github.com/seanthimons/concert/tree/0f626f89f8955d61844ec35b5fa621736ef53ee9))
+- explain early review, Chemi parent requests and small-batch retries
+  ([a5233b9](https://github.com/seanthimons/concert/tree/a5233b950b20a03b4112d5baabc75a669facd839))
+- show how to audit local tie checks without skipping GETs
+  ([9cd017d](https://github.com/seanthimons/concert/tree/9cd017d84eaabc56f64bd86774530f6cbde0713c))
+- explain exact-name batches and local tie verification
+  ([a3ec566](https://github.com/seanthimons/concert/tree/a3ec566eaeb58cd8ea2e575e0689f8d4e97de724))
+- explain the local snapshot and online verification
+  ([68ba4ac](https://github.com/seanthimons/concert/tree/68ba4ac5544815f198b6db2d05938eb55cbdb43b))
+- explain clean WQX builds and CICHEM cache reuse
+  ([6ef8f31](https://github.com/seanthimons/concert/tree/6ef8f31ef95b741dfc68bfe19ffff8896c0af784))
+- explain resolver retries and retained review evidence
+  ([54696cb](https://github.com/seanthimons/concert/tree/54696cb473c3473243d0d681c7e24805b19d8791))
+- explain WQX score reuse and refresh in the shared chemical cache
+  ([d35d7e0](https://github.com/seanthimons/concert/tree/d35d7e02e658b6d637088db8e57be0247126aecd))
+- explain scytale installation and local CICHEM setup
+  ([202f25c](https://github.com/seanthimons/concert/tree/202f25ceac858ebd28c073987d279edbe9bd5778))
+- explain user cache privacy, refresh and deferred PubChem lookups
+  ([b2b1272](https://github.com/seanthimons/concert/tree/b2b1272bbf76f38b68ec52df2dc6e6225dc75cde))
 
 #### Other changes
 
