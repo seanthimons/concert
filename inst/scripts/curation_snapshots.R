@@ -335,6 +335,7 @@ snapshot_plan <- function(iteration, lock, decisions, key, revision, run_id) {
     schema_version = 1L,
     decision_revision = as.integer(revision),
     done = iteration$done,
+    review_complete = isTRUE(iteration$review_complete),
     run_lock = text,
     source_key_column = key,
     source_sha256 = file_sha256(iteration$state$input_path),
@@ -446,6 +447,7 @@ verify_snapshot <- function(path, expected = NULL) {
     run_id = runs$run_id,
     revision = runs$decision_revision,
     done = runs$done,
+    review_complete = runs$review_complete,
     recovery = runs$recovery_count,
     content = content,
     sha256 = file_sha256(path)
@@ -517,6 +519,11 @@ compare_snapshots <- function(before, after) {
   )
 }
 
+# A successful export can still have unresolved review or recovery work.
+snapshot_eligible <- function(receipt) {
+  isTRUE(receipt$done) && isTRUE(receipt$review_complete) && isTRUE(receipt$recovery == 0L)
+}
+
 # Dry run only. Supply one project's receipts in completion order, newest first.
 # The caller tracks the current run, pinned baselines and active readers.
 snapshot_archive_candidates <- function(receipts, keep, protected) {
@@ -531,7 +538,7 @@ snapshot_archive_candidates <- function(receipts, keep, protected) {
     !anyDuplicated(ids),
     all(protected %in% ids)
   )
-  complete <- which(vapply(receipts, function(x) isTRUE(x$done) && isTRUE(x$recovery == 0L), logical(1)))
+  complete <- which(vapply(receipts, snapshot_eligible, logical(1)))
   older <- complete[seq_along(complete) > keep]
   receipts[older[!ids[older] %in% protected]]
 }

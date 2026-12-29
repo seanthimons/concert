@@ -42,8 +42,7 @@ register_trial_run <- function(db, receipt) {
     }
     status <- job$status
     if (status == "building") {
-      advanced <- checked$done &&
-        checked$recovery == 0L &&
+      advanced <- snapshot_eligible(checked) &&
         DBI::dbExecute(
           db,
           "UPDATE project SET run=? WHERE id=1 AND run=? AND revision=?",
@@ -98,7 +97,7 @@ publication_trial <- function(root) {
   db <- open_trial_db(project, "project", TRUE)
   on.exit(DBI::dbDisconnect(db))
   create_trial_catalog(db)
-  prepare <- function(id, done = TRUE) {
+  prepare <- function(id, done = TRUE, reviewed = done) {
     args <- fixture_snapshot(root, id)
     args$revision <- start_trial_job(db, id, args$path)
     if (done) {
@@ -106,6 +105,7 @@ publication_trial <- function(root) {
       lock$done <- TRUE
       jsonlite::write_json(lock, args$lock, auto_unbox = TRUE)
       args$iteration$done <- TRUE
+      args$iteration$review_complete <- reviewed
       args$iteration$pending <- args$iteration$pending[0, ]
     }
     args
@@ -164,6 +164,7 @@ publication_trial <- function(root) {
     stopifnot(finish(editing) == "reconcile", current() == "D", reading_a())
   })
   stopifnot(finish(run(prepare("F", FALSE))) == "reconcile")
+  stopifnot(finish(run(prepare("G", reviewed = FALSE))) == "reconcile", current() == "D", reading_a())
   statuses <- DBI::dbGetQuery(db, "SELECT path, sha256, status FROM jobs")
   stopifnot(
     all(vapply(statuses$path, file_sha256, character(1)) == statuses$sha256),

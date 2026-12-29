@@ -3,8 +3,8 @@ source("scripts/session-benchmark/session.R")
 source("scripts/benchmark_curation.R")
 source("inst/scripts/curation_snapshots.R", local = TRUE)
 
-# A real iteration with review work remaining. The full session benchmark
-# separately exercises both exporters even with those conflicts present.
+# Every twentieth row conflicts. A smaller fixture also exercises the
+# release's natural completion path, including both exports and the run lock.
 snapshot_fixture_run <- function(root, rows) {
   stopifnot(dir.create(root, mode = "0700", recursive = TRUE))
   root <- normalizePath(root)
@@ -26,7 +26,7 @@ snapshot_fixture_run <- function(root, rows) {
   )
   df <- iteration$state$resolution_state
   stopifnot(
-    !iteration$done,
+    identical(iteration$done, rows < 20L),
     !NROW(iteration$recovery),
     nrow(df) == rows,
     identical(df$source_key, sprintf("%08d", seq_len(rows))),

@@ -45,7 +45,7 @@ Use a fresh DuckDB connection from the project root. Replace the two paths and s
 ATTACH 'output/run-a.duckdb' AS prior (READ_ONLY);
 ATTACH 'output/run-b.duckdb' AS current_run (READ_ONLY);
 
-SELECT run_id, done, decision_revision, row_count, pending_count, recovery_count,
+SELECT run_id, done, review_complete, decision_revision, row_count, pending_count, recovery_count,
        source_key_column, source_sha256, run_lock
 FROM current_run.runs;
 
@@ -74,7 +74,7 @@ WHERE a.source_key IS NULL OR b.source_key IS NULL
 ORDER BY 1;
 ```
 
-For one project, pass receipts newest first to `store$snapshot_archive_candidates(receipts, keep = 2L, protected = protected_ids)`. Include the current run, pinned baselines and open readers in `protected_ids`. The planner skips unfinished runs and outstanding recovery work. It cannot discover active readers independently. It never deletes files.
+For one project, pass receipts newest first to `store$snapshot_archive_candidates(receipts, keep = 2L, protected = protected_ids)`. Include the current run, pinned baselines and open readers in `protected_ids`. An export may finish before review does. The planner requires both `done` and `review_complete` and skips outstanding recovery work. It cannot discover active readers independently. It never deletes files.
 
 For an eligible receipt, verify its original checksum, then write a new archive directory. Store the returned manifest SHA-256 separately. Restore to a fresh filename and compare against the original before considering retirement. Keep decision history independently of analytical retention.
 
