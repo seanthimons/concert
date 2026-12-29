@@ -30,3 +30,16 @@ testthat::test_that("upload threshold is independent of parsing", {
     c(TRUE, TRUE, FALSE)
   )
 })
+
+testthat::test_that("a file allowed by transport can exceed the worksheet row limit", {
+  # One header and a column of ten-byte CSV records are well under 50 MiB.
+  limit <- 1048576L
+  input <- list(name = "narrow.csv", size = 11 + limit * 10)
+  testthat::expect_true(concert::validate_file(input)$success)
+  testthat::expect_true(concert::validate_excel_size(data.frame(key = seq_len(limit - 1L)), "Raw"))
+  oversized <- data.frame(key = seq_len(limit))
+  testthat::expect_error(concert::validate_excel_size(oversized, "Raw"), "row limit")
+  path <- file.path(withr::local_tempdir(), "too-tall.xlsx")
+  testthat::expect_error(concert::write_curation_output(path, "xlsx", sheets = list(Raw = oversized)), "rows")
+  testthat::expect_false(file.exists(path))
+})
