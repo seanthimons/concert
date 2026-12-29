@@ -3,6 +3,7 @@
 Run from the repository root. [Issue 175](https://github.com/seanthimons/concert/issues/175)
 compares installed builds. The SQLite bindings and project catalog exist only
 in these experiments. No command migrates an application, a project or a user cache.
+See the [measured review, cache, query and import results](../../docs/benchmarks/session-175/probes.md).
 
 Use Linux with `/proc`, a local filesystem supporting locks and hard links,
 Python 3.11 or newer and a dependency library restored from `renv.lock`.
