@@ -430,6 +430,7 @@ test_that("shadow flags joined ingredient text from the original cell without sp
     "Ethylene glycolEthylene glycol",
     "WaterGlycerin",
     "PolyethyleneGlycolMonooleate",
+    "ylang ylang oil",
     "AlcoholEthoxylate Surfactant",
     "Bis(HexaMethylene TriaminePenta(Methylene Phosphonic Acid))",
     "Sodium MetaborateTetrahydrate",

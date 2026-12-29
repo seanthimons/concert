@@ -246,7 +246,7 @@ candidate_joined_name <- function(x) {
   end <- r"((?:[Aa]cid|[a-z]ol|ate|ide|amine|one|[Ww]ater|[Gg]lycerin))"
   start <- r"((?:Water|Glycerin|Glycerol|Ethanol|Methanol|Isopropanol|Sodium|Potassium|Calcium|Alkylbenzene|Petroleum)\b)"
   dplyr::case_when(
-    grepl(r"(^([A-Za-z].{4,119})\1)", x, perl = TRUE) |
+    grepl(r"(^([A-Za-z].{3,118}\S)\1)", x, perl = TRUE) |
       grepl(r"(([A-Z][a-z]{4,30})\1)", x, perl = TRUE) ~ "repeated",
     grepl(paste0(end, start), x, perl = TRUE) ~ "joined"
   )
