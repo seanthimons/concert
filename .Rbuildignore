@@ -29,3 +29,6 @@
 ^vignettes/articles$
 
 ^\.git$
+^jarl\.toml$
+^\.pre-commit-config\.yaml$
+^\.git-blame-ignore-revs$
