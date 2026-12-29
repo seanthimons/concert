@@ -509,6 +509,25 @@ compare_snapshots <- function(before, after) {
   )
 }
 
+# Dry run only. Supply one project's receipts in completion order, newest first.
+# The caller tracks the current run, pinned baselines and active readers.
+snapshot_archive_candidates <- function(receipts, keep, protected) {
+  ids <- vapply(receipts, "[[", character(1), "run_id")
+  stopifnot(
+    length(keep) == 1L,
+    is.numeric(keep),
+    is.finite(keep),
+    keep >= 1L,
+    keep == floor(keep),
+    !anyNA(ids),
+    !anyDuplicated(ids),
+    all(protected %in% ids)
+  )
+  complete <- which(vapply(receipts, function(x) isTRUE(x$done) && isTRUE(x$recovery == 0L), logical(1)))
+  older <- complete[seq_along(complete) > keep]
+  receipts[older[!ids[older] %in% protected]]
+}
+
 archive_schema <- function(db, name) {
   schema <- DBI::dbGetQuery(db, paste("DESCRIBE", sql_name(db, name)))
   setNames(as.list(schema$column_type), schema$column_name)

@@ -33,3 +33,18 @@ testthat::test_that("missing or corrupt tables and invalid manifests cannot be r
   testthat::expect_false(file.exists(target))
   testthat::expect_identical(verify_snapshot(a$path), a)
 })
+
+testthat::test_that("archive candidates exclude the newest completed, protected and unfinished runs", {
+  # Receipt order follows completion time within a project, newest first.
+  ids <- c("incomplete", "latest", "recovery", "current", "older", "reader", "baseline", "archive")
+  receipts <- lapply(ids, function(id) {
+    list(run_id = id, done = id != "incomplete", recovery = as.integer(id == "recovery"))
+  })
+  protect <- c("current", "reader", "baseline")
+  testthat::expect_identical(snapshot_archive_candidates(receipts, 1L, protect), receipts[c(5, 8)])
+  testthat::expect_identical(snapshot_archive_candidates(receipts, 3L, protect), receipts[8])
+  testthat::expect_length(snapshot_archive_candidates(receipts, 20L, protect), 0L)
+  testthat::expect_error(snapshot_archive_candidates(receipts, 0L, protect))
+  testthat::expect_error(snapshot_archive_candidates(c(receipts, receipts[1]), 1L, protect))
+  testthat::expect_error(snapshot_archive_candidates(receipts, 1L, "unknown"))
+})
