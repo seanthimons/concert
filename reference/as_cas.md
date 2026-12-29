@@ -3,13 +3,16 @@
 This function attempts to convert a string into a valid Chemical
 Abstracts Service Registry Number (CASRN). It handles common data
 quality issues such as extra non-digit characters, missing hyphens, and
-leading zeros. The function extracts all digits, trims any leading
-zeros, formats the result into the standard "xx-yy-z" structure, and
-then validates it using the
+leading zeros. The digits must belong to one uninterrupted block,
+optionally hyphenated. Surrounding text is allowed. Separate numbers in
+the same string are never joined. Use
+[`extract_cas()`](https://seanthimons.github.io/concert/reference/extract_cas.md)
+to search text for multiple CASRNs. The function trims leading zeros,
+formats the number as "xx-yy-z" and validates it using the
 [`is_cas()`](https://seanthimons.github.io/concert/reference/is_cas.md)
-check-digit algorithm. EC-formatted identifiers, EC/EINECS/ELINCS labels
-and E-prefixed numeric identifiers such as SRS codes are rejected before
-stripping non-digits.
+check-digit algorithm. Labelled model and product codes, EC-formatted
+identifiers, EC/EINECS/ELINCS labels and E-prefixed numeric identifiers
+such as SRS codes are rejected before stripping non-digits.
 
 ## Usage
 

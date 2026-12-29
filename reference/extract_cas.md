@@ -5,7 +5,8 @@ Service Registry Numbers (CASRNs) from a character vector. It uses a
 flexible pattern to find candidate strings (including those without
 hyphens) and then validates each one using the
 [`as_cas()`](https://seanthimons.github.io/concert/reference/as_cas.md)
-coercion and validation function.
+coercion and validation function. Model and product codes are skipped
+without hiding other CASRNs in the cell.
 
 ## Usage
 

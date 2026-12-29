@@ -62,11 +62,16 @@ resolution_state with updated consensus_status, .pinned,
 
 ## Details
 
+A winning margin requires two distinct scored DTXSIDs and no unscored
+competitors. A CAS outside an exact name tie requires manual review.
+Unresolved conflicts cannot be automatically accepted.
+
 Rows are also held as disagree, with the reason in `.resolution_reason`,
 when WQX name evidence conflicts with the DTXSID candidates, when a
 stripped name lacks CAS confirmation, when a CAS hit conflicts with an
-exact Name hit or another match for an isomer or technical grade, or
-when a would-be suggestion's name has token Jaccard similarity below 0.5
-with the input (or either name is missing) (see
+exact or pre-resolved isotope name or another match for a chemical form,
+family, isomer or technical grade, or when a would-be suggestion's name
+has token Jaccard similarity below 0.5 with the input (or either name is
+missing) (see
 [`name_token_similarity()`](https://seanthimons.github.io/concert/reference/name_token_similarity.md)).
 Held rows are never bulk-accepted.

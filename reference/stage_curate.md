@@ -43,16 +43,18 @@ stage_curate(
 
 - cache_dir:
 
-  Optional directory. When set, the CompTox search result is cached by a
-  hash of the cleaned data, the detected input data, and the search
-  settings, and the candidate enrichment and structure-parent caches
-  persist across runs, so a re-run after review edits skips the API. The
-  search result and structure parents live in a per-concert-version
-  subdirectory (`concert-<version>/`). The raw per-query lookups and the
-  candidate enrichment live in a subdirectory keyed on the ComptoxR
-  version (`comptoxr-<version>-v1/`), so a concert upgrade repeats the
-  search logic without repeating the API calls. Use one directory per
-  dataset and do not share it between concurrent runs.
+  Optional directory for one dataset's search snapshots, candidate
+  enrichment and structure parents. Use separate directories for
+  concurrent runs. Reading and cleaning always run. An unchanged primary
+  search can be reused when review inputs change or PubChem is enabled
+  later. With NULL (default), no dataset snapshot is saved. Chemical
+  queries and answers are still shared across projects and package
+  upgrades under
+  `file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")`.
+  Set `options(concert.chemical_cache = FALSE)` to disable sharing or
+  set that option to a private cache root. Shared entries can contain
+  sensitive query text. Source rows and review decisions stay in the
+  dataset.
 
 - pubchem:
 
@@ -64,8 +66,8 @@ stage_curate(
   Logical. If TRUE, suggests salt parent candidates without assigning
   parent DTXSIDs, and adds structure-based `parent_dtxsid_`,
   `parent_name_`, `parent_casrn_`, and `parent_status_<workflow>`
-  columns for resolved rows via the chemi standardizer. Independent of
-  `pubchem`.
+  columns for resolved rows via local structure matching and Chemi
+  fallback. Independent of `pubchem`.
 
 - desalt_workflows:
 
@@ -74,13 +76,16 @@ stage_curate(
 
 - refresh_cache:
 
-  Logical. If TRUE, deletes this concert version's cache and the lookups
-  and enrichment for the installed ComptoxR version under `cache_dir`
-  first, forcing a fresh search. Caches written by other concert or
-  ComptoxR versions are left in place.
+  Logical. If TRUE, discard active run caches under `cache_dir` and
+  bypass shared answers for this search. Successful responses update the
+  user cache without clearing unrelated entries.
 
 ## Value
 
 The state with `resolution_state`, `consensus_summary`,
 `enrichment_cache`, `enrichment_failed`, and `script_baseline_state`
-added.
+added. Shadow mode also adds `tie_shadow` as described in
+[`run_curation_pipeline()`](https://seanthimons.github.io/concert/reference/run_curation_pipeline.md).
+With `options(concert.cas_evidence = "shadow")`, `cas_evidence` records
+the source, extraction confidence and lookup result of each mapped
+field.

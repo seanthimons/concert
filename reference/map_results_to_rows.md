@@ -24,10 +24,9 @@ map_results_to_rows(df, dedup_key_map, lookup_results, pre_resolved = NULL)
 
 - pre_resolved:
 
-  Optional tibble with columns (row_idx, dtxsid, preferredName,
-  source_tier) for rows that were resolved without API search (e.g.
-  isotope_match). These are injected directly into the result vectors,
-  overriding any API results for those row indices.
+  Optional tibble with row_idx, column_name, dtxsid, preferredName and
+  source_tier for pre-resolved name cells. Only the matching name cell
+  receives this evidence.
 
 ## Value
 

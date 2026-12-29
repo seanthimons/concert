@@ -51,7 +51,9 @@ curate_headless(
   ignored_identifier_cols = character(),
   toxval_identity_mode = "lookup",
   cache_dir = NULL,
-  refresh_cache = FALSE
+  refresh_cache = FALSE,
+  offline = FALSE,
+  strict = FALSE
 )
 ```
 
@@ -274,8 +276,8 @@ curate_headless(
 - write_files:
 
   Logical. If TRUE (default), writes XLSX and optional parquet/CSV
-  outputs. If FALSE, runs fully in memory and returns the same list
-  without requiring or creating output files.
+  outputs. If FALSE, returns the same list without writing exports.
+  Cache settings apply independently.
 
 - source_name:
 
@@ -292,8 +294,8 @@ curate_headless(
   Logical. If TRUE, suggests salt parent candidates without assigning
   parent DTXSIDs, and adds structure-based `parent_dtxsid_`,
   `parent_name_`, `parent_casrn_`, and `parent_status_<workflow>`
-  columns for resolved rows via the chemi standardizer. Independent of
-  `pubchem`.
+  columns for resolved rows via local structure matching and Chemi
+  fallback. Independent of `pubchem`.
 
 - desalt_workflows:
 
@@ -313,30 +315,40 @@ curate_headless(
 
 - cache_dir:
 
-  Optional directory for on-disk curation state. When set, the
-  CompTox/PubChem search result, candidate enrichment, and structure
-  parents are stored there and reused by later calls, so a re-run that
-  only changes review inputs (`review_picks`, `row_flags`,
-  `review_overrides`, `accept_suggestions`, `review_decision_evidence`,
-  `candidate_validation`, `identity_decisions`) skips the search. File
-  reading and cleaning always re-run, and the search is repeated
-  whenever their output, the tag map, the search switches, the WQX
-  dictionary, or the concert or ComptoxR version changes. After a
-  concert upgrade the repeated search still reuses the stored per-query
-  lookups and enrichment, which are kept per ComptoxR version. A
-  progress message says whether the search was reused. The cache is a
-  snapshot of the external services: use `refresh_cache` to pick up
-  upstream changes. Use one directory per dataset, not shared by
-  concurrent runs. Default NULL: nothing is cached.
+  Optional directory for one dataset's search snapshots, candidate
+  enrichment and structure parents. Use separate directories for
+  concurrent runs. Reading and cleaning always run. An unchanged primary
+  search can be reused when review inputs change or PubChem is enabled
+  later. With NULL (default), no dataset snapshot is saved. Chemical
+  queries and answers are still shared across projects and package
+  upgrades under
+  `file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")`.
+  Set `options(concert.chemical_cache = FALSE)` to disable sharing or
+  set that option to a private cache root. Shared entries can contain
+  sensitive query text. Source rows and review decisions stay in the
+  dataset.
 
 - refresh_cache:
 
-  Logical. If TRUE, discards the cached state in `cache_dir` and
-  searches afresh.
+  Logical. If TRUE, discard active run caches under `cache_dir` and
+  bypass shared answers for this search. Successful responses update the
+  user cache without clearing unrelated entries.
+
+- offline:
+
+  Use only cached and local chemical evidence. Unanswered searches
+  remain retryable.
+
+- strict:
+
+  Block export and completion on failed or unverified searches. The
+  resulting `concert_verification_error` carries a `recovery` table.
 
 ## Value
 
-Invisibly returns a list:
+Invisibly returns a list including `recovery`, the outstanding lookups.
+When writing files, outstanding lookups are saved beside the output with
+the suffix `.recovery.csv`. Other elements depend on harmonization.
 
 - When `harmonize=FALSE`::
 
@@ -360,3 +372,9 @@ Invisibly returns a list:
 
   - `$row_data` – curated row data updated with generated detection,
     media, duration, and date fields
+
+Shadow mode also returns `tie_shadow` as described in
+[`run_curation_pipeline()`](https://seanthimons.github.io/concert/reference/run_curation_pipeline.md).
+With `options(concert.cas_evidence = "shadow")`, the result includes
+`cas_evidence` and `cas_shadow` in memory as described in
+[`curate_iterate()`](https://seanthimons.github.io/concert/reference/curate_iterate.md).

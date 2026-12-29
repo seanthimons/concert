@@ -1,10 +1,12 @@
 # Orchestrate the full curation pipeline: dedup -\> search -\> map -\> consensus -\> resolution
 
-A conflict between an exact Name hit and a CAS hit requires manual
-review. A missed Name with a trailing isomer or technical qualifier gets
-a second exact lookup without the qualifier. The original name stays
-intact. A `qualifier_fallback` hit needs a matching CAS hit or an
-explicit reviewer pick.
+When a local CICHEM database is available, scytale looks up names and
+validated CAS numbers first. Only a single matching chemical with one
+active DTXSID can supply a local hit. Ambiguous and missing matches go
+to CompTox. CONCERT cross-checks local hits against CompTox and retains
+conflicting identities as tied candidates, even on the first search. Set
+`options(concert.cichem_path = FALSE)` to disable local search, or set
+it to an extracted CICHEM DuckDB file to select a specific snapshot.
 
 ## Usage
 
@@ -99,4 +101,50 @@ run_curation_pipeline(
 List with results, dedup_summary, search_summary, consensus_summary,
 synonym_diagnostics (columns that look comma-delimited), and
 search_failures (lookups whose API call failed; see
-[`search_failure_summary()`](https://seanthimons.github.io/concert/reference/search_failure_summary.md))
+[`search_failure_summary()`](https://seanthimons.github.io/concert/reference/search_failure_summary.md)).
+In shadow mode a full run also returns `tie_shadow`, one row per
+distinct CICHEM name selected for an individual CompTox tie check.
+
+## Details
+
+A conflict between an exact Name hit and a CAS hit requires manual
+review. Whole-field disclosures such as `Listed Below` stay in the
+review data without generating a name query. Independent CAS and DTXSID
+evidence remains available.
+
+A missed Name with a source prefix (`NFIDB:` or a component label such
+as `Part A:`) gets a second exact lookup without the prefix. Otherwise,
+a trailing isomer or technical qualifier can be omitted for that lookup.
+The original name stays intact and the fallback query is recorded in the
+source's `searchName` field. A `qualifier_fallback` hit needs a matching
+CAS hit or an explicit reviewer pick.
+
+Exact queries, resolver responses and PubChem evidence are shared across
+projects for the current OS user. See
+[`curate_headless()`](https://seanthimons.github.io/concert/reference/curate_headless.md)
+for cache controls. Set `options(concert.chemical_cache = FALSE)` to opt
+out.
+
+**Shadow mode** Set `options(concert.local_name_ties = "shadow")` to
+evaluate the local DSSTox shortcut while keeping normal individual
+CompTox checks and cache reuse. The default (`FALSE`) runs those checks
+without the comparison. `TRUE` enables the shortcut. These settings do
+not add a consensus vote.
+
+In `tie_shadow`, `eligible` predicts which names qualify on a cold run.
+`would_skip` excludes names with a cached GET answer. Counts refer to
+result rows for each name. `extra_dtxsids` lists IDs returned only by
+GET, including lower-ranked hits. `missed_conflict` flags an eligible
+name with a best-ranked GET alternative, even when replaying saved
+evidence. It is `NA` for ineligible names or when no ranked GET result
+was available (`get_verified = FALSE`). A matching result measures
+agreement with the full search and does not establish the correct
+chemical identity.
+
+Each normalized CAS number and DTXSID pair counts once per row in
+consensus and QC, even when supplied, extracted or found through a name.
+A class or form that disagrees with the lookup evidence requires a
+scoped identity decision before a candidate can become an accepted
+identity. All mapped lookup fields remain available for audit. A
+separate name match still corroborates a CAS hit and conflicting DTXSIDs
+still disagree.

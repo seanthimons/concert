@@ -47,7 +47,7 @@ review metadata."><meta property="og:image" content="https://seanthimons.github.
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Fetch CompTox chemical details for DTXSIDs and return structured cache</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.5/R/curation.R" class="external-link"><code>R/curation.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curation.R" class="external-link"><code>R/curation.R</code></a></small>
       <div class="d-none name"><code>enrich_candidates.Rd</code></div>
     </div>
 
@@ -90,7 +90,8 @@ identifiers, preferred name, formula, mass, and <code>isMarkush</code>.</p></dd>
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>Named list with:</p><ul><li><p>cache: normalized chemical details including <code>isMarkush</code></p></li>
+    <p>Named list with:</p><ul><li><p>cache: normalized chemical details including <code>isMarkush</code>, <code>smiles</code>,
+<code>qsarReadySmiles</code> and <code>msReadySmiles</code> when supplied by CompTox</p></li>
 <li><p>failed_dtxsids: character vector of DTXSIDs that could not be fetched</p></li>
 </ul></div>
 

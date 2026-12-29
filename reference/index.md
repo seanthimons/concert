@@ -133,6 +133,10 @@ Curate a file without the Shiny app, or drive it from an agent loop.
   : Extracts all valid CASRNs from a character vector
 - [`extract_formulas()`](https://seanthimons.github.io/concert/reference/extract_formulas.md)
   : Extract molecular formulas from text
+- [`is_formula_name()`](https://seanthimons.github.io/concert/reference/is_formula_name.md)
+  : Identify names consisting entirely of a molecular formula
+- [`extract_hazard_warnings()`](https://seanthimons.github.io/concert/reference/extract_hazard_warnings.md)
+  : Extract parenthetical warnings from chemical names
 - [`extract_mixture()`](https://seanthimons.github.io/concert/reference/extract_mixture.md)
   : Detects chemical mixtures by name based on ratio patterns
 - [`as_cas()`](https://seanthimons.github.io/concert/reference/as_cas.md)
@@ -217,6 +221,10 @@ CompTox and WQX matching, consensus, and review.
 
 - [`match_wqx()`](https://seanthimons.github.io/concert/reference/match_wqx.md)
   : Match chemical names against WQX Characteristic Name dictionary
+- [`install_pubchem_synonyms()`](https://seanthimons.github.io/concert/reference/install_pubchem_synonyms.md)
+  : Build the local PubChem filtered synonym database
+- [`lookup_pubchem_synonyms()`](https://seanthimons.github.io/concert/reference/lookup_pubchem_synonyms.md)
+  : Check names against the local PubChem filtered synonym database
 - [`classify_consensus()`](https://seanthimons.github.io/concert/reference/classify_consensus.md)
   : Classify consensus across tagged columns for each row
 - [`classify_auto_resolve()`](https://seanthimons.github.io/concert/reference/classify_auto_resolve.md)

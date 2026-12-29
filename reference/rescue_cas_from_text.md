@@ -2,7 +2,9 @@
 
 Uses extract_cas() to find CAS-RNs embedded in Name/Other columns.
 Extracted CAS values are placed in new `cas_extract_{source}` columns.
-Source text is stripped of the CAS pattern.
+Source text is stripped of the CAS pattern. Labelled model and product
+codes stay intact. Existing extracted evidence is retained on repeat
+runs.
 
 ## Usage
 

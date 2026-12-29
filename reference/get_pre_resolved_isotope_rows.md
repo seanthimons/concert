@@ -1,9 +1,9 @@
 # Identify isotope rows that are already pre-resolved to DTXSID
 
 Isotope normalization can canonicalize WQX radiochemical names without a
-CompTox DTXSID. Only rows that actually have an isotope DTXSID should
-skip the normal curation search pool; unresolved isotope matches must
-continue to WQX matching.
+CompTox DTXSID. An isotope ID can replace a search for the matching name
+alone. CAS numbers and other tagged cells remain independent. Unresolved
+isotope names remain eligible for WQX matching.
 
 ## Usage
 

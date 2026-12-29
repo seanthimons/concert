@@ -192,16 +192,104 @@ curate_headless(
 )
 ```
 
-The file is always re-read and re-cleaned. The search is repeated
-whenever the cleaned data, the tag map, a search switch, the WQX
-dictionary, or the concert or ComptoxR version changes; the progress
-messages say which happened. Even then, each CompTox name and CAS search
-answered by an earlier run is reused, so appending rows only searches
-their new values; the consensus and review steps are always redone on
-the full table. A search that failed is never stored and a run that
-reuses failed lookups warns. The cache is a snapshot of the external
-services, so pass `refresh_cache = TRUE` to search afresh. Use one
-`cache_dir` per dataset and do not share it between concurrent runs.
+Use one `cache_dir` per dataset and keep concurrent runs in separate
+directories. CONCERT reads and cleans the file each time. It recomputes
+the primary search when the cleaned or original input, tags, primary
+search settings, WQX dictionary, or package versions change.
+
+With `pubchem <- TRUE` in the decisions file, you can start reviewing
+while PubChem checks unresolved names after the resolver.
+
+``` r
+
+concert::curate_iterate("output/loop/decisions.R", defer_pubchem = TRUE)
+```
+
+The first pass saves the review CSVs under `out_dir/early-review/`. The
+second uses the same cleaned input and search cache to write the final
+reports in `out_dir`. If interrupted, rerun the same call to resume from
+the cache. The preliminary tables have no run lock and cannot confirm
+completion. PubChem deferral has no effect when PubChem is disabled.
+
+With `desalt <- TRUE`, use `defer_parents = TRUE` to publish the early
+review before structure-parent lookups. Salt-name candidates remain in
+the queue. You can defer either lookup independently or both in the same
+call. Both flags default to `FALSE`. Each flag requires its
+corresponding lookup to be enabled in the decisions file.
+
+``` r
+
+concert::curate_iterate("output/loop/decisions.R", defer_parents = TRUE, defer_pubchem = TRUE)
+```
+
+With
+[`curate_headless()`](https://seanthimons.github.io/concert/reference/curate_headless.md),
+run first with `pubchem = FALSE`, then rerun with `pubchem = TRUE` and
+the same `cache_dir`. Its candidates remain review evidence. Review
+changed evidence before accepting an identity.
+
+### Sharing chemical responses across projects
+
+By default, the app and headless runs share a cache under the current OS
+account, including runs with `cache_dir = NULL`. The cache stores exact
+CompTox queries and tie checks, candidate details and synonyms, Chemi
+resolver responses, and PubChem evidence. It includes query text and
+confirmed misses. It excludes source tables, consensus decisions, review
+flags and row IDs. A shared Shiny service account shares this cache
+across sessions.
+
+The Chemi resolver skips names made entirely of zeros while keeping the
+source rows and any valid CAS queries. If Chemi rejects a group of
+queries with HTTP 400, 413, 422 or 500, CONCERT splits it in half. It
+continues splitting a failed half only when the other half succeeds. A
+completed `CONVERTED` response is reusable but supplies no identity on
+its own.
+
+When Chemi recovers, CONCERT keeps previously observed DSSTox and CTX
+candidates alongside the new results. The `resolver_query_details` field
+keeps the evidence from each source separate. These candidates are for
+review and never set the consensus DTXSID.
+
+WQX fuzzy matching also reuses the nearest dictionary entry, distance
+and tie status for each normalized name, including names that failed the
+threshold. The WQX cache uses a hash of the name. Changing the canonical
+keys or their order starts a new set of scores. Each search still
+evaluates the current threshold, original spelling, identity checks and
+CAS evidence.
+
+With `desalt = TRUE`, review looks up structure parents for the final
+DTXSIDs. CONCERT checks the run’s saved parents first, then shares
+completed results by Chemi endpoint, DTXSID and workflow. If Chemi omits
+an ID from a bulk response, CONCERT reports `error` and retries the
+missing lookup on the next run. A failed workflow can retry without
+repeating a successful one. Explicit `no_structure` answers stay cached.
+Older batch caches did not distinguish omissions from confirmed misses,
+so CONCERT rechecks those `no_structure` entries once. Parent results
+never change the selected DTXSID.
+
+The cache format is independent of CONCERT and ComptoxR versions.
+Responses remain available until refreshed or removed. Existing dataset
+caches stay in place. CONCERT does not scan other projects for old cache
+files.
+
+``` r
+
+# Locate the default shared cache.
+file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")
+
+# Choose a private cache root or disable cross-project reuse.
+options(concert.chemical_cache = "~/private-cache")
+options(concert.chemical_cache = FALSE)
+```
+
+A normal rerun retries failed resolver and PubChem requests. After two
+consecutive resolver batches each fail twice, the remaining queries use
+fallback sources and stay eligible for retry. PubChem saves successful
+answers every 100 names and after the last group. Use
+`curate_headless(refresh_cache = TRUE)` to bypass shared answers and
+reset the current dataset’s active caches. Successful fresh lookups
+replace the corresponding shared entries. Other projects retain their
+own run snapshots.
 
 ## Stages
 

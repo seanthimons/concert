@@ -80,6 +80,7 @@
 <url><loc>https://seanthimons.github.io/concert/reference/extract_clean_data.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/extract_ecotox_units.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/extract_formulas.html</loc></url>
+<url><loc>https://seanthimons.github.io/concert/reference/extract_hazard_warnings.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/extract_mixture.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/extract_qualifier.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/extract_site_candidates.html</loc></url>
@@ -116,7 +117,9 @@
 <url><loc>https://seanthimons.github.io/concert/reference/index.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/init_resolution_state.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/inject_row_lineage.html</loc></url>
+<url><loc>https://seanthimons.github.io/concert/reference/install_pubchem_synonyms.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/is_cas.html</loc></url>
+<url><loc>https://seanthimons.github.io/concert/reference/is_formula_name.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/is_molarity_unit.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/is_multi_analyte_review_row.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/load_all_reference_lists.html</loc></url>
@@ -135,6 +138,7 @@
 <url><loc>https://seanthimons.github.io/concert/reference/load_user_reference_lists.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/load_wqx_dictionary.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/log_condition.html</loc></url>
+<url><loc>https://seanthimons.github.io/concert/reference/lookup_pubchem_synonyms.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/manual_header_row_error.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/map_results_to_rows.html</loc></url>
 <url><loc>https://seanthimons.github.io/concert/reference/map_to_toxval_schema.html</loc></url>

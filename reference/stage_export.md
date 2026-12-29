@@ -30,8 +30,8 @@ stage_export(state, output_path = NULL, format = "parquet", write_files = TRUE)
 - write_files:
 
   Logical. If TRUE (default), writes XLSX and optional parquet/CSV
-  outputs. If FALSE, runs fully in memory and returns the same list
-  without requiring or creating output files.
+  outputs. If FALSE, returns the same list without writing exports.
+  Cache settings apply independently.
 
 ## Value
 

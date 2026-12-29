@@ -41,7 +41,7 @@ with one row per input name."><meta property="og:image" content="https://seanthi
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Match chemical names against WQX Characteristic Name dictionary</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.5/R/wqx_matching.R" class="external-link"><code>R/wqx_matching.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/wqx_matching.R" class="external-link"><code>R/wqx_matching.R</code></a></small>
       <div class="d-none name"><code>match_wqx.Rd</code></div>
     </div>
 
@@ -88,6 +88,13 @@ Distinct nonempty raw canonical values are retained in wqx_cas_raw, separated
 by <code>|</code>. Conflicting values yield ambiguous status and missing wqx_cas.
 Provenance records <code>canonical:</code> followed by the normalized canonical key.
 Unmatched inputs have missing CAS status and no provenance.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>Fuzzy searches reuse nearest distances and ties from the user chemical
+cache for the same ordered canonical keys. The current input, threshold
+and dictionary always determine acceptance and CAS evidence. Set
+<code>options(concert.chemical_cache = FALSE)</code> to disable sharing.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

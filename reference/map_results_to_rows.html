@@ -37,7 +37,7 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Map lookup results back to all original rows</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.5/R/curation.R" class="external-link"><code>R/curation.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curation.R" class="external-link"><code>R/curation.R</code></a></small>
       <div class="d-none name"><code>map_results_to_rows.Rd</code></div>
     </div>
 
@@ -67,9 +67,9 @@
 
 
 <dt id="arg-pre-resolved">pre_resolved<a class="anchor" aria-label="anchor" href="#arg-pre-resolved"></a></dt>
-<dd><p>Optional tibble with columns (row_idx, dtxsid, preferredName, source_tier)
-for rows that were resolved without API search (e.g. isotope_match). These are injected
-directly into the result vectors, overriding any API results for those row indices.</p></dd>
+<dd><p>Optional tibble with row_idx, column_name, dtxsid,
+preferredName and source_tier for pre-resolved name cells. Only the
+matching name cell receives this evidence.</p></dd>
 
 </dl></div>
     <div class="section level2">

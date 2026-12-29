@@ -47,7 +47,7 @@ output alongside the XLSX."><meta property="og:image" content="https://seanthimo
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Run the full curation pipeline headlessly (without Shiny UI)</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.5/R/curate_headless.R" class="external-link"><code>R/curate_headless.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curate_headless.R" class="external-link"><code>R/curate_headless.R</code></a></small>
       <div class="d-none name"><code>curate_headless.Rd</code></div>
     </div>
 
@@ -103,7 +103,9 @@ output alongside the XLSX.</p>
 <span>  ignored_identifier_cols <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  toxval_identity_mode <span class="op">=</span> <span class="st">"lookup"</span>,</span>
 <span>  cache_dir <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  refresh_cache <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  refresh_cache <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  offline <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  strict <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -313,8 +315,8 @@ package defaults plus embedded deltas. Mutually exclusive with <code>media_map</
 
 <dt id="arg-write-files">write_files<a class="anchor" aria-label="anchor" href="#arg-write-files"></a></dt>
 <dd><p>Logical. If TRUE (default), writes XLSX and optional
-parquet/CSV outputs. If FALSE, runs fully in memory and returns the same
-list without requiring or creating output files.</p></dd>
+parquet/CSV outputs. If FALSE, returns the same list without writing exports.
+Cache settings apply independently.</p></dd>
 
 
 <dt id="arg-source-name">source_name<a class="anchor" aria-label="anchor" href="#arg-source-name"></a></dt>
@@ -331,7 +333,7 @@ exports candidates without assigning DTXSIDs.</p></dd>
 <dd><p>Logical. If TRUE, suggests salt parent candidates without
 assigning parent DTXSIDs, and adds structure-based <code>parent_dtxsid_</code>,
 <code>parent_name_</code>, <code>parent_casrn_</code>, and <code>parent_status_&lt;workflow&gt;</code> columns for resolved
-rows via the chemi standardizer. Independent of <code>pubchem</code>.</p></dd>
+rows via local structure matching and Chemi fallback. Independent of <code>pubchem</code>.</p></dd>
 
 
 <dt id="arg-desalt-workflows">desalt_workflows<a class="anchor" aria-label="anchor" href="#arg-desalt-workflows"></a></dt>
@@ -351,30 +353,38 @@ every measurement row with NA IDs when blocked.</p></dd>
 
 
 <dt id="arg-cache-dir">cache_dir<a class="anchor" aria-label="anchor" href="#arg-cache-dir"></a></dt>
-<dd><p>Optional directory for on-disk curation state. When set,
-the CompTox/PubChem search result, candidate enrichment, and structure
-parents are stored there and reused by later calls, so a re-run that only
-changes review inputs (<code>review_picks</code>, <code>row_flags</code>, <code>review_overrides</code>,
-<code>accept_suggestions</code>, <code>review_decision_evidence</code>, <code>candidate_validation</code>,
-<code>identity_decisions</code>) skips the search. File reading and cleaning always
-re-run, and the search is repeated whenever their output, the tag map, the
-search switches, the WQX dictionary, or the concert or ComptoxR version
-changes. After a concert upgrade the repeated search still reuses the
-stored per-query lookups and enrichment, which are kept per ComptoxR
-version. A progress message says whether the search was reused. The cache
-is a snapshot of the external services: use <code>refresh_cache</code> to pick up
-upstream changes. Use one directory per dataset, not shared by concurrent
-runs. Default NULL: nothing is cached.</p></dd>
+<dd><p>Optional directory for one dataset's search snapshots,
+candidate enrichment and structure parents. Use separate directories for
+concurrent runs. Reading and cleaning always run. An unchanged primary
+search can be reused when review inputs change or PubChem is enabled later.
+With NULL (default), no dataset snapshot is saved. Chemical queries and
+answers are still shared across projects and package upgrades under
+<code>file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")</code>.
+Set <code>options(concert.chemical_cache = FALSE)</code> to disable sharing or set
+that option to a private cache root. Shared entries can contain sensitive
+query text. Source rows and review decisions stay in the dataset.</p></dd>
 
 
 <dt id="arg-refresh-cache">refresh_cache<a class="anchor" aria-label="anchor" href="#arg-refresh-cache"></a></dt>
-<dd><p>Logical. If TRUE, discards the cached state in
-<code>cache_dir</code> and searches afresh.</p></dd>
+<dd><p>Logical. If TRUE, discard active run caches under
+<code>cache_dir</code> and bypass shared answers for this search. Successful responses
+update the user cache without clearing unrelated entries.</p></dd>
+
+
+<dt id="arg-offline">offline<a class="anchor" aria-label="anchor" href="#arg-offline"></a></dt>
+<dd><p>Use only cached and local chemical evidence. Unanswered searches remain retryable.</p></dd>
+
+
+<dt id="arg-strict">strict<a class="anchor" aria-label="anchor" href="#arg-strict"></a></dt>
+<dd><p>Block export and completion on failed or unverified searches.
+The resulting <code>concert_verification_error</code> carries a <code>recovery</code> table.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>Invisibly returns a list:</p><dl><dt>When <code>harmonize=FALSE</code>:</dt>
+    <p>Invisibly returns a list including <code>recovery</code>, the outstanding lookups.
+When writing files, outstanding lookups are saved beside the output with
+the suffix <code>.recovery.csv</code>. Other elements depend on harmonization.</p><dl><dt>When <code>harmonize=FALSE</code>:</dt>
 <dd>
 <ul><li><p><code>$data</code> – resolution_state tibble</p></li>
 <li><p><code>$audit_trail</code> – cleaning audit tibble</p></li>
@@ -395,7 +405,10 @@ detection, media, duration, and date fields</p></li>
 </ul></dd>
 
 
-</dl></div>
+</dl><p>Shadow mode also returns <code>tie_shadow</code> as described in <code><a href="run_curation_pipeline.html">run_curation_pipeline()</a></code>.
+With <code>options(concert.cas_evidence = "shadow")</code>, the result includes
+<code>cas_evidence</code> and <code>cas_shadow</code> in memory as described in <code><a href="curate_iterate.html">curate_iterate()</a></code>.</p>
+    </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>

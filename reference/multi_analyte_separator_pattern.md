@@ -6,11 +6,11 @@ Single source of truth shared by
 and
 [`suggest_multi_analyte_parts()`](https://seanthimons.github.io/concert/reference/suggest_multi_analyte_parts.md)
 so the three stay in lockstep. Matches naked ` + ` (not in parens) and
-` and ` anywhere, plus ` & ` and ` / ` only when the separator is not
-inside a parenthetical group – so "endosulfan (alpha & beta)" is left
-intact while "acetone & ethanol" and "toluene / benzene" split. All
-separators require flanking whitespace, which excludes units and ratios
-such as `mg/L`, `w/w`, and `1.5/1`.
+` and ` except salt-family phrases, plus ` & ` and ` / ` only when the
+separator is not inside a parenthetical group – so "endosulfan (alpha &
+beta)" is left intact while "acetone & ethanol" and "toluene / benzene"
+split. All separators require flanking whitespace, which excludes units
+and ratios such as `mg/L`, `w/w`, and `1.5/1`.
 
 ## Usage
 

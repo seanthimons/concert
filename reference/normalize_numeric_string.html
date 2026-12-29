@@ -8,9 +8,7 @@ Normalization order:
 &quot;2.5x10^3&quot;, &quot;6 x 10-4&quot;, &quot;7x106&quot; -&amp;gt; &quot;2.5e3&quot;, &quot;6e-4&quot;, &quot;7e6&quot;
 (b2) Word multiplier: &quot;7 million&quot; -&amp;gt; &quot;7e6&quot;
 (b3) Spaced E notation (whole-string match only): &quot;5.0 E - 9&quot; -&amp;gt; &quot;5.0e-9&quot;
-(c) Detect Fortran exponents: digits followed by +/- digits at end of string (no e/E)
-(d) Strip commas between digits
-(e) Squish whitespace (collapse internal, trim edges)"><meta property="og:description" content="Applies a chain of normalizations to prepare a raw result string for numeric parsing.
+(c) Squish whitespace (collapse internal, trim edges)"><meta property="og:description" content="Applies a chain of normalizations to prepare a raw result string for numeric parsing.
 Normalization order:
 (a) Replace unicode comparison symbols (U+2265, U+2264) with ASCII &amp;gt;= and &amp;lt;=
 (a2) Strip trailing footnote asterisks: &quot;0.00036*&quot; -&amp;gt; &quot;0.00036&quot;
@@ -19,9 +17,7 @@ Normalization order:
 &quot;2.5x10^3&quot;, &quot;6 x 10-4&quot;, &quot;7x106&quot; -&amp;gt; &quot;2.5e3&quot;, &quot;6e-4&quot;, &quot;7e6&quot;
 (b2) Word multiplier: &quot;7 million&quot; -&amp;gt; &quot;7e6&quot;
 (b3) Spaced E notation (whole-string match only): &quot;5.0 E - 9&quot; -&amp;gt; &quot;5.0e-9&quot;
-(c) Detect Fortran exponents: digits followed by +/- digits at end of string (no e/E)
-(d) Strip commas between digits
-(e) Squish whitespace (collapse internal, trim edges)"><meta property="og:image" content="https://seanthimons.github.io/concert/logo.png"></head><body>
+(c) Squish whitespace (collapse internal, trim edges)"><meta property="og:image" content="https://seanthimons.github.io/concert/logo.png"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -59,7 +55,7 @@ Normalization order:
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Normalize a raw numeric string</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.5/R/numeric_parser.R" class="external-link"><code>R/numeric_parser.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/numeric_parser.R" class="external-link"><code>R/numeric_parser.R</code></a></small>
       <div class="d-none name"><code>normalize_numeric_string.Rd</code></div>
     </div>
 
@@ -73,14 +69,12 @@ Normalization order:
 "2.5x10^3", "6 x 10-4", "7x106" -&gt; "2.5e3", "6e-4", "7e6"
 (b2) Word multiplier: "7 million" -&gt; "7e6"
 (b3) Spaced E notation (whole-string match only): "5.0 E - 9" -&gt; "5.0e-9"
-(c) Detect Fortran exponents: digits followed by +/- digits at end of string (no e/E)
-(d) Strip commas between digits
-(e) Squish whitespace (collapse internal, trim edges)</p>
+(c) Squish whitespace (collapse internal, trim edges)</p>
     </div>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">normalize_numeric_string</span><span class="op">(</span><span class="va">x</span>, fortran <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">normalize_numeric_string</span><span class="op">(</span><span class="va">x</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -89,11 +83,6 @@ Normalization order:
 
 <dl><dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
 <dd><p>Character vector of raw result strings</p></dd>
-
-
-<dt id="arg-fortran">fortran<a class="anchor" aria-label="anchor" href="#arg-fortran"></a></dt>
-<dd><p>Apply the Fortran exponent step (c). Set FALSE for the
-pre-range-detection form, where "5-10" must stay a range separator.</p></dd>
 
 </dl></div>
     <div class="section level2">

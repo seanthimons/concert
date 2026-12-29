@@ -1,10 +1,12 @@
 # Strip terminal enclosures (parentheticals and brackets) from name fields
 
-Removes terminal `(...)` and `[...]` from Name-tagged columns, with
-protection for chemical names containing "yl" (except exception words),
-percentages, Roman oxidation states, recognized identity tokens, and
-enclosures attached directly to the name with no preceding whitespace
-(e.g. `Cyclo(L-Phe-L-Pro)`). Preserves stripped content in
+Removes successive terminal `(...)` and `[...]` annotations from
+Name-tagged columns. Protects chemical fragments such as methyl and
+methylene across capitalization variants, spaced or attached bis, tris,
+tetrakis and poly forms, locanted stereochemical descriptors (e.g.
+`(9Z)`), percentages, Roman oxidation states, recognized identity
+tokens, and enclosures attached directly to the name with no preceding
+whitespace (e.g. `Cyclo(L-Phe-L-Pro)`). Preserves stripped content in
 `formula_extract_{source}` columns.
 
 ## Usage
@@ -42,15 +44,18 @@ Unsupported synonym enclosures such as Tryptophan-P-1 follow ordinary
 annotation stripping. Single-digit charges with a preceding or following
 sign are also protected. Isomer labels (e.g. "alpha", "cis", "E", "THNA
 isomer") and technical grade or mixture qualifiers are kept because they
-can identify distinct substances. Numeric comma lists ending in a hyphen
-(e.g. 1,3- or 2,4,6-) are protected as positional locants, not charges.
-Comma spacing affects recognition only; single locants, primed locants,
-and general structural-name parsing are not included in this extension.
-Reporting-basis phrases such as "as PCB6" are preserved separately from
-individual-congener evidence, including mixed annotations. The observed
-PCBtotal qualifier has no established composition in the source
-workbook; preserving it does not certify congener identity or aggregate
-composition. Recognition does not rewrite the original enclosure text.
+can identify distinct substances. Carbon ranges, stoichiometric ratios,
+salt, hydrate and free-form labels, and family descriptions such as
+"insoluble compounds" also stay in the name. Numeric comma lists ending
+in a hyphen (e.g. 1,3- or 2,4,6-) are protected as positional locants,
+not charges. Comma spacing affects recognition only; single locants,
+primed locants, and general structural-name parsing are not included in
+this extension. Reporting-basis phrases such as "as PCB6" are preserved
+separately from individual-congener evidence, including mixed
+annotations. The observed PCBtotal qualifier has no established
+composition in the source workbook; preserving it does not certify
+congener identity or aggregate composition. Recognition does not rewrite
+the original enclosure text.
 
 ## Examples
 

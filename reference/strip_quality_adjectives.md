@@ -1,8 +1,9 @@
 # Strip quality adjectives from name fields
 
-Removes quality words like "pure", "purified", "technical", "grade",
-"chemical" from Name-tagged columns. Keeps "technical", "technical
-grade" and "technical mixture" at the end of a name or enclosure.
+Removes leading purity and technical-grade labels, trailing purity
+labels and a grade suffix after an enclosure. Keeps technical suffixes,
+chemical parameter names and descriptions such as "purification
+reagent".
 
 ## Usage
 

@@ -27,6 +27,12 @@ the same orig_row_id.
 
 ## Details
 
+Pass one full measurement column at a time. A single comma followed by
+three digits (e.g. "1,234") needs consistent evidence from the column to
+distinguish a decimal from a grouping separator. Decimal points are the
+default in the absence of comma-decimal evidence. Conflicting evidence
+leaves ambiguous values unparseable.
+
 Unparseable strings containing no digits (e.g. "See note") are
 reclassified as narrative: numeric_value = NA, parse_flag = "narrative",
 excluded from the unparseable warning and the correction workflow.

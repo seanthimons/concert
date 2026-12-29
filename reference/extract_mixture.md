@@ -10,7 +10,7 @@ which detects `+`/`and` separators rather than numeric ratios.
 ## Usage
 
 ``` r
-extract_mixture(name_vector)
+extract_mixture(name_vector, include_keywords = FALSE)
 ```
 
 ## Arguments
@@ -18,6 +18,11 @@ extract_mixture(name_vector)
 - name_vector:
 
   A character vector of chemical names to search.
+
+- include_keywords:
+
+  Also flag explicit mixture, blend, combination, formulation,
+  composition and compounded wording. Defaults to FALSE.
 
 ## Value
 

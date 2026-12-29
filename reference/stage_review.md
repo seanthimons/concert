@@ -84,4 +84,7 @@ stage_review(
 
 The state with `resolution_state` and `consensus_summary` updated, plus
 `unmatched_decisions`: a character vector naming any `review_picks` or
-`row_flags` entries that matched no row.
+`row_flags` entries that matched no row. If the state includes
+`cas_evidence`, `cas_shadow` compares the proposed and current
+identities as described in
+[`curate_iterate()`](https://seanthimons.github.io/concert/reference/curate_iterate.md).

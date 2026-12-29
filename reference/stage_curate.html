@@ -37,7 +37,7 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Stage 3: run the CompTox curation search and optional candidate postprocessing</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.5/R/curate_stages.R" class="external-link"><code>R/curate_stages.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curate_stages.R" class="external-link"><code>R/curate_stages.R</code></a></small>
       <div class="d-none name"><code>stage_curate.Rd</code></div>
     </div>
 
@@ -84,16 +84,16 @@ curation. Default FALSE for backward compatibility.</p></dd>
 
 
 <dt id="arg-cache-dir">cache_dir<a class="anchor" aria-label="anchor" href="#arg-cache-dir"></a></dt>
-<dd><p>Optional directory. When set, the CompTox search result is
-cached by a hash of the cleaned data, the detected input data, and the
-search settings, and the candidate enrichment and structure-parent caches
-persist across runs, so a re-run after review edits skips the API. The
-search result and structure parents live in a per-concert-version
-subdirectory (<code>concert-&lt;version&gt;/</code>). The raw per-query lookups and the
-candidate enrichment live in a subdirectory keyed on the ComptoxR version
-(<code>comptoxr-&lt;version&gt;-v1/</code>), so a concert upgrade repeats the search logic
-without repeating the API calls. Use one directory per dataset and do not
-share it between concurrent runs.</p></dd>
+<dd><p>Optional directory for one dataset's search snapshots,
+candidate enrichment and structure parents. Use separate directories for
+concurrent runs. Reading and cleaning always run. An unchanged primary
+search can be reused when review inputs change or PubChem is enabled later.
+With NULL (default), no dataset snapshot is saved. Chemical queries and
+answers are still shared across projects and package upgrades under
+<code>file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")</code>.
+Set <code>options(concert.chemical_cache = FALSE)</code> to disable sharing or set
+that option to a private cache root. Shared entries can contain sensitive
+query text. Source rows and review decisions stay in the dataset.</p></dd>
 
 
 <dt id="arg-pubchem">pubchem<a class="anchor" aria-label="anchor" href="#arg-pubchem"></a></dt>
@@ -105,7 +105,7 @@ exports candidates without assigning DTXSIDs.</p></dd>
 <dd><p>Logical. If TRUE, suggests salt parent candidates without
 assigning parent DTXSIDs, and adds structure-based <code>parent_dtxsid_</code>,
 <code>parent_name_</code>, <code>parent_casrn_</code>, and <code>parent_status_&lt;workflow&gt;</code> columns for resolved
-rows via the chemi standardizer. Independent of <code>pubchem</code>.</p></dd>
+rows via local structure matching and Chemi fallback. Independent of <code>pubchem</code>.</p></dd>
 
 
 <dt id="arg-desalt-workflows">desalt_workflows<a class="anchor" aria-label="anchor" href="#arg-desalt-workflows"></a></dt>
@@ -114,16 +114,18 @@ rows via the chemi standardizer. Independent of <code>pubchem</code>.</p></dd>
 
 
 <dt id="arg-refresh-cache">refresh_cache<a class="anchor" aria-label="anchor" href="#arg-refresh-cache"></a></dt>
-<dd><p>Logical. If TRUE, deletes this concert version's cache
-and the lookups and enrichment for the installed ComptoxR version under
-<code>cache_dir</code> first, forcing a fresh search. Caches written by other concert
-or ComptoxR versions are left in place.</p></dd>
+<dd><p>Logical. If TRUE, discard active run caches under
+<code>cache_dir</code> and bypass shared answers for this search. Successful responses
+update the user cache without clearing unrelated entries.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>The state with <code>resolution_state</code>, <code>consensus_summary</code>,
-<code>enrichment_cache</code>, <code>enrichment_failed</code>, and <code>script_baseline_state</code> added.</p>
+<code>enrichment_cache</code>, <code>enrichment_failed</code>, and <code>script_baseline_state</code> added.
+Shadow mode also adds <code>tie_shadow</code> as described in <code><a href="run_curation_pipeline.html">run_curation_pipeline()</a></code>.
+With <code>options(concert.cas_evidence = "shadow")</code>, <code>cas_evidence</code> records
+the source, extraction confidence and lookup result of each mapped field.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

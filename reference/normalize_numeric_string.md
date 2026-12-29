@@ -8,14 +8,12 @@ decimal point typos: "0..00013" -\> "0.00013" (b) Replace x10 scientific
 notation with e; caret and spaces optional: "2.5x10^3", "6 x 10-4",
 "7x106" -\> "2.5e3", "6e-4", "7e6" (b2) Word multiplier: "7 million" -\>
 "7e6" (b3) Spaced E notation (whole-string match only): "5.0 E - 9" -\>
-"5.0e-9" (c) Detect Fortran exponents: digits followed by +/- digits at
-end of string (no e/E) (d) Strip commas between digits (e) Squish
-whitespace (collapse internal, trim edges)
+"5.0e-9" (c) Squish whitespace (collapse internal, trim edges)
 
 ## Usage
 
 ``` r
-normalize_numeric_string(x, fortran = TRUE)
+normalize_numeric_string(x)
 ```
 
 ## Arguments
@@ -23,11 +21,6 @@ normalize_numeric_string(x, fortran = TRUE)
 - x:
 
   Character vector of raw result strings
-
-- fortran:
-
-  Apply the Fortran exponent step (c). Set FALSE for the
-  pre-range-detection form, where "5-10" must stay a range separator.
 
 ## Value
 

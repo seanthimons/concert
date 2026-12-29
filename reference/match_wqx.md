@@ -43,3 +43,10 @@ are retained in wqx_cas_raw, separated by `|`. Conflicting values yield
 ambiguous status and missing wqx_cas. Provenance records `canonical:`
 followed by the normalized canonical key. Unmatched inputs have missing
 CAS status and no provenance.
+
+## Details
+
+Fuzzy searches reuse nearest distances and ties from the user chemical
+cache for the same ordered canonical keys. The current input, threshold
+and dictionary always determine acceptance and CAS evidence. Set
+`options(concert.chemical_cache = FALSE)` to disable sharing.

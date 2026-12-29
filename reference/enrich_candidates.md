@@ -38,6 +38,7 @@ enrich_candidates(
 
 Named list with:
 
-- cache: normalized chemical details including `isMarkush`
+- cache: normalized chemical details including `isMarkush`, `smiles`,
+  `qsarReadySmiles` and `msReadySmiles` when supplied by CompTox
 
 - failed_dtxsids: character vector of DTXSIDs that could not be fetched
