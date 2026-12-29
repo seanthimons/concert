@@ -21,7 +21,11 @@ candidate_run <- function(dir, input, forms, enabled = TRUE, headless = FALSE) {
         rank = 9L
       )
     },
-    ct_chemical_detail_search_by_dtxsid_bulk = function(...) tibble::tibble(),
+    ct_chemical_detail_search_by_dtxsid_bulk = function(ids, ...) {
+      carbon <- c(DTXSID9027651 = "Carbon", DTXSID20912297 = "Carbon-13", DTXSID20873970 = "Carbon-14")
+      keep <- intersect(ids, names(carbon))
+      tibble::tibble(dtxsid = keep, preferredName = unname(carbon[keep]))
+    },
     dss_connect = function(...) stop("no remote data"),
     chemi_resolver_lookup_bulk = function(ids, ...) lapply(ids, function(id) list(query = id, result = "NOT_RESOLVED")),
     .package = "ComptoxR"
@@ -290,4 +294,70 @@ test_that("a free acid hold requires a supported structure and excludes acidic s
   )
   result <- candidate_run(withr::local_tempdir(), input, forms, enabled = FALSE)
   expect_identical(result$state$resolution_state$verification_reason, c("chemical_scope_conflict", NA, NA))
+})
+
+test_that("only complete, unambiguous formulations support carbon chain interpretations in shadow", {
+  input <- tibble::tibble(
+    source_pair_id = paste0("pair", 1:4),
+    chemical = paste0("C-", 11:14),
+    registry = c("1120-21-4", "112-40-3", "629-50-5", "629-59-4")
+  )
+  forms <- tibble::tibble(
+    DTXSID = rep(paste0("DTXSID", 6000001:6000004), each = 4),
+    parent_col = rep(c("PREFERRED_NAME", "CASRN", "MOLECULAR_FORMULA", "SMILES"), 4),
+    values = as.vector(rbind(
+      c("Undecane", "Dodecane", "Tridecane", "Tetradecane"),
+      input$registry,
+      paste0("C", 11:14, "H", 2 * (11:14) + 2),
+      strrep("C", 11:14)
+    ))
+  )
+  dir <- withr::local_tempdir()
+  expect_warning(prior <- candidate_run(dir, input, forms), "isotope_dtxsid")
+  context <- tibble::tibble(
+    source_pair_id = input$source_pair_id,
+    formulation_id = "batch",
+    ingredient_common_name = c("C11-14 n-alkanes, mixed", NA, NA, NA),
+    trade_name = "Solvent mix",
+    purpose = "carrier"
+  )
+  withr::local_options(concert.formulation_context = context)
+  expect_warning(trial <- candidate_run(dir, input, forms), "isotope_dtxsid")
+  expect_identical(trial$pending, prior$pending)
+  expect_identical(trial$state$accepted_identity_state, prior$state$accepted_identity_state)
+  z <- trial$state$candidate_evidence
+  expect_identical(z$chain_candidate, paste0("DTXSID", 6000001:6000004))
+  expect_identical(z$series_count, rep(1L, 4))
+  expect_identical(z$formulation_count, rep(1L, 4))
+  expect_identical(z$common_name[1], "C11-14 n-alkanes, mixed")
+  expect_true(all(is.na(z$review_first)))
+
+  # A different source record from the same formulation must not inherit the series.
+  input2 <- dplyr::bind_rows(
+    input,
+    tibble::tibble(source_pair_id = "water", chemical = "Fresh water", registry = "7789-20-0")
+  )
+  forms2 <- dplyr::bind_rows(
+    forms,
+    tibble::tibble(
+      DTXSID = "DTXSID4051243",
+      parent_col = c("PREFERRED_NAME", "CASRN", "SMILES"),
+      values = c("Deuterium oxide", "7789-20-0", "[2H]O[2H]")
+    )
+  )
+  extra <- dplyr::mutate(context[2, ], source_pair_id = "water")
+  options(
+    concert.formulation_context = dplyr::bind_rows(
+      context,
+      extra,
+      dplyr::mutate(context[1:2, ], formulation_id = "incomplete")
+    )
+  )
+  expect_warning(second <- candidate_run(dir, input2, forms2, headless = TRUE), "isotope_dtxsid")
+  report <- second$candidate_evidence
+  expect_identical(report$series_count, c(1L, 1L, 1L, 1L, 0L))
+  expect_true(all(is.na(report$chain_candidate[c(1, 2, 5)])))
+  options(concert.formulation_context = dplyr::mutate(context, trade_name = c("Unrelated", rep("Product", 3))))
+  expect_warning(mixed <- candidate_run(dir, input, forms, headless = TRUE), "isotope_dtxsid")
+  expect_identical(mixed$candidate_evidence$series_count, rep(0L, 4))
 })

@@ -83,7 +83,8 @@ candidate_evidence_report <- function(state) {
     report$cas_score > report$name_score & report$cas_verified_cas & report$cas_alias ~ report$cas_id,
     report$name_score > report$cas_score & report$name_verified_cas ~ report$name_id
   )
-  candidate_review_groups(report, state)
+  report <- candidate_review_groups(report, state)
+  formulation_evidence(report, raw, input)
 }
 
 # Compare against source text. Cleaned carbon ranges and trade descriptors
