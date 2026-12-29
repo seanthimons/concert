@@ -178,6 +178,12 @@ raise grouped review priority without changing identity. Supply optional
 or via `options(concert.cas_context = products)` with one row per
 `source_pair_id`. Keep product metadata private.
 
+With local DSSTox evidence, CONCERT can hold a single match for review
+when the reported name does not support an isotope label, describes a
+family such as inorganic phosphorus but matches the element, or specifies
+a salt but matches a free acid. These checks run even with shadow mode off.
+Missing registry evidence adds no hold.
+
 Candidate evidence shadow mode compares competing IDs and checks isotope
 labels in both directions, including otherwise agreed matches. It reads
 the local DSSTox database without downloading data or changing decisions.
@@ -197,6 +203,34 @@ two points for a verified supplied CAS, two for name or alias support
 `isotope_review` before judging forms. Missing structures leave comparisons
 uncertain. `propose_reuse` estimates where one manual decision could cover
 repeated evidence within a run. `comparison_group` is diagnostic only.
+
+To check whether C-11 through C-14 refer to chain lengths, supply a private
+table with one row per source pair per formulation. Match `source_pair_id`
+to unique IDs in your input and give each formulation a distinct ID, such
+as disclosure plus purpose. Include all memberships. The example assumes
+input IDs 1 through 4 in carbon-number order. Optional `trade_name` and
+`purpose` columns help detect conflicting context.
+
+```r
+memberships <- data.frame(
+  source_pair_id = 1:4,
+  formulation_id = "disclosure1:purpose2",
+  ingredient_common_name = c("C11-14 n-alkanes, mixed", NA, NA, NA)
+)
+previous <- options(
+  concert.candidate_evidence = "shadow",
+  concert.formulation_context = memberships
+)
+review <- concert::curate_iterate("output/loop/decisions.R")
+options(previous)
+subset(review$state$candidate_evidence, !is.na(chain_candidate))
+```
+
+Compare `series_count` with `formulation_count` in `candidate_evidence.csv`.
+Each formulation must contain the full named range with matching CAS
+numbers, formulas and straight-chain structures. A `chain_candidate` is
+a suggested DTXSID for review only. Disabling shadow mode leaves any
+previous CSV in place.
 
 ### CompTox API key
 
