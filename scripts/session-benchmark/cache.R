@@ -60,9 +60,23 @@ cache_trial <- function(root, n, engine, repeats = 5L) {
     stopifnot(identical(q, response$queried), identical(response$rows, data[data$.query %in% q, , drop = FALSE]))
   }
   lookup <- function(op, q) measure(op, function() read(q), function(x) check(q, x))
+  # Price checkpoint validation separately from returning the answers.
+  # Both stores use the same synthetic keys and an absent batch file.
+  evidence <- function() {
+    testthat::local_mocked_bindings(chemical_cache_path = function(source) path, .package = "concert")
+    checksum <- if (engine == "sqlite") {
+      function() trial_search_checksums(con, root)
+    } else {
+      function() unname(tools::md5sum(c(path, file.path(root, "lookups.rds"))))
+    }
+    expected <- checksum()
+    stopifnot(length(expected) == 2L, !is.na(expected[1]), is.na(expected[2]))
+    measure("evidence", checksum, function(x) stopifnot(identical(x, expected)))
+  }
   out <- rbind(
     measure("populate", function() write(old, cold), function(x) check(old, read(old)), 1L),
     lookup("all", old),
+    evidence(),
     lookup("adjacent_100", small),
     lookup("sparse_100", sparse),
     measure("append_100", function() write(fresh, add), function(x) check(fresh, read(fresh)), 1L),
