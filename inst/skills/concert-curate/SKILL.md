@@ -24,7 +24,7 @@ Use this workflow when Shiny and headless reviewers need the same decisions. The
 
 Use a trusted private directory on one machine with local file locking and hard links. Avoid network drives and synced folders. RSQLite must report a SQLite library of at least 3.51.3. Install RSQLite and withr separately if needed. Only open trusted projects and backups. They contain typed R data and may contain identifying review notes.
 
-Set `input_path` to the actual input file, `recorded_by` to the reviewer's name and `project_dir` to a fresh directory under an existing private parent. Reuse that path and the same source filename on later runs. Each process opens its own connection. Use one project and reviewer per Shiny process. Browser sessions in that process share the reviewer name.
+Set `input_path` to the actual input file, `recorded_by` to the reviewer's name and `project_dir` to a fresh directory under an existing private parent. Reuse that path and the same source filename on later runs. Open the project and any lookup cache separately in each process. Start workers before opening connections. Never use or close a parent process's connection in a child. Use one project and reviewer per Shiny process. Browser sessions in that process share the reviewer name.
 
 ```r
 store <- new.env()

@@ -38,3 +38,21 @@ testthat::test_that("the optional lookup store never opens a second write path",
   )
   testthat::expect_null(getOption("concert.lookup_store"))
 })
+
+testthat::test_that("a lookup connection cannot be reused by a different process", {
+  # Simulate a worker change without actually forking a live SQLite handle.
+  store <- new.env()
+  sys.source("inst/scripts/curation_project.R", envir = store)
+  db <- store$open_sqlite_store(withr::local_tempfile(), "cache", TRUE)
+  withr::defer(DBI::dbDisconnect(db))
+  rows <- tibble::tibble(.query = "A", id = 1L)
+  store$cache_write(db, "service", "A", rows)
+  callbacks <- store$lookup_methods(db, allow_bypass = FALSE)
+  store$Sys.getpid <- function() -1L
+  testthat::expect_error(store$with_lookup_store(db, TRUE), "current process")
+  testthat::expect_error(callbacks$read_chemical_cache("service", "A"), "current process")
+  testthat::expect_error(callbacks$checkpoint_chemicals("service", "B", NULL), "current process")
+  testthat::expect_error(store$cache_read(db, "service", "A", refresh = TRUE), "current process")
+  store$Sys.getpid <- Sys.getpid
+  testthat::expect_identical(store$cache_read(db, "service"), list(queried = "A", rows = rows))
+})

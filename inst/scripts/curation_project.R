@@ -95,8 +95,19 @@ open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
   if (!create && kind != "cache") {
     store_history(con)
   }
+  if (kind == "cache") {
+    attr(con, "concert_lookup_pid") <- Sys.getpid()
+  }
   ready <- TRUE
   con
+}
+
+# Check before the first SQLite call, including for callbacks already installed
+# by a parent process. A child must open its own connection.
+check_lookup_process <- function(con) {
+  if (!identical(attr(con, "concert_lookup_pid", exact = TRUE), Sys.getpid())) {
+    stop("Open the lookup store in the current process")
+  }
 }
 
 create_lookup_tables <- function(con) {
@@ -119,6 +130,7 @@ create_lookup_tables <- function(con) {
 # Index small groups of responses. Keep nested, typed multi-candidate records
 # together. The source is the release's source/context filename, including its hash.
 cache_write <- function(con, path, queried, rows, invalidate = character()) {
+  check_lookup_process(con)
   if (is.null(path) || (!length(queried) && !length(invalidate))) {
     return(invisible(NULL))
   }
@@ -166,6 +178,7 @@ cache_write <- function(con, path, queried, rows, invalidate = character()) {
 }
 
 cache_read <- function(con, path, queries = NULL, refresh = FALSE) {
+  check_lookup_process(con)
   empty <- list(queried = character(), rows = NULL)
   if (is.null(path) || !is.null(queries) && !length(queries)) {
     return(empty)
@@ -260,6 +273,7 @@ lookup_methods <- function(con, allow_bypass) {
 }
 
 with_lookup_store <- function(con, code, allow_bypass = TRUE) {
+  check_lookup_process(con)
   stopifnot(scalar_sql(con, "PRAGMA application_id") == 17501L)
   withr::local_options(list(concert.lookup_store = lookup_methods(con, allow_bypass)))
   force(code)
