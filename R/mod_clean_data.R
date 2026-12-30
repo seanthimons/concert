@@ -791,6 +791,8 @@ mod_clean_data_server <- function(id, data_store, on_cleaning_complete = NULL) {
 
       reactable::reactable(
         data_store$cleaning_audit,
+        # Keep one page on the client and avoid a V8 context per table.
+        server = "df",
         defaultPageSize = 25,
         filterable = TRUE,
         resizable = TRUE,
@@ -1146,19 +1148,17 @@ mod_clean_data_server <- function(id, data_store, on_cleaning_complete = NULL) {
         col_defs[[col_name]] <- reactable::colDef(show = FALSE)
       }
 
-      # Row style function for cleaning_flag conditional formatting
+      # Style just the visible rows. An R callback sends one entry per source row.
       row_style_fn <- if ("cleaning_flag" %in% names(df)) {
-        function(index) {
-          flag <- df$cleaning_flag[index]
-          if (!is.na(flag) && is.character(flag)) {
-            if (startsWith(flag, "BLOCK:")) {
-              return(list(backgroundColor = "#ffcccc"))
-            } else if (startsWith(flag, "WARN:")) {
-              return(list(backgroundColor = "#fff3cd"))
-            }
-          }
-          NULL
-        }
+        reactable::JS(
+          "function(rowInfo) {
+            var flag = rowInfo.values.cleaning_flag;
+            if (typeof flag !== 'string') return undefined;
+            if (flag.indexOf('BLOCK:') === 0) return {backgroundColor: '#ffcccc'};
+            if (flag.indexOf('WARN:') === 0) return {backgroundColor: '#fff3cd'};
+            return undefined;
+          }"
+        )
       } else {
         NULL
       }
@@ -1166,6 +1166,7 @@ mod_clean_data_server <- function(id, data_store, on_cleaning_complete = NULL) {
       reactable::reactable(
         df,
         columns = col_defs,
+        server = "df", # see audit_table
         defaultPageSize = 25,
         resizable = TRUE,
         wrap = FALSE,
