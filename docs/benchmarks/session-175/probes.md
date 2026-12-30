@@ -96,6 +96,25 @@ first iteration and zero on retry. Tests also cover unanswered versus
 confirmed-missing keys, changed source context, invalidation, an interrupted
 refresh and explicit opt-out.
 
+### When later evidence changes an earlier match
+
+An initial SQLite trial **reused a stale ID**. One batch had a local
+agreement. A separate session then found a second equally ranked ID for
+the same name. On reopening the first batch, v0.7.6 sent the row back to
+review. The trial reused its saved search because the RDS file it watched
+had not changed. Fixed-response runs with unchanged evidence missed this case.
+
+The [regression test](../../../scripts/tests/test_session_evidence.R)
+now runs the whole sequence with mocked services. The default RDS key
+retains the same two file checksums. The trial checksums the verified
+individual SQLite answers for the active service and keeps the per-batch
+file checksum. The corrected trial and RDS returned identical complete
+review rows, including the conflict, with one individual lookup each.
+Changing the local snapshot forced a fresh check. A damaged answer block
+stopped reuse. The older build refuses this experimental combination.
+The cost of checking a large individual-answer store with local ties
+enabled needs a separate budget before adoption.
+
 ## Large tables and nested checkpoints
 
 Each engine queried the same 48-column resolution frame plus a second

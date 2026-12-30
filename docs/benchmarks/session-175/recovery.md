@@ -76,6 +76,12 @@ A retry verifies the complete receipt and content. A different run, stale
 journal, duplicate source key or ambiguous pending-row mapping fails closed.
 Only the disposable experiment adds registration in SQLite.
 
+The writer rechecks for a journal immediately before linking. In a test,
+a journal appeared during the private build. The target stayed empty and
+the journal stayed intact. A separate test replaced the source after
+the run lock was checked. The snapshot plan kept the original verified
+input checksum and a subsequent retry rejected the changed file.
+
 * One worker died immediately before linking B. Another died just after
   linking it. Readers saw either no file or a complete database.
   Retrying registration twice advanced to B once. A reader of A kept working.

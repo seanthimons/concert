@@ -46,6 +46,7 @@ export deps="$R_LIBS"
 export R_LIBS="$work/control:$deps"
 python3 -B scripts/tests/test_session_profile.py
 for file in scripts/tests/test_session_*.R; do Rscript --vanilla "$file"; done
+R_LIBS="$work/candidate:$deps" Rscript --vanilla scripts/tests/test_session_evidence.R
 ```
 
 Both packages have the release version string. Confirm the library path
@@ -55,6 +56,10 @@ The published matrix used the review code at `9b224a0` and the timing
 scripts at `06b2f62`. Keep the scripts fixed for the entire measurement.
 If reproducing the historical SQLite implementation, use only new,
 isolated directories. The current version also checks for orphan journals.
+For SQLite with CICHEM local tie checks, put the candidate library first.
+The test above runs once with v0.7.6 to check rejection of this combination,
+then with the candidate to check the resulting review rows against RDS.
+The synthetic matrix disables CICHEM and exercises both builds.
 
 ## Run the matrix
 

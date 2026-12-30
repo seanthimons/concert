@@ -191,9 +191,10 @@ Only the synthetic sessions exercise final export at scale.
   varied across repeats. Operating system file caches remained warm.
 * Control [v0.7.6](https://github.com/seanthimons/concert/releases/tag/v0.7.6)
   at `2f2bdb8`, also the upstream main commit at measurement. Review build
-  `9b224a0`, fixed timing driver `06b2f62` and snapshot build `c1138df`.
-  The current trial adapter adds a fresh-path journal guard and a separately
-  tested, opt-in cache bypass. Timing runs fail on cache errors.
+  `9b224a0`, fixed timing driver `06b2f62` and snapshot build `b0f4ddb`.
+  The current trial adapter adds a journal guard, an opt-in cache bypass
+  and a fix for [stale local search results](probes.md#when-later-evidence-changes-an-earlier-match)
+  discovered with changing evidence. Timing runs fail on cache errors.
 * The packaged reference cache was Git tree `37755fe5acff`. DSSTox was
   `2026-09-21`. Private control runs also used CICHEM `2026q4_r1`.
   The synthetic matrix disabled CICHEM and PubChem lookups.
