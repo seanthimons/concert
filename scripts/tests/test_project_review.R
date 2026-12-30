@@ -210,3 +210,43 @@ testthat::test_that("a new project leaves the portable workbook inputs identical
   reviewed$project_view <- NULL
   testthat::expect_identical(reviewed, expected)
 })
+
+testthat::test_that("imported content-scoped flags replay exactly and stop on a wider match", {
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  flags <- data.frame(name = "Mixture A", source_key = "00002", flag = "FOLLOW-UP", reason = "hold")
+  expected <- concert::stage_review(case$state, row_flags = flags)
+  initial <- review_project(p, case$state)
+  bad <- flags
+  bad$source_key <- "00001"
+  testthat::expect_error(import_project_flags(p, initial$project_view, expected, bad), "replay")
+  testthat::expect_identical(project_view(p), initial$project_view)
+  v <- import_project_flags(p, initial$project_view, expected, flags)
+  testthat::expect_identical(import_project_flags(p, v, expected, flags), v)
+  replayed <- review_project(p, case$state)
+  replayed$project_view <- NULL
+  testthat::expect_identical(replayed, expected)
+  changed <- case$state
+  changed$resolution_state$source_key[1] <- "00002"
+  testthat::expect_error(review_project(p, changed, accept_changed = TRUE), "scope")
+  testthat::expect_identical(project_view(p), v)
+  cleared <- save_project_fields(p, v, list(flags = NULL), "clear")
+  testthat::expect_null(cleared$fields$flag_inputs)
+  testthat::expect_true(all(is.na(review_project(p, case$state)$resolution_state$row_flag)))
+})
+
+testthat::test_that("a skipped compound remains pinned through the same review override engine", {
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  store <- project_store(case$state)
+  with_curation_project(
+    p,
+    shiny::testServer(concert::mod_review_results_server, args = list(data_store = store), {
+      session$flushReact()
+      session$setInputs(resolve_row_choice = list(row = 1L, column = "__none__"))
+      testthat::expect_true(all(store$resolution_state$.pinned))
+      testthat::expect_identical(review_project(p, case$state)$resolution_state$.pinned, store$resolution_state$.pinned)
+      testthat::expect_identical(store$project_view, project_view(p))
+    })
+  )
+})

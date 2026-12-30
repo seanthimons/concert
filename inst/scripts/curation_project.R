@@ -538,6 +538,7 @@ project_view <- function(project) {
 validate_project_fields <- function(fields) {
   allowed <- c(
     "flags",
+    "flag_inputs",
     "review_overrides",
     "review_decision_evidence",
     "candidate_validation",
@@ -555,6 +556,7 @@ validate_project_fields <- function(fields) {
   }
   required <- list(
     flags = c("original_row_id", "row_flag", "row_flag_reason"),
+    flag_inputs = c("name", "flag"),
     unit_map = c("from_unit", "to_unit", "multiplier"),
     corrections = c("pattern", "replacement"),
     media_map = c("term", "canonical")
@@ -849,6 +851,40 @@ apply_project_flags <- function(df, flags) {
   df
 }
 
+same_project_flags <- function(before, after) {
+  identical(before$row_flag, after$row_flag) && identical(before$row_flag_reason, after$row_flag_reason)
+}
+
+# Migrate a reviewed content-keyed flag table only after replaying it on
+# the original automated rows. Keep both the rule and its exact source scope.
+import_project_flags <- function(project, view, state, row_flags) {
+  if (!identical(view, project_view(project))) {
+    stop("Stale project revision")
+  }
+  if (is.null(view$fields$checkpoint) || !NROW(row_flags) || is.null(state$review_automated_state)) {
+    stop("Flag import needs a checkpoint and a reviewed baseline")
+  }
+  project_checkpoint(project, view, state$input_path, state$tag_map)
+  probe <- state[c("clean_data", "tag_map", "merged_chemical_tags", "group_review")]
+  probe$resolution_state <- state$review_automated_state
+  checked <- concert::stage_review(probe, row_flags = row_flags)
+  if (length(checked$unmatched_decisions) || !same_project_flags(checked$resolution_state, state$resolution_state)) {
+    stop("Flag replay differs from the reviewed source")
+  }
+  flags <- project_flags(checked$resolution_state, state$merged_chemical_tags)
+  if (!NROW(flags)) {
+    stop("No source flags to import")
+  }
+  apply_project_flags(probe$resolution_state, flags)
+  if (identical(view$fields$flag_inputs, row_flags) && identical(view$fields$flags, flags)) {
+    return(view)
+  }
+  if ("flags" %in% names(view$fields)) {
+    stop("Resolve existing project flags before importing")
+  }
+  save_project_fields(project, view, list(flags = flags, flag_inputs = row_flags), "Verified flag import")
+}
+
 # This is also the Shiny replay path. An unedited Shiny upload already has
 # a complete automated baseline and needs no second postprocessing pass.
 review_project <- function(project, state, accept_changed = FALSE, on_identity_drift = "stop", shiny = FALSE) {
@@ -861,7 +897,12 @@ review_project <- function(project, state, accept_changed = FALSE, on_identity_d
   fields <- view$fields
   edits <- fields[intersect(names(fields), c("review_overrides", "review_decision_evidence", "candidate_validation"))]
   if (!shiny || length(view$records) || length(edits) || NROW(fields$flags)) {
-    state$resolution_state <- apply_project_flags(state$resolution_state, fields$flags)
+    expected <- apply_project_flags(state$resolution_state, fields$flags)
+    if (is.null(fields$flag_inputs)) {
+      state$resolution_state <- expected
+    } else {
+      edits$row_flags <- fields$flag_inputs
+    }
     # The release omits unused portable inputs. An empty list would add
     # an identity_decisions record to the Session State sheet.
     choices <- project_choices(view)
@@ -870,6 +911,9 @@ review_project <- function(project, state, accept_changed = FALSE, on_identity_d
       args$identity_decisions <- choices
     }
     state <- do.call(concert::stage_review, args)
+    if (!is.null(fields$flag_inputs) && !same_project_flags(expected, state$resolution_state)) {
+      stop("Imported flag scope changed. Review the affected source rows.")
+    }
     if (length(state$unmatched_decisions)) stop("Unmatched project decisions. Review the source scope.")
   }
   state$project_view <- project_checkpoint(project, view, input, state$tag_map, accept_changed, source)
@@ -884,6 +928,9 @@ save_project_fields <- function(project, view, fields, reason, df = NULL, choice
   }
   if (!is.list(fields) || (!length(fields) && is.null(choice))) {
     stop("Missing project changes")
+  }
+  if ("flags" %in% names(fields) && !"flag_inputs" %in% names(fields) && !is.null(view$fields$flag_inputs)) {
+    fields["flag_inputs"] <- list(NULL)
   }
   event <- if (!is.null(choice)) {
     project_decision(project, view, df, choice, request, fields)
