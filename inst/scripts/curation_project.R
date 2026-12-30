@@ -313,7 +313,10 @@ store_head <- function(con) {
 # Use CONCERT's own selector, evidence, and validation rules before taking a lock.
 prepare_event <- function(df, choice, actor) {
   concert::apply_identity_decisions(list(resolution_state = df), list(choice))
-  row <- concert:::gui_identity_row(df, choice$selector)
+  reviewed_record(df, concert:::gui_identity_row(df, choice$selector), choice, actor)
+}
+
+reviewed_record <- function(df, row, choice, actor) {
   choice$evidence <- concert:::identity_evidence_snapshot(df, row)
   choice$recorded_by <- concert:::ledger_who(actor)
   choice$recorded_at <- concert:::ledger_now()
@@ -937,25 +940,36 @@ review_project <- function(project, state, accept_changed = FALSE, on_identity_d
 
 # Apply only this process's committed delta to the displayed revision. A
 # subsequent concurrent commit must still be observed as a separate refresh.
-save_project_fields <- function(project, view, fields, reason, df = NULL, choice = NULL, request = project_request()) {
+save_project_fields <- function(project, view, fields, reason, df = NULL, review = NULL, request = project_request()) {
   if (is.null(view$fields$checkpoint)) {
     stop("Run curation before saving project changes")
   }
-  if (!is.list(fields) || (!length(fields) && is.null(choice))) {
+  if (!is.list(fields) || (!length(fields) && is.null(review))) {
     stop("Missing project changes")
   }
   if ("flags" %in% names(fields) && !"flag_inputs" %in% names(fields) && !is.null(view$fields$flag_inputs)) {
     fields["flag_inputs"] <- list(NULL)
   }
-  event <- if (!is.null(choice)) {
-    project_decision(project, view, df, choice, request, fields)
+  event <- if (!is.null(review)) {
+    # The modal has just run apply_identity_decisions(), including live
+    # membership validation. Capture that result against the inspected row.
+    row <- review$row
+    choice <- review$identity_decisions[[length(review$identity_decisions)]]
+    if (
+      !isTRUE(review$resolution_state$identity_decision_current[row]) ||
+        !identical(choice$evidence_fingerprint, concert::identity_evidence_fingerprint(df, row))
+    ) {
+      stop("Source evidence changed before saving")
+    }
+    line <- reviewed_record(df, row, choice, project$actor)
+    project_event(project, view, choice$action, choice$reason, request, fields, line)
   } else {
     project_event(project, view, "settings", reason, request, fields)
   }
   revision <- commit_project_event(project, event)
   view$head$revision <- view$head$checkpoint <- revision
   view$fields[names(fields)] <- fields
-  if (!is.null(choice)) {
+  if (!is.null(review)) {
     view$records <- c(view$records, jsonlite::parse_json(event$payload, simplifyVector = TRUE)$records)
   }
   view
@@ -981,8 +995,8 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
       project_stamp(view)
     },
     flags = project_flags,
-    save = function(view, fields, reason, df = NULL, choice = NULL) {
-      save_project_fields(project, view, fields, reason, df, choice)
+    save = function(view, fields, reason, df = NULL, review = NULL) {
+      save_project_fields(project, view, fields, reason, df, review)
     }
   )
   withr::local_options(list(concert.local_project = binding))

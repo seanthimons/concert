@@ -78,6 +78,15 @@ review_worker <- function(path, state, choice = NULL) {
 
 testthat::test_that("Shiny and headless processes share committed decisions without the lookup store", {
   local_registry()
+  validated <- 0L
+  validate <- concert:::validate_identity_membership
+  testthat::local_mocked_bindings(
+    validate_identity_membership = function(id, ...) {
+      validated <<- validated + 1L
+      validate(id, ...)
+    },
+    .package = "concert"
+  )
   case <- review_case(withr::local_tempdir())
   p <- case$project
   store <- project_store(case$state)
@@ -98,9 +107,11 @@ testthat::test_that("Shiny and headless processes share committed decisions with
         identity_scope_reference = "fixture:1",
         identity_scope_save = 1L
       )
+      testthat::expect_identical(validated, 1L)
       testthat::expect_length(project_view(p)$records, 1L)
       testthat::expect_identical(store$project_view, project_view(p))
       replayed <- review_project(p, case$state)
+      testthat::expect_identical(validated, 2L)
       accepted <- function(x) concert::identity_review_state(x)$accepted_dtxsid
       testthat::expect_identical(accepted(replayed$resolution_state), c("DTXSID90000001", NA_character_))
       testthat::expect_identical(accepted(replayed$resolution_state), accepted(store$resolution_state))
@@ -280,4 +291,30 @@ testthat::test_that("a skipped compound remains pinned through the same review o
       testthat::expect_identical(store$project_view, project_view(p))
     })
   )
+})
+
+testthat::test_that("a validated modal result cannot be saved against changed chemical evidence", {
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  state <- review_project(p, case$state)
+  df <- state$resolution_state
+  ctx <- concert:::gui_identity_context(df, 1L, case$state$merged_chemical_tags)[[1]]
+  review <- concert:::gui_apply_identity_decision(
+    df,
+    NULL,
+    NULL,
+    df,
+    ctx,
+    "retain_unresolved",
+    "aggregate",
+    "scope",
+    NULL,
+    FALSE,
+    "Keep separate",
+    "fixture"
+  )
+  df$dtxsid_chemical[1L] <- "DTXSID90000002"
+  fields <- list(review_decision_evidence = review$review_decision_evidence)
+  testthat::expect_error(save_project_fields(p, state$project_view, fields, "review", df, review), "evidence changed")
+  testthat::expect_identical(project_view(p), state$project_view)
 })

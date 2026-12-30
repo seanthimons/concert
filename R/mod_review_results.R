@@ -2054,7 +2054,7 @@ mod_review_results_server <- function(id, data_store) {
           input$identity_scope_id, input$identity_scope_correspondence, input$identity_scope_reason,
           input$identity_scope_reference)
         if (!save_project_review(data_store, list(review_decision_evidence = result$review_decision_evidence),
-          "Source decision", result$identity_decisions[[length(result$identity_decisions)]])) return()
+          "Source decision", result)) return()
         data_store$resolution_state <- result$resolution_state
         data_store$identity_decisions <- result$identity_decisions
         data_store$review_decision_evidence <- result$review_decision_evidence

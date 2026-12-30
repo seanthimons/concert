@@ -86,13 +86,13 @@ check_project_review <- function(store) {
   invisible(TRUE)
 }
 
-save_project_review <- function(store, fields, reason, choice = NULL) {
+save_project_review <- function(store, fields, reason, review = NULL) {
   if (is.null(store$project)) {
     return(TRUE)
   }
   tryCatch(
     {
-      store$project_view <- store$project$save(store$project_view, fields, reason, store$resolution_state, choice)
+      store$project_view <- store$project$save(store$project_view, fields, reason, store$resolution_state, review)
       TRUE
     },
     error = function(e) {
