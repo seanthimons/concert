@@ -209,6 +209,10 @@ comptoxr_cache_version <- function() as.character(utils::packageVersion("Comptox
 
 # A later individual search can supersede an earlier local agreement.
 search_evidence_checksums <- function(shared_dir) {
+  store <- getOption("concert.lookup_store")
+  if (!is.null(store)) {
+    return(store$search_evidence_checksums(shared_dir))
+  }
   evidence <- c(chemical_cache_path("search_equal_by_query"), file.path(shared_dir, "lookups.rds"))
   unname(tools::md5sum(evidence))
 }

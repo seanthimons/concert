@@ -12,32 +12,15 @@ trial_search_checksums <- lookup_checksums
 # ability to run without its disposable cache. Never retry a failed write,
 # trust an unreadable block, or handle errors from the service or ledger.
 with_cache_trial <- function(con, code, allow_bypass = FALSE) {
-  disabled <- FALSE
-  access <- function(expr, skipped) {
-    if (!allow_bypass) {
-      return(force(expr))
-    }
-    if (disabled) {
-      return(skipped)
-    }
-    tryCatch(force(expr), error = function(e) {
-      disabled <<- TRUE
-      warning("Lookup cache disabled for this run. Requests will continue without it.", call. = FALSE)
-      skipped
-    })
-  }
+  methods <- lookup_methods(con, allow_bypass)
   testthat::local_mocked_bindings(
-    read_chemical_cache = function(path, queries = NULL, refresh = concert:::.lookup_cache$refresh) {
-      access(cache_read(con, path, queries, refresh), list(queried = character(), rows = NULL))
-    },
-    checkpoint_chemicals = function(path, queried, rows, invalidate = character()) {
-      access(cache_write(con, path, queried, rows, invalidate), invisible(NULL))
-    },
+    read_chemical_cache = methods$read_chemical_cache,
+    checkpoint_chemicals = methods$checkpoint_chemicals,
     .package = "concert"
   )
   if (exists("search_evidence_checksums", asNamespace("concert"), inherits = FALSE)) {
     testthat::local_mocked_bindings(
-      search_evidence_checksums = function(shared_dir) trial_search_checksums(con, shared_dir),
+      search_evidence_checksums = methods$search_evidence_checksums,
       .package = "concert"
     )
   } else {

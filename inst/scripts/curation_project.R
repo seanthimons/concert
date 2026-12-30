@@ -227,6 +227,43 @@ lookup_checksums <- function(con, shared_dir) {
   c(shared, batch)
 }
 
+# Cached answers are replaceable. A failed read or write disables this
+# connection for the remainder of the scope. Benchmarks use strict mode.
+lookup_methods <- function(con, allow_bypass) {
+  disabled <- FALSE
+  access <- function(expr, skipped) {
+    if (!allow_bypass) {
+      return(force(expr))
+    }
+    if (disabled) {
+      return(skipped)
+    }
+    tryCatch(force(expr), error = function(e) {
+      disabled <<- TRUE
+      warning("Lookup cache disabled for this run. Requests will continue without it.", call. = FALSE)
+      skipped
+    })
+  }
+  list(
+    read_chemical_cache = function(path, queries = NULL, refresh = concert:::.lookup_cache$refresh) {
+      access(cache_read(con, path, queries, refresh), list(queried = character(), rows = NULL))
+    },
+    checkpoint_chemicals = function(path, queried, rows, invalidate = character()) {
+      access(cache_write(con, path, queried, rows, invalidate), invisible(NULL))
+    },
+    search_evidence_checksums = function(shared_dir) {
+      # After bypass, an unverified cache cannot identify a reusable checkpoint.
+      access(lookup_checksums(con, shared_dir), project_request())
+    }
+  )
+}
+
+with_lookup_store <- function(con, code, allow_bypass = TRUE) {
+  stopifnot(scalar_sql(con, "PRAGMA application_id") == 17501L)
+  withr::local_options(list(concert.lookup_store = lookup_methods(con, allow_bypass)))
+  force(code)
+}
+
 create_project_tables <- function(con) {
   DBI::dbExecute(
     con,
