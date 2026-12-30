@@ -65,7 +65,11 @@ vector<Column> prepare(SEXP df, int n) {
       bool any = false;
       for (int i = 0; i < n; ++i) {
         SEXP s = strings[i];
-        const char *p = (s == NA_STRING ? nullptr : CHAR(s));
+        // Match writexl's encoding before the workers start. Translations
+        // allocated by R remain live for the duration of this call.
+        if (s != NA_STRING && Rf_getCharCE(s) == CE_BYTES)
+          throw Unsupported{};
+        const char *p = (s == NA_STRING ? nullptr : Rf_translateCharUTF8(s));
         c.text[i] = p && p[0] ? p : nullptr;
         any |= (c.text[i] != nullptr);
       }
@@ -83,6 +87,27 @@ vector<Column> prepare(SEXP df, int n) {
   }
   return columns;
 }
+// Only the three XML text delimiters need escaping for these cells.
+// Delegate whitespace preservation, control escapes and long text to writexl.
+void append_text(string &out, const char *s) {
+  if (*s == ' ')
+    throw Unsupported{};
+  const char *start = s;
+  const char *p = s;
+  for (; *p; ++p) {
+    const auto b = static_cast<unsigned char>(*p);
+    if (b < 32 || b == 127 || (b == '_' && p[1] == 'x') || p - s >= 32767)
+      throw Unsupported{};
+    if (b == '<' || b == '>' || b == '&') {
+      out.append(start, p - start);
+      out += b == '<' ? "&lt;" : b == '>' ? "&gt;" : "&amp;";
+      start = p + 1;
+    }
+  }
+  if (p != s && p[-1] == ' ')
+    throw Unsupported{};
+  out.append(start, p - start);
+}
 void write_rows(string &out, const vector<Column> &columns, const Numbers &numbers, int lo, int hi) {
   // No R or Rcpp calls in this section. Columns remain protected by the caller.
   for (int i = lo; i < hi; i++) {
@@ -99,19 +124,10 @@ void write_rows(string &out, const vector<Column> &columns, const Numbers &numbe
         auto s = c.text[i];
         if (!s)
           continue;
-        size_t len = 0;
-        while (s[len]) {
-          if ((unsigned char)s[len] < 32 || (unsigned char)s[len] > 126)
-            throw Unsupported{};
-          len++;
-        }
-        if (len > 32767 || s[0] == ' ' || s[len - 1] == ' ' || std::strpbrk(s, "<>&\r\n\t") ||
-            std::strstr(s, "_x"))
-          throw Unsupported{};
         out += c.prefix;
         out += row;
         out += "\" t=\"inlineStr\"><is><t>";
-        out.append(s, len);
+        append_text(out, s);
         out += "</t></is></c>";
       } else if (c.type == REALSXP) {
         auto val = c.real[i];
@@ -142,10 +158,10 @@ void write_rows(string &out, const vector<Column> &columns, const Numbers &numbe
           out += "</v></c>";
         }
       }
+      if (out.size() > 32u * 1024u * 1024u)
+        throw Unsupported{};
     }
     if (out.size() == start)
-      throw Unsupported{};
-    if (out.size() > 32u * 1024u * 1024u)
       throw Unsupported{};
     out += "</row>";
   }

@@ -83,7 +83,7 @@ testthat::test_that("special values late in a sheet fall back without changing t
 testthat::test_that("ambiguous numeric, empty and decorated cells are delegated without alteration", {
   root <- withr::local_tempdir()
   data <- workbook_fixture()
-  for (type in c("negative-zero", "empty", "date", "utf8", "control", "escape")) {
+  for (type in c("negative-zero", "empty", "date", "preserve", "control", "escape")) {
     sheets <- data
     n <- nrow(sheets$IDs)
     if (type == "negative-zero") {
@@ -95,8 +95,8 @@ testthat::test_that("ambiguous numeric, empty and decorated cells are delegated 
     if (type == "date") {
       sheets$IDs$day <- as.Date("2025-12-02")
     }
-    if (type == "utf8") {
-      sheets$IDs$text[n] <- "\u00b5g/L"
+    if (type == "preserve") {
+      sheets$IDs$text[n] <- "\u00b5g/L "
     }
     if (type == "control") {
       sheets$IDs$text[n] <- "a\tb"
@@ -108,4 +108,20 @@ testthat::test_that("ambiguous numeric, empty and decorated cells are delegated 
     testthat::expect_false(writer(sheets, path))
     testthat::expect_identical(readxl::excel_sheets(path), names(sheets))
   }
+})
+
+testthat::test_that("chemical qualifiers, units and non-ASCII names keep the streaming path and exact cell text", {
+  root <- withr::local_tempdir()
+  reference <- file.path(root, "reference.xlsx")
+  fast <- file.path(root, "fast.xlsx")
+  data <- workbook_fixture()
+  labels <- c("α-pinene", "<0.005", "A & B", "Arsenic > 2", "≤ 5 µg/L", "C₆H₆", "鉛", "<&> &amp;", "β > α & < γ")
+  labels <- c(labels, iconv("Café", from = "UTF-8", to = "latin1"))
+  data$IDs$text <- rep_len(labels, nrow(data$IDs))
+  data$IDs$text[45001L] <- "\u00b5g/L"
+  writexl::write_xlsx(data, reference)
+  testthat::expect_true(writer(data, fast))
+  testthat::expect_identical(sheet_bytes(fast), sheet_bytes(reference))
+  observed <- readxl::read_excel(fast, range = "D2:D11", col_names = "name")[[1]]
+  testthat::expect_identical(observed, enc2utf8(labels))
 })
