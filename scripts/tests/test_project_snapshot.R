@@ -2,24 +2,6 @@ source("scripts/tests/snapshot_fixture.R", local = TRUE)
 source("inst/scripts/curation_snapshots.R", local = TRUE)
 source("inst/scripts/curation_project.R", local = TRUE)
 
-project_fixture <- function(root, env = parent.frame()) {
-  data <- snapshot_fixture(file.path(root, "seed"))
-  state <- data$iteration$state
-  project <- open_curation_project(file.path(root, "project"), basename(state$input_path), "reviewer", TRUE)
-  withr::defer(close_curation_project(project), envir = env)
-  view <- project_checkpoint(project, project_view(project), state$input_path, state$merged_chemical_tags)
-  data$iteration$state$project_view <- view
-  data$iteration$pending <- data$iteration$pending[0, ]
-  data$iteration$done <- data$iteration$review_complete <- TRUE
-  lock <- jsonlite::read_json(data$lock)
-  lock$done <- TRUE
-  lock$versions$project <- project_stamp(view)
-  jsonlite::write_json(lock, data$lock, auto_unbox = TRUE)
-  data$project <- project
-  data$revision <- NULL
-  data
-}
-
 testthat::test_that("current points only to verified completed snapshots for the same source and revision", {
   root <- withr::local_tempdir()
   data <- project_fixture(root)

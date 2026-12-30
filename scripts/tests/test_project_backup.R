@@ -63,3 +63,60 @@ testthat::test_that("a project without runs restores and a corrupt event prevent
   testthat::expect_error(backup_curation_project(p, path), "checksum")
   testthat::expect_false(file.exists(file.path(path, "manifest.json")))
 })
+
+testthat::test_that("a compact backup restores completed and pending runs without the original database files", {
+  root <- withr::local_tempdir()
+  data <- project_fixture(root)
+  p <- data$project
+  first <- do.call(prepare_project_snapshot, c(data, list(run_id = "first")))
+  late <- do.call(prepare_project_snapshot, c(data, list(run_id = "late")))
+  testthat::expect_identical(finish_project_snapshot(p, first), "advanced")
+  testthat::expect_identical(finish_project_snapshot(p, late), "reconcile")
+  view <- project_view(p)
+  original <- current_project_snapshot(p)
+  path <- file.path(root, "compact")
+  receipt <- backup_curation_project(p, path, archive = TRUE)
+  testthat::expect_identical(current_project_snapshot(p), original)
+  testthat::expect_length(list.files(path, pattern = "[.]duckdb$"), 0L)
+  testthat::expect_length(list.files(path, recursive = TRUE, pattern = "^rows[.]parquet$"), 2L)
+  for (id in c("first", "late")) {
+    file <- file.path(p$path, project_run_name(id))
+    stopifnot(file.rename(file, paste0(file, ".aside")))
+  }
+  copy <- restore_curation_project(receipt$manifest, receipt$sha256, file.path(root, "copy"), "peer")
+  withr::defer(close_curation_project(copy))
+  testthat::expect_identical(project_view(copy), view)
+  now <- current_project_snapshot(copy)
+  testthat::expect_identical(now$content, original$content)
+  testthat::expect_identical(now$run_id, original$run_id)
+  testthat::expect_identical(verify_snapshot(file.path(copy$path, project_run_name("late")))$run_id, "late")
+  testthat::expect_identical(scalar_sql(copy$db, "PRAGMA integrity_check"), "ok")
+  testthat::expect_identical(backup_curation_project(copy, file.path(root, "next"))$revision, view$head$revision)
+  crossed <- jsonlite::read_json(receipt$manifest)
+  crossed$archives["first"] <- crossed$archives["late"]
+  altered <- file.path(path, "altered.json")
+  jsonlite::write_json(crossed, altered, auto_unbox = TRUE)
+  testthat::expect_error(
+    restore_curation_project(altered, file_sha256(altered), file.path(root, "tampered"), "peer"),
+    "manifest"
+  )
+  part <- list.files(path, recursive = TRUE, full.names = TRUE, pattern = "^rows[.]parquet$")[[1]]
+  stopifnot(Sys.chmod(part, "0600"))
+  writeBin(as.raw(0L), part)
+  damaged <- file.path(root, "damaged")
+  testthat::expect_error(restore_curation_project(receipt$manifest, receipt$sha256, damaged, "peer"), "checksum")
+  testthat::expect_false(file.exists(file.path(damaged, "state.sqlite")))
+})
+
+testthat::test_that("compact backups work before any snapshot is published", {
+  root <- withr::local_tempdir()
+  p <- open_curation_project(file.path(root, "source"), "sample.csv", "reviewer", TRUE)
+  withr::defer(close_curation_project(p))
+  receipt <- backup_curation_project(p, file.path(root, "archive"), archive = TRUE)
+  # Manifest size grows with the archive index.
+  large <- file.path(root, "archive", "large.json")
+  writeLines(c(readLines(receipt$manifest), strrep(" ", 65536L)), large)
+  copy <- restore_curation_project(large, file_sha256(large), file.path(root, "copy"), "peer")
+  withr::defer(close_curation_project(copy))
+  testthat::expect_identical(project_view(copy), project_view(p))
+})

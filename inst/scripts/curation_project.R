@@ -1043,9 +1043,13 @@ project_snapshot_receipt <- function(project, job) {
   if (!identical(file_sha256(path), job$sha256)) {
     stop("Published run checksum mismatch")
   }
-  receipt <- verify_snapshot(path, job$content)
+  validate_project_receipt(job, verify_snapshot(path, job$content))
+}
+
+validate_project_receipt <- function(job, receipt) {
   if (
-    !identical(receipt$run_id, job$run_id) ||
+    !identical(receipt$content, job$content) ||
+      !identical(receipt$run_id, job$run_id) ||
       !identical(receipt$revision, job$revision) ||
       !identical(receipt$sha256, job$sha256) ||
       (job$status == "advanced" && !snapshot_eligible(receipt))
@@ -1068,7 +1072,7 @@ current_project_snapshot <- function(project) {
 # Copy only closed analytical runs referenced by the backed-up catalog.
 # In-progress work stays unpublished. The source and expendable lookup cache
 # are separate, so neither can overwrite the reviewer history on restore.
-verify_project_backup_files <- function(database, directory, original, source, id) {
+verify_project_backup_files <- function(database, directory, original, source, id, archive = FALSE, restore = NULL) {
   con <- open_sqlite_store(database, "local")
   on.exit(DBI::dbDisconnect(con))
   stopifnot(scalar_sql(con, "PRAGMA integrity_check") == "ok", !nrow(DBI::dbGetQuery(con, "PRAGMA foreign_key_check")))
@@ -1079,24 +1083,56 @@ verify_project_backup_files <- function(database, directory, original, source, i
     stop("Unexpected backup project")
   }
   jobs <- DBI::dbGetQuery(con, "SELECT * FROM jobs WHERE status != 'building' ORDER BY run_id")
+  if (!is.null(restore) && !identical(names(restore), jobs$run_id)) {
+    stop("Archive list differs from the backup catalog")
+  }
+  archives <- vector("list", nrow(jobs))
   for (i in seq_len(nrow(jobs))) {
     job <- jobs[i, ]
     name <- project_run_name(job$run_id)
+    if (!identical(name, job$path)) {
+      stop("Invalid run pointer")
+    }
     from <- file.path(original, name)
     to <- file.path(directory, name)
+    if (!is.null(restore)) {
+      # A rebuilt DuckDB may have a different layout. Check its logical
+      # content before updating only the file digest in the private copy.
+      part <- paste0(from, ".archive")
+      if (isTRUE(nzchar(Sys.readlink(part), keepNA = TRUE))) {
+        stop("Linked run archive")
+      }
+      rebuilt <- restore_snapshot(part, restore[[i]], to)
+      job$sha256 <- rebuilt$sha256
+      validate_project_receipt(job, rebuilt)
+      stopifnot(
+        DBI::dbExecute(con, "UPDATE jobs SET sha256=? WHERE run_id=?", params = list(job$sha256, job$run_id)) == 1L
+      )
+      next
+    }
     if (!file.exists(from) || isTRUE(nzchar(Sys.readlink(from), keepNA = TRUE))) {
       stop("Missing or linked run")
     }
     check_snapshot_journal(from)
+    if (archive) {
+      p$path <- original
+      project_snapshot_receipt(p, job)
+      part <- archive_snapshot(from, paste0(to, ".archive"))
+      archives[[i]] <- part$sha256
+      next
+    }
     if (!file.copy(from, to, overwrite = FALSE) || !Sys.chmod(to, "0400")) {
       stop("Backup copy failed")
     }
     project_snapshot_receipt(p, job)
   }
-  view$head$revision
+  if (!is.null(restore)) {
+    stopifnot(scalar_sql(con, "PRAGMA integrity_check") == "ok")
+  }
+  list(revision = view$head$revision, archives = if (archive && length(archives)) setNames(archives, jobs$run_id))
 }
 
-backup_curation_project <- function(project, path) {
+backup_curation_project <- function(project, path, archive = FALSE) {
   src <- project_db(project)
   if (!dir.create(path, mode = "0700", showWarnings = FALSE)) {
     stop("Use a fresh backup directory")
@@ -1105,29 +1141,37 @@ backup_curation_project <- function(project, path) {
   database <- file.path(path, "backup.sqlite")
   dest <- DBI::dbConnect(RSQLite::SQLite(), database, synchronous = "full")
   tryCatch(RSQLite::sqliteCopyDatabase(src, dest), finally = DBI::dbDisconnect(dest))
-  revision <- verify_project_backup_files(database, path, project$path, project$source, project$id)
+  copied <- verify_project_backup_files(database, path, project$path, project$source, project$id, archive = archive)
   stopifnot(!file.exists(paste0(database, "-wal")), Sys.chmod(database, "0400"))
   info <- list(
     version = 1L,
     id = project$id,
     source = project$source,
-    revision = revision,
+    revision = copied$revision,
     sha256 = file_sha256(database)
   )
+  if (length(copied$archives)) {
+    info$version <- 2L
+    info$archives <- copied$archives
+  }
   manifest <- file.path(path, "manifest.json")
   jsonlite::write_json(info, manifest, auto_unbox = TRUE)
   stopifnot(Sys.chmod(manifest, "0400"))
-  list(manifest = manifest, sha256 = file_sha256(manifest), revision = revision)
+  list(manifest = manifest, sha256 = file_sha256(manifest), revision = copied$revision)
 }
 
 restore_curation_project <- function(manifest, sha256, path, recorded_by) {
   actor <- concert:::ledger_who(recorded_by)
-  bytes <- readBin(manifest, "raw", n = 65536L)
-  if (length(bytes) != file.size(manifest) || !identical(digest::digest(bytes, "sha256", serialize = FALSE), sha256)) {
+  size <- file.size(manifest)
+  if (!is.finite(size) || size <= 0 || size > .Machine$integer.max || nzchar(Sys.readlink(manifest))) {
+    stop("Invalid backup manifest")
+  }
+  bytes <- readBin(manifest, "raw", n = as.integer(size))
+  if (length(bytes) != size || !identical(digest::digest(bytes, "sha256", serialize = FALSE), sha256)) {
     stop("Backup manifest checksum mismatch")
   }
   info <- jsonlite::parse_json(rawToChar(bytes))
-  if (!identical(info$version, 1L)) {
+  if (!identical(info$version, if (length(info$archives)) 2L else 1L)) {
     stop("Unknown backup manifest")
   }
   original <- dirname(normalizePath(manifest, mustWork = TRUE))
@@ -1143,9 +1187,9 @@ restore_curation_project <- function(manifest, sha256, path, recorded_by) {
   ) {
     stop("Backup database checksum mismatch")
   }
-  revision <- verify_project_backup_files(stage, path, original, info$source, info$id)
+  copied <- verify_project_backup_files(stage, path, original, info$source, info$id, restore = info$archives)
   # Leave no openable state.sqlite until all copies and checks have succeeded.
-  stopifnot(identical(revision, info$revision), !file.exists(paste0(stage, "-wal")))
+  stopifnot(identical(copied$revision, info$revision), !file.exists(paste0(stage, "-wal")))
   stopifnot(file.link(stage, file.path(path, "state.sqlite")), unlink(stage, expand = FALSE) == 0L)
   open_curation_project(path, info$source, actor)
 }
