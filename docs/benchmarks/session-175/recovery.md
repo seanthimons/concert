@@ -32,12 +32,21 @@ atomically. A retry must supply the exact original record and base. A stale
 request needs fresh evidence. A read transaction checks for gaps, checksum
 changes and checkpoint disagreement before replaying the existing JSONL format.
 
+An early trial detected a mismatched checkpoint on replay, but the next
+save could overwrite the discrepancy. Each save, retry and run registration
+now checks the checkpoint against the latest revision and verifies that
+event's checksum inside the write transaction. Reopening and replay check
+the complete sequence and every event checksum. This keeps full scans out
+of the write lock. Changes to older events during an open session may only
+be detected on replay or reconnect. The three trials below used these
+guards at `c1d3dc4`.
+
 | Experiment | Observed result |
 | --- | --- |
 | Two writers read the same revision, with a 160 ms initial block | One commit and one stale rejection in each trial. Two overlapping sets of 200 lookups left all 399 distinct answers. |
 | A reader held an old revision across 100 commits | Its view stayed stable. After release it saw the new checkpoint. The WAL reached 1,404,952 bytes. |
-| One save, including its commit | Median 4.5 ms. Median of the three within-trial 95th percentiles was 9.0 ms. The slowest trial's 95th percentile was 17.1 ms. |
-| Project and cache writers deliberately kept busy | Both writes failed visibly in each trial. No extra event or cached miss appeared. Project timeout took 402–438 ms, median 403 ms. |
+| One save, including its commit | The three 100-save trials had medians of 3, 5 and 3 ms. Their 95th percentiles were 7.05, 12 and 6 ms. |
+| Project and cache writers deliberately kept busy | Both writes failed visibly in each trial. No extra event or cached miss appeared. Project timeout took 391–395 ms, median 392 ms. |
 | Kill a worker after staging a save, then kill another just after commit | The first save rolled back. The second survived. Resubmitting the same request returned revision 102 with exactly 102 events. |
 | Impose a database page limit, truncate a copy or change valid JSON in an event | A full database kept the prior checkpoint, a truncated file failed open checks, and replay rejected the altered event. An online backup restored identical history and passed the integrity check. |
 | Corrupt a cache block or lock its writer | The timing harness stopped. In a separate opt-in failure test the adapter warned once, bypassed the damaged store and made the lookup again. Neither failure counted as a negative answer. |

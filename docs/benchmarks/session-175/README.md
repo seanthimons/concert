@@ -220,7 +220,7 @@ Only the synthetic sessions exercise final export at scale.
    IDs, evidence drift checks and an explicit migration and rollback drill.
    Preserve list inputs and JSONL import and export. Require the
    [recovery tests](recovery.md) before enabling writes. Local median commit
-   latency was 4.5 ms. A held writer produced a visible failure after about
+   latency was 3 ms. A held writer produced a visible failure after about
    0.4 s. Posit Connect and shinyapps.io remain unverified.
 2. Use those same boundaries for [#177](https://github.com/seanthimons/concert/issues/177)
    and for resume and checkpoints in [#28](https://github.com/seanthimons/concert/issues/28)
