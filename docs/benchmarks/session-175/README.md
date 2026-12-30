@@ -150,6 +150,38 @@ The lookup WAL peaked at 655,112 bytes cold and 168,952 on append.
   and raw worksheet length checks. This does not establish byte identity
   of XLSX files.
 
+### Pinned review datasets
+
+All [12 warm replays](replay.csv) matched their original checkpoints.
+Chemical Janitor had 12,143 input rows and 12,138 resolution rows.
+It retained **9,584 accepted identities, 2,554 pending items and 861 groups**.
+Stratum batch 000001 had 29,720 inputs and retained **16,548 accepted
+identities, 13,168 pending items and 13,168 groups**. Neither dataset
+required recovery. No request reached a live service.
+
+| Dataset | Lookup | First review (s) | Iteration (s) | With persistence (s) | CPU (s) | Peak MiB | Seed import (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chemical Janitor | RDS | 10.64 | 17.09 | 19.17 | 34.93 | 1,087 | — |
+| Chemical Janitor | SQLite | 10.66 | 17.12 | 19.27 | 34.97 | 1,144 | 4.34 |
+| Stratum | RDS | 27.51 | 46.84 | 54.31 | 71.96 | 1,310 | — |
+| Stratum | SQLite | 26.76 | 45.70 | 53.65 | 72.77 | 1,404 | 4.05 |
+
+Each row summarizes three fresh processes with a copied response seed.
+The first measurement ends when review tables have been written. The
+iteration includes harmonization, grouped review, both deferrals and shadow
+reports. Persistence adds the gzip RDS checkpoint. CPU covers this full
+interval and can exceed elapsed time. Peak is the largest process high-water
+mark through persistence. The one-time SQLite seed import is separate.
+The changes in median elapsed time were under a second for each dataset.
+
+The [replay check](../../../scripts/session-benchmark/replay.R) compared
+every returned value, including every state field except the relocated
+parent cache path. That covers source keys, candidate and decision evidence,
+accepted IDs, pending rows and groups, drift, recovery, cleaning audits,
+harmonization, ToxVal state and shadow reports. The original checkpoint and
+report checksums still matched after replay. Both controls have pending work.
+Only the synthetic sessions exercise final export at scale.
+
 ## Measurement conditions
 
 * Debian 13 on KVM, four AMD EPYC 9354P virtual CPUs, 15 GiB RAM, local
