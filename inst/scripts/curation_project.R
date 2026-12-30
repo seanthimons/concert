@@ -418,7 +418,7 @@ open_curation_project <- function(path, source, recorded_by, create = FALSE) {
   con <- open_sqlite_store(file.path(path, "state.sqlite"), "local", create, settings)
   ready <- FALSE
   on.exit(if (!ready) DBI::dbDisconnect(con))
-  config <- jsonlite::fromJSON(store_head(con)$settings)
+  config <- jsonlite::parse_json(store_head(con)$settings)
   if (
     !identical(config$source, source) ||
       !identical(config$checksum, event_checksum(0L, config$id, source, ""))
@@ -451,7 +451,7 @@ unpack_settings <- function(text) {
 
 project_view <- function(project) {
   log <- read_store(project_db(project))
-  events <- lapply(log$events$payload, jsonlite::fromJSON, simplifyVector = FALSE)
+  events <- lapply(log$events$payload, jsonlite::parse_json, simplifyVector = FALSE)
   fields <- list()
   for (event in events) {
     if (!identical(event$project, project$id)) {
@@ -504,11 +504,16 @@ commit_project_event <- function(project, event) {
 
 project_request <- function() digest::digest(list(Sys.getpid(), Sys.time(), tempfile()), "sha256")
 
-project_checkpoint <- function(project, view, input, tags, accept_changed = FALSE) {
-  if (!identical(basename(input), project$source)) {
+project_checkpoint <- function(project, view, input, tags, accept_changed = FALSE, source = basename(input)) {
+  if (!identical(source, project$source)) {
     stop("Unexpected project source")
   }
-  checkpoint <- list(sha256 = digest::digest(file = input, algo = "sha256"), tags = tags)
+  tags <- unlist(tags, use.names = TRUE)
+  tags <- tags[!is.na(tags) & nzchar(tags)]
+  if (!length(tags) || is.null(names(tags)) || anyDuplicated(names(tags))) {
+    stop("Expected named project tags")
+  }
+  checkpoint <- list(sha256 = digest::digest(file = input, algo = "sha256"), tags = tags[order(names(tags))])
   previous <- view$fields$checkpoint
   if (identical(previous, checkpoint)) {
     return(view)
@@ -524,8 +529,10 @@ project_checkpoint <- function(project, view, input, tags, accept_changed = FALS
     project_request(),
     fields = list(checkpoint = checkpoint)
   )
-  commit_project_event(project, event)
-  project_view(project)
+  revision <- commit_project_event(project, event)
+  view$head$revision <- view$head$checkpoint <- revision
+  view$fields$checkpoint <- checkpoint
+  view
 }
 
 project_choices <- function(view) {
@@ -673,4 +680,125 @@ reconfirm_project_decision <- function(project, view, df, drift, note, request =
   decision$evidence <- drift$current_evidence[[1]]
   decision$note <- trimws(note)
   project_decision(project, view, df, decision, request)
+}
+
+# Store only flagged rows, using the same lineage and tagged columns as the
+# Shiny source decision dialog. Names alone may describe several occurrences.
+project_flags <- function(df, tags) {
+  idx <- which(!is.na(df$row_flag))
+  if (!length(idx)) {
+    return(NULL)
+  }
+  keys <- concert:::identity_selector_columns(df, tags)
+  if (length(keys) < 2L || !"original_row_id" %in% keys) {
+    stop("Row flags require stable source scope")
+  }
+  df[idx, c(keys, "row_flag", "row_flag_reason"), drop = FALSE]
+}
+
+apply_project_flags <- function(df, flags) {
+  if (!NROW(flags)) {
+    return(df)
+  }
+  keys <- setdiff(names(flags), c("row_flag", "row_flag_reason"))
+  if (!all(keys %in% names(df))) {
+    stop("Row flag scope changed")
+  }
+  ids <- df[keys]
+  idx <- vctrs::vec_match(flags[keys], ids)
+  if (anyNA(idx) || anyDuplicated(idx) || any(vctrs::vec_duplicate_detect(ids)[idx])) {
+    stop("Row flag scope changed or became ambiguous")
+  }
+  df <- concert:::init_resolution_state(df)
+  df$row_flag[idx] <- flags$row_flag
+  df$row_flag_reason[idx] <- flags$row_flag_reason
+  df
+}
+
+# This is also the Shiny replay path. An unedited Shiny upload already has
+# a complete automated baseline and needs no second postprocessing pass.
+review_project <- function(project, state, accept_changed = FALSE, on_identity_drift = "stop", shiny = FALSE) {
+  view <- project_view(project)
+  input <- state$input_path
+  source <- if (!is.null(state$file_info$name)) state$file_info$name else basename(input)
+  if (!identical(source, project$source)) {
+    stop("Unexpected project source")
+  }
+  fields <- view$fields
+  edits <- fields[intersect(names(fields), c("review_overrides", "review_decision_evidence", "candidate_validation"))]
+  if (!shiny || length(view$records) || length(edits) || NROW(fields$flags)) {
+    state$resolution_state <- apply_project_flags(state$resolution_state, fields$flags)
+    args <- c(
+      list(state = state, identity_decisions = project_choices(view), on_identity_drift = on_identity_drift),
+      edits
+    )
+    state <- do.call(concert::stage_review, args)
+    if (length(state$unmatched_decisions)) stop("Unmatched project decisions. Review the source scope.")
+  }
+  state$project_view <- project_checkpoint(project, view, input, state$tag_map, accept_changed, source)
+  state
+}
+
+# Apply only this process's committed delta to the displayed revision. A
+# subsequent concurrent commit must still be observed as a separate refresh.
+save_project_fields <- function(project, view, fields, reason, df = NULL, choice = NULL, request = project_request()) {
+  if (is.null(view$fields$checkpoint)) {
+    stop("Run curation before saving project changes")
+  }
+  allowed <- c(
+    "flags",
+    "review_overrides",
+    "review_decision_evidence",
+    "candidate_validation",
+    "unit_map",
+    "corrections",
+    "media_map"
+  )
+  if (
+    !is.list(fields) ||
+      anyDuplicated(names(fields)) ||
+      (length(fields) && is.null(names(fields))) ||
+      !all(names(fields) %in% allowed)
+  ) {
+    stop("Unsupported project setting")
+  }
+  event <- if (!is.null(choice)) {
+    project_decision(project, view, df, choice, request, fields)
+  } else {
+    project_event(project, view, "settings", reason, request, fields)
+  }
+  revision <- commit_project_event(project, event)
+  view$head$revision <- view$head$checkpoint <- revision
+  view$fields[names(fields)] <- fields
+  if (!is.null(choice)) {
+    view$records <- c(view$records, jsonlite::parse_json(event$payload, simplifyVector = TRUE)$records)
+  }
+  view
+}
+
+# The application reads these callbacks once per session. Each browser keeps
+# its own expected revision, even when several sessions use this R process.
+with_curation_project <- function(project, code, accept_changed = FALSE) {
+  binding <- list(
+    head = function() store_head(project_db(project)),
+    review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
+    flags = project_flags,
+    save = function(view, fields, reason, df = NULL, choice = NULL) {
+      save_project_fields(project, view, fields, reason, df, choice)
+    }
+  )
+  withr::local_options(list(concert.local_project = binding))
+  force(code)
+}
+
+harmonize_project <- function(project, state, ...) {
+  if (
+    !identical(state$project_view$id, project$id) ||
+      !identical(store_head(project_db(project)), state$project_view$head)
+  ) {
+    stop("Stale project. Replay the current review before harmonizing.")
+  }
+  settings <- state$project_view$fields
+  maps <- settings[intersect(names(settings), c("unit_map", "corrections", "media_map"))]
+  do.call(concert::stage_harmonize, c(list(state = state, harmonize = TRUE), maps, list(...)))
 }

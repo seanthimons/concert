@@ -1,0 +1,204 @@
+source("scripts/session-benchmark/recovery.R")
+source("inst/scripts/curation_project.R", local = TRUE)
+
+review_case <- function(root, env = parent.frame()) {
+  input <- file.path(root, "samples.csv")
+  df <- review_fixture()
+  df$result <- c("1.2", "5.1")
+  df$unit <- "mg/L"
+  clean <- df[c("chemical", "source_key", "result", "unit")]
+  utils::write.csv(clean, input, row.names = FALSE)
+  tags <- list(chemical = "Name", result = "Result", unit = "Unit")
+  state <- list(
+    input_path = input,
+    clean_data = clean,
+    resolution_state = df,
+    script_baseline_state = df,
+    merged_chemical_tags = list(chemical = "Name"),
+    tag_map = tags,
+    merged_tags = tags,
+    consensus_summary = concert:::recalc_consensus_summary(df)
+  )
+  path <- file.path(root, "local")
+  project <- open_curation_project(path, basename(input), "reviewer", create = TRUE)
+  withr::defer(close_curation_project(project), envir = env)
+  list(project = project, state = state)
+}
+
+testthat::test_that("review flags stay on the selected occurrence across a reorder and matching names", {
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  initial <- review_project(p, case$state)
+  df <- initial$resolution_state
+  updated <- concert:::set_row_flags(df, 2L, "FOLLOW-UP", "inspect")
+  saved <- save_project_fields(
+    p,
+    initial$project_view,
+    list(flags = project_flags(updated, list(chemical = "Name"))),
+    "flag"
+  )
+  testthat::expect_identical(review_project(p, case$state)$resolution_state, updated)
+  reordered <- case$state
+  reordered$resolution_state <- df[2:1, ]
+  testthat::expect_identical(review_project(p, reordered)$resolution_state$row_flag, c("FOLLOW-UP", NA_character_))
+  reordered$resolution_state$chemical[1] <- "Different mixture"
+  testthat::expect_error(review_project(p, reordered), "scope")
+  testthat::expect_error(save_project_fields(p, initial$project_view, list(flags = NULL), "clear"), "Stale")
+  cleared <- save_project_fields(p, saved, list(flags = NULL), "clear")
+  testthat::expect_identical(review_project(p, case$state)$resolution_state, df)
+  testthat::expect_identical(cleared, project_view(p))
+})
+
+project_store <- function(state) {
+  store <- review_store(state$resolution_state)
+  store$file_info <- list(name = basename(state$input_path), datapath = state$input_path)
+  store$numeric_tags <- state$tag_map[c("result", "unit")]
+  store$clean <- state$clean_data
+  store
+}
+
+testthat::test_that("the review module commits before success and refreshes a later headless choice", {
+  local_registry()
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  store <- project_store(case$state)
+  with_curation_project(
+    p,
+    shiny::testServer(concert::mod_review_results_server, args = list(data_store = store), {
+      session$flushReact()
+      testthat::expect_equal(store$project_view$head$revision, 1L)
+      session$setInputs(expert_override_click = list(row = 1L))
+      session$setInputs(
+        identity_scope_target = "1",
+        identity_scope_action = "accept",
+        identity_scope_kind = "registered_mixture",
+        identity_scope_conflict = "none",
+        identity_scope_id = "DTXSID90000001",
+        identity_scope_correspondence = TRUE,
+        identity_scope_reason = "Checked registry",
+        identity_scope_reference = "fixture:1",
+        identity_scope_save = 1L
+      )
+      testthat::expect_length(project_view(p)$records, 1L)
+      testthat::expect_identical(store$project_view, project_view(p))
+      replayed <- review_project(p, case$state)
+      accepted <- function(x) concert::identity_review_state(x)$accepted_dtxsid
+      testthat::expect_identical(accepted(replayed$resolution_state), c("DTXSID90000001", NA_character_))
+      testthat::expect_identical(accepted(replayed$resolution_state), accepted(store$resolution_state))
+      df <- case$state$resolution_state
+      choice <- list(
+        selector = list(original_row_id = 2L, chemical = "Mixture A"),
+        action = "retain_unresolved",
+        scope = "aggregate",
+        conflict = "scope",
+        reason = "Unresolved scope",
+        evidence_reference = "fixture:2",
+        evidence_fingerprint = concert::identity_evidence_fingerprint(df, 2L)
+      )
+      commit_project_event(p, project_decision(p, replayed$project_view, df, choice))
+      session$elapse(1200)
+      testthat::expect_equal(store$project_view$head$revision, 3L)
+      testthat::expect_length(store$identity_decisions, 2L)
+      testthat::expect_identical(accepted(store$resolution_state), c("DTXSID90000001", NA_character_))
+    })
+  )
+  testthat::expect_null(getOption("concert.local_project"))
+})
+
+testthat::test_that("a competing commit prevents the Shiny flag from being shown as saved", {
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  store <- project_store(case$state)
+  store$modal_row_idx <- 2L
+  with_curation_project(
+    p,
+    shiny::testServer(concert::mod_review_results_server, args = list(data_store = store), {
+      session$flushReact()
+      before <- store$resolution_state
+      view <- project_view(p)
+      flags <- project_flags(concert:::set_row_flags(before, 1L, "BAD", "check source"), store$column_tags)
+      save_project_fields(p, view, list(flags = flags), "concurrent flag")
+      session$setInputs(modal_row_flag = "FOLLOW-UP", modal_row_flag_reason = "inspect", modal_apply_row_flag = 1L)
+      testthat::expect_identical(store$resolution_state, before)
+      testthat::expect_identical(store$project_view, view)
+      session$elapse(1200)
+      testthat::expect_identical(store$resolution_state$row_flag, c("BAD", NA_character_))
+      # The existing modal applies the edit to both occurrences in this group.
+      store$modal_row_idx <- 2L
+      session$setInputs(modal_row_flag = "FOLLOW-UP", modal_row_flag_reason = "inspect", modal_apply_row_flag = 2L)
+      testthat::expect_identical(store$resolution_state$row_flag, rep("FOLLOW-UP", 2L))
+      testthat::expect_identical(store$project_view, project_view(p))
+      testthat::expect_identical(review_project(p, case$state)$resolution_state$row_flag, rep("FOLLOW-UP", 2L))
+    })
+  )
+})
+
+testthat::test_that("project mappings survive restart, stale references block harmonization, and the application cache stays private", {
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  store <- project_store(case$state)
+  state <- review_project(p, case$state)
+  store$project_view <- state$project_view
+  refs <- concert:::resolve_harmonization_references()
+  store$reference_lists <- refs
+  store$unit_map_working <- refs$unit_map
+  store$corrections_working <- refs$corrections
+  store$media_map_working <- refs$media_map
+  store$project <- with_curation_project(p, getOption("concert.local_project"))
+  shiny::testServer(concert::mod_harmonize_server, args = list(data_store = store), {
+    session$flushReact()
+    session$setInputs(
+      modal_from_unit = "study-unit",
+      modal_to_unit = "mg/L",
+      modal_multiplier = 0.25,
+      modal_category = "concentration",
+      modal_confidence = "HIGH",
+      modal_source = "user",
+      save_unit_mapping = 1L
+    )
+    testthat::expect_identical(store$unit_map_working, project_view(p)$fields$unit_map)
+    session$setInputs(modal_corr_pattern = "^lost$", modal_corr_replacement = "5.2", save_correction = 1L)
+    testthat::expect_identical(store$corrections_working, project_view(p)$fields$corrections)
+    session$setInputs(
+      modal_media_term = "custom-sample",
+      modal_media_canonical = "soil",
+      modal_media_active = TRUE,
+      save_media_mapping = 1L
+    )
+    testthat::expect_identical(store$media_map_working, project_view(p)$fields$media_map)
+    testthat::expect_true("custom-sample" %in% store$media_map_working$term)
+    restored <- harmonize_project(p, review_project(p, case$state))
+    testthat::expect_identical(restored$harmonization_refs$unit_map, store$unit_map_working)
+    testthat::expect_identical(restored$harmonization_refs$media_map, store$media_map_working)
+    testthat::expect_identical(restored$harmonization_refs$corrections, store$corrections_working)
+    testthat::expect_error(harmonize_project(p, state), "Stale")
+    testthat::expect_identical(store$project_view, project_view(p))
+  })
+})
+
+testthat::test_that("background refresh cannot adopt a new source or submit an old editor", {
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  store <- project_store(case$state)
+  with_curation_project(
+    p,
+    shiny::testServer(concert::mod_review_results_server, args = list(data_store = store), {
+      session$flushReact()
+      store$modal_row_idx <- 1L
+      store$identity_modal_context <- list(old = 1L)
+      save_project_fields(p, project_view(p), list(flags = NULL), "clear")
+      session$elapse(1200)
+      testthat::expect_null(store$identity_modal_context)
+      testthat::expect_null(store$modal_row_idx)
+      before <- store$project_view
+      other <- case$state
+      other$tag_map$unit <- "Changed"
+      next_view <- review_project(p, other, accept_changed = TRUE)$project_view
+      session$elapse(1200)
+      testthat::expect_identical(store$project_view, before)
+      testthat::expect_identical(project_view(p), next_view)
+      testthat::expect_error(concert:::check_project_review(store), class = "shiny.silent.error")
+    }),
+    accept_changed = TRUE
+  )
+})
