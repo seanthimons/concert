@@ -4,29 +4,42 @@ source("inst/scripts/curation_project.R", local = TRUE)
 
 project_retention_trial <- function(root, rows, trial) {
   root <- normalizePath(root, mustWork = TRUE)
-  work <- file.path(root, paste0("trial-", trial))
+  original <- open_curation_project(file.path(root, "project"), "input.csv", "fixture")
+  on.exit(close_curation_project(original))
+  report <- benchmark_project_backup(
+    original,
+    file.path(root, "iteration.rds"),
+    file.path(root, "review", "run_lock.json"),
+    file.path(root, "decisions.R"),
+    "source_key",
+    file.path(root, paste0("trial-", trial)),
+    trial
+  )
+  stopifnot(report$rows == rows, report$pending == rows %/% 20L)
+  report
+}
+
+# The reviewed, pre-publication project is never used as the working copy.
+benchmark_project_backup <- function(original, checkpoint, lock, decisions, key, work, trial) {
   if (!dir.create(work, showWarnings = FALSE, mode = "0700")) {
     stop("Use a fresh trial path")
   }
-  original <- open_curation_project(file.path(root, "project"), "input.csv", "fixture")
-  on.exit(close_curation_project(original))
+  stopifnot(is.null(current_project_snapshot(original)))
   # Start from the exact same pre-publication revision in each trial.
   seed <- backup_curation_project(original, file.path(work, "seed"))
   p <- restore_curation_project(seed$manifest, seed$sha256, file.path(work, "project"), "fixture")
   on.exit(close_curation_project(p), add = TRUE)
-  checkpoint <- file.path(root, "iteration.rds")
-  decisions <- file.path(root, "decisions.R")
-  lock <- file.path(root, "review", "run_lock.json")
   iteration <- readRDS(checkpoint)
+  rows <- nrow(iteration$state$resolution_state)
   pending <- nrow(iteration$pending)
-  stopifnot(nrow(iteration$state$resolution_state) == rows, pending == rows %/% 20L)
+  complete <- isTRUE(iteration$done) && isTRUE(iteration$review_complete) && !NROW(iteration$recovery)
   invisible(gc())
   clock <- function() proc.time()[["elapsed"]]
   start <- clock()
-  job <- prepare_project_snapshot(p, iteration, lock, decisions, "source_key", "measured")
+  job <- prepare_project_snapshot(p, iteration, lock, decisions, key, "measured")
   status <- finish_project_snapshot(p, job)
   publish <- clock() - start
-  stopifnot(identical(status, if (pending == 0L) "advanced" else "reconcile"))
+  stopifnot(identical(status, if (complete) "advanced" else "reconcile"))
   rm(job, iteration)
   invisible(gc())
   path <- file.path(work, "plain")
@@ -45,7 +58,7 @@ project_retention_trial <- function(root, rows, trial) {
   after <- file.path(copy$path, name)
   stopifnot(
     identical(project_view(p), project_view(copy)),
-    identical(is.null(current_project_snapshot(copy)), pending != 0L),
+    identical(is.null(current_project_snapshot(copy)), !complete),
     check_restoration(before, after),
     !nrow(compare_snapshots(before, after))
   )
