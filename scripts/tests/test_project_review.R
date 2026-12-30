@@ -318,3 +318,33 @@ testthat::test_that("a validated modal result cannot be saved against changed ch
   testthat::expect_error(save_project_fields(p, state$project_view, fields, "review", df, review), "evidence changed")
   testthat::expect_identical(project_view(p), state$project_view)
 })
+
+testthat::test_that("keeping a row unresolved is durable without claiming an accepted identity", {
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  store <- project_store(case$state)
+  with_curation_project(
+    p,
+    shiny::testServer(concert::mod_review_results_server, args = list(data_store = store), {
+      session$flushReact()
+      session$setInputs(expert_override_click = list(row = 1L))
+      session$setInputs(
+        identity_scope_target = "1",
+        identity_scope_action = "retain_unresolved",
+        identity_scope_kind = "aggregate",
+        identity_scope_conflict = "scope",
+        identity_scope_id = "",
+        identity_scope_correspondence = FALSE,
+        identity_scope_reason = "Keep separate",
+        identity_scope_reference = "fixture:1",
+        identity_scope_save = 1L
+      )
+      testthat::expect_length(project_view(p)$records, 1L)
+      testthat::expect_identical(store$project_view, project_view(p))
+      replay <- review_project(p, case$state)$resolution_state
+      testthat::expect_identical(replay$identity_scope_reviewed, c(TRUE, FALSE))
+      testthat::expect_false(any(replay$identity_decision_current))
+      testthat::expect_true(all(is.na(concert::identity_review_state(replay)$accepted_dtxsid)))
+    })
+  )
+})

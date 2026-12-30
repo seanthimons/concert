@@ -955,8 +955,13 @@ save_project_fields <- function(project, view, fields, reason, df = NULL, review
     # membership validation. Capture that result against the inspected row.
     row <- review$row
     choice <- review$identity_decisions[[length(review$identity_decisions)]]
+    applied <- review$resolution_state
+    # Both decisions review the source scope. Only an acceptance may be
+    # current for use as an accepted identity.
     if (
-      !isTRUE(review$resolution_state$identity_decision_current[row]) ||
+      !isTRUE(applied$identity_scope_reviewed[row]) ||
+        !identical(applied$identity_decision_current[row], choice$action == "accept") ||
+        !identical(applied$identity_decision_fingerprint[row], concert::identity_evidence_fingerprint(applied, row)) ||
         !identical(choice$evidence_fingerprint, concert::identity_evidence_fingerprint(df, row))
     ) {
       stop("Source evidence changed before saving")
