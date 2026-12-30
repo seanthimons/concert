@@ -5,7 +5,7 @@ source("inst/scripts/curation_snapshots.R", local = TRUE)
 
 # Every twentieth row conflicts. A smaller fixture also exercises the
 # release's natural completion path, including both exports and the run lock.
-snapshot_fixture_run <- function(root, rows) {
+snapshot_fixture_run <- function(root, rows, project = FALSE) {
   stopifnot(dir.create(root, mode = "0700", recursive = TRUE))
   root <- normalizePath(root)
   input <- file.path(root, "input.csv")
@@ -20,10 +20,20 @@ snapshot_fixture_run <- function(root, rows) {
     ),
     decisions
   )
-  iteration <- with_session_responses(
-    root,
-    concert::curate_iterate(decisions, out_dir = file.path(root, "review"), verbose = FALSE)
-  )
+  run <- function() {
+    with_session_responses(
+      root,
+      concert::curate_iterate(decisions, out_dir = file.path(root, "review"), verbose = FALSE)
+    )
+  }
+  if (project) {
+    p <- open_curation_project(file.path(root, "project"), basename(input), "fixture", TRUE)
+    on.exit(close_curation_project(p))
+    iteration <- with_curation_project(p, run())
+    stopifnot(identical(iteration$state$project_view, project_view(p)))
+  } else {
+    iteration <- run()
+  }
   df <- iteration$state$resolution_state
   stopifnot(
     identical(iteration$done, rows < 20L),
