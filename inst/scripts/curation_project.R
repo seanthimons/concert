@@ -527,3 +527,35 @@ project_checkpoint <- function(project, view, input, tags, accept_changed = FALS
   commit_project_event(project, event)
   project_view(project)
 }
+
+project_choices <- function(view) {
+  concert:::live_identity_decisions(concert:::parse_identity_records(view$records))
+}
+
+project_replay <- function(view, df, on_drift = "stop") {
+  concert::apply_identity_decisions(list(resolution_state = df), project_choices(view), on_drift = on_drift)
+}
+
+# Keep application validation and evidence capture outside the writer lock.
+# Call commit_project_event() with the same prepared event after an uncertain commit.
+project_decision <- function(project, view, df, choice, request = project_request(), fields = NULL) {
+  if (is.null(view$fields$checkpoint)) {
+    stop("Review the input before recording a decision")
+  }
+  if (identical(choice$action, "withdraw")) {
+    keys <- vapply(project_choices(view), function(x) concert:::ledger_key(x$selector), character(1))
+    if (!concert:::ledger_key(choice$selector) %in% keys) {
+      stop("Nothing to withdraw")
+    }
+    line <- concert:::ledger_json(list(
+      selector = choice$selector,
+      action = "withdraw",
+      reason = choice$reason,
+      recorded_by = project$actor,
+      recorded_at = concert:::ledger_now()
+    ))
+  } else {
+    line <- prepare_event(df, choice, project$actor)
+  }
+  project_event(project, view, choice$action, choice$reason, request, fields, line)
+}

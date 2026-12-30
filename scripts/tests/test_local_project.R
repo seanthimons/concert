@@ -37,3 +37,40 @@ testthat::test_that("only an explicitly created project can own the review for t
   testthat::expect_identical(newer$head$revision, 2L)
   testthat::expect_identical(project_view(p), newer)
 })
+fixture_choice <- function(df = review_fixture(), row = 1L) {
+  list(
+    selector = list(original_row_id = row, chemical = "Mixture A"),
+    action = "retain_unresolved",
+    scope = "aggregate",
+    conflict = "scope",
+    reason = "No registry match",
+    evidence_reference = "fixture:review",
+    evidence_fingerprint = concert::identity_evidence_fingerprint(df, row)
+  )
+}
+
+testthat::test_that("a durable decision is idempotent, rejects stale edits and reports changed evidence", {
+  root <- withr::local_tempdir()
+  df <- review_fixture()
+  p <- local_project(root)
+  v <- project_checkpoint(p, project_view(p), fixture_input(root), list(chemical = "Name"))
+  other <- local_project(root, "another reviewer", FALSE)
+  first <- project_decision(p, v, df, fixture_choice(), "request-1")
+  competing <- project_decision(other, v, df, fixture_choice(df, 2L), "request-2")
+  testthat::expect_identical(commit_project_event(p, first), 2L)
+  testthat::expect_identical(commit_project_event(other, first), 2L)
+  testthat::expect_error(commit_project_event(other, competing), "Stale")
+  testthat::expect_error(
+    commit_project_event(other, project_decision(other, v, df, fixture_choice(df, 2L), "request-1")),
+    "reused"
+  )
+  latest <- project_view(other)
+  testthat::expect_length(latest$records, 1L)
+  replayed <- project_replay(latest, df)
+  expected <- concert::apply_identity_decisions(list(resolution_state = df), list(fixture_choice()))
+  testthat::expect_identical(replayed$resolution_state, expected$resolution_state)
+  df$dtxsid_chemical[1] <- "DTXSID90000002"
+  testthat::expect_error(project_decision(p, latest, df, fixture_choice(), "changed"), "evidence changed")
+  testthat::expect_equal(nrow(project_replay(latest, df, "report")$identity_drift), 1L)
+  testthat::expect_identical(project_view(p), latest)
+})
