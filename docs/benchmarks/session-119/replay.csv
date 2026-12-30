@@ -1,0 +1,5 @@
+dataset,engine,accepted,pending,groups,recovery,cleaning_identical,added,lost,reassigned,evidence_cells_lost,evidence_fields_changed,queries
+janitor,rds,9584,2554,861,0,TRUE,0,0,0,0,0,0
+janitor,sqlite,9584,2554,861,0,TRUE,0,0,0,0,0,0
+stratum,rds,16548,13168,13168,0,TRUE,0,0,0,0,0,0
+stratum,sqlite,16548,13168,13168,0,TRUE,0,0,0,0,0,0
