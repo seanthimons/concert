@@ -34,7 +34,7 @@ on:
         options: [none, patch, minor, major]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-main
@@ -99,6 +99,8 @@ jobs:
     needs: gate
     if: needs.gate.outputs.release == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     env:
       GITHUB_PAT: ${{ github.token }}
