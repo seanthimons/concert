@@ -940,3 +940,88 @@ current_project_snapshot <- function(project) {
   job <- DBI::dbGetQuery(db, "SELECT * FROM jobs WHERE run_id=? AND status='advanced'", params = list(id))
   project_snapshot_receipt(project, job)
 }
+
+# Copy only closed analytical runs referenced by the backed-up catalog.
+# In-progress work stays unpublished. The source and expendable lookup cache
+# are separate, so neither can overwrite the reviewer history on restore.
+verify_project_backup_files <- function(database, directory, original, source, id) {
+  con <- open_sqlite_store(database, "local")
+  on.exit(DBI::dbDisconnect(con))
+  stopifnot(scalar_sql(con, "PRAGMA integrity_check") == "ok", !nrow(DBI::dbGetQuery(con, "PRAGMA foreign_key_check")))
+  p <- list(db = con, path = directory, source = source, id = id, pid = Sys.getpid())
+  view <- project_view(p)
+  config <- jsonlite::parse_json(view$head$settings)
+  if (!identical(config$id, id) || !identical(config$source, source)) {
+    stop("Unexpected backup project")
+  }
+  jobs <- DBI::dbGetQuery(con, "SELECT * FROM jobs WHERE status != 'building' ORDER BY run_id")
+  for (i in seq_len(nrow(jobs))) {
+    job <- jobs[i, ]
+    name <- project_run_name(job$run_id)
+    from <- file.path(original, name)
+    to <- file.path(directory, name)
+    if (!file.exists(from) || isTRUE(nzchar(Sys.readlink(from), keepNA = TRUE))) {
+      stop("Missing or linked run")
+    }
+    check_snapshot_journal(from)
+    if (!file.copy(from, to, overwrite = FALSE) || !Sys.chmod(to, "0400")) {
+      stop("Backup copy failed")
+    }
+    project_snapshot_receipt(p, job)
+  }
+  view$head$revision
+}
+
+backup_curation_project <- function(project, path) {
+  src <- project_db(project)
+  if (!dir.create(path, mode = "0700", showWarnings = FALSE)) {
+    stop("Use a fresh backup directory")
+  }
+  path <- normalizePath(path, mustWork = TRUE)
+  database <- file.path(path, "backup.sqlite")
+  dest <- DBI::dbConnect(RSQLite::SQLite(), database, synchronous = "full")
+  tryCatch(RSQLite::sqliteCopyDatabase(src, dest), finally = DBI::dbDisconnect(dest))
+  revision <- verify_project_backup_files(database, path, project$path, project$source, project$id)
+  stopifnot(!file.exists(paste0(database, "-wal")), Sys.chmod(database, "0400"))
+  info <- list(
+    version = 1L,
+    id = project$id,
+    source = project$source,
+    revision = revision,
+    sha256 = file_sha256(database)
+  )
+  manifest <- file.path(path, "manifest.json")
+  jsonlite::write_json(info, manifest, auto_unbox = TRUE)
+  stopifnot(Sys.chmod(manifest, "0400"))
+  list(manifest = manifest, sha256 = file_sha256(manifest), revision = revision)
+}
+
+restore_curation_project <- function(manifest, sha256, path, recorded_by) {
+  actor <- concert:::ledger_who(recorded_by)
+  bytes <- readBin(manifest, "raw", n = 65536L)
+  if (length(bytes) != file.size(manifest) || !identical(digest::digest(bytes, "sha256", serialize = FALSE), sha256)) {
+    stop("Backup manifest checksum mismatch")
+  }
+  info <- jsonlite::parse_json(rawToChar(bytes))
+  if (!identical(info$version, 1L)) {
+    stop("Unknown backup manifest")
+  }
+  original <- dirname(normalizePath(manifest, mustWork = TRUE))
+  if (!dir.create(path, mode = "0700", showWarnings = FALSE)) {
+    stop("Use a fresh restore directory")
+  }
+  path <- normalizePath(path, mustWork = TRUE)
+  stage <- file.path(path, ".restoring")
+  if (
+    !file.copy(file.path(original, "backup.sqlite"), stage, overwrite = FALSE) ||
+      !identical(file_sha256(stage), info$sha256) ||
+      !Sys.chmod(stage, "0600")
+  ) {
+    stop("Backup database checksum mismatch")
+  }
+  revision <- verify_project_backup_files(stage, path, original, info$source, info$id)
+  # Leave no openable state.sqlite until all copies and checks have succeeded.
+  stopifnot(identical(revision, info$revision), !file.exists(paste0(stage, "-wal")))
+  stopifnot(file.link(stage, file.path(path, "state.sqlite")), unlink(stage, expand = FALSE) == 0L)
+  open_curation_project(path, info$source, actor)
+}
