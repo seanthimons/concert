@@ -13,6 +13,7 @@ project_fixture <- function(root, env = parent.frame()) {
   data$iteration$done <- data$iteration$review_complete <- TRUE
   lock <- jsonlite::read_json(data$lock)
   lock$done <- TRUE
+  lock$versions$project <- project_stamp(view)
   jsonlite::write_json(lock, data$lock, auto_unbox = TRUE)
   data$project <- project
   data$revision <- NULL
@@ -42,6 +43,9 @@ testthat::test_that("current points only to verified completed snapshots for the
   testthat::expect_identical(finish_project_snapshot(p, b), "reconcile")
   testthat::expect_identical(current_project_snapshot(p), first)
   data$iteration$state$project_view <- edit
+  lock <- jsonlite::read_json(data$lock)
+  lock$versions$project <- project_stamp(edit)
+  jsonlite::write_json(lock, data$lock, auto_unbox = TRUE)
   data$iteration$review_complete <- FALSE
   testthat::expect_identical(finish_project_snapshot(p, make("incomplete")), "reconcile")
   testthat::expect_identical(current_project_snapshot(p), first)
@@ -71,4 +75,16 @@ testthat::test_that("tampering with a prepared run, catalog or file cannot silen
   writeBin(as.raw(1L), receipt$path)
   stopifnot(Sys.chmod(receipt$path, "0400"))
   testthat::expect_error(current_project_snapshot(p), "checksum")
+})
+
+testthat::test_that("an old result cannot be attributed to a new revision by swapping the project view", {
+  root <- withr::local_tempdir()
+  data <- project_fixture(root)
+  p <- data$project
+  lock <- jsonlite::read_json(data$lock)
+  lock$versions$project <- with_curation_project(p, getOption("concert.local_project")$stamp())
+  jsonlite::write_json(lock, data$lock, auto_unbox = TRUE)
+  data$iteration$state$project_view <- save_project_fields(p, project_view(p), list(flags = NULL), "update")
+  testthat::expect_error(do.call(prepare_project_snapshot, c(data, list(run_id = "old"))), "lock")
+  testthat::expect_equal(scalar_sql(p$db, "SELECT COUNT(*) FROM jobs"), 0L)
 })

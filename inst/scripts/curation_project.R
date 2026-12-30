@@ -899,6 +899,11 @@ save_project_fields <- function(project, view, fields, reason, df = NULL, choice
   view
 }
 
+# Publishing a run changes its pointer without changing the review.
+project_stamp <- function(view) {
+  digest::digest(list(view$id, view$head$revision, view$fields, view$records), "sha256")
+}
+
 # The application reads these callbacks once per session. Each browser keeps
 # its own expected revision, even when several sessions use this R process.
 with_curation_project <- function(project, code, accept_changed = FALSE) {
@@ -911,8 +916,7 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
       if (!identical(view$id, project$id) || !identical(view$head, store_head(project_db(project)))) {
         stop("Stale project. Replay before exporting.")
       }
-      # Publishing a run changes its pointer without changing the review.
-      digest::digest(list(view$id, view$head$revision, view$fields, view$records), "sha256")
+      project_stamp(view)
     },
     flags = project_flags,
     save = function(view, fields, reason, df = NULL, choice = NULL) {
@@ -958,6 +962,10 @@ prepare_project_snapshot <- function(project, iteration, lock, decisions, key, r
     stop("Unexpected project source")
   }
   plan <- snapshot_plan(iteration, lock, decisions, key, view$head$revision, run_id)
+  recorded <- jsonlite::parse_json(plan$runs$run_lock)$versions$project
+  if (!identical(recorded, project_stamp(view))) {
+    stop("Review changed since the run lock")
+  }
   if (!identical(plan$runs$source_sha256, view$fields$checkpoint$sha256)) {
     stop("Snapshot source changed")
   }

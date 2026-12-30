@@ -11,6 +11,9 @@ testthat::test_that("a live backup includes the WAL and exactly the committed re
   withr::defer(close_curation_project(other))
   view <- project_checkpoint(p, project_view(p), a$iteration$state$input_path, a$iteration$state$merged_chemical_tags)
   a$iteration$state$project_view <- view
+  lock <- jsonlite::read_json(a$lock)
+  lock$versions$project <- project_stamp(view)
+  jsonlite::write_json(lock, a$lock, auto_unbox = TRUE)
   job <- prepare_project_snapshot(p, a$iteration, a$lock, a$decisions, a$key, "pending")
   testthat::expect_identical(finish_project_snapshot(p, job), "reconcile")
   before <- save_project_fields(other, view, list(flags = NULL), "clear")
