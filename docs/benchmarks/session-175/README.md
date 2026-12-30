@@ -11,6 +11,12 @@ gain. Export still took the most time and space.
 [Review, storage and import probes](probes.md) · [Concurrency and recovery](recovery.md) ·
 [Snapshot publication and restoration](storage.md)
 
+To check the published tables from the repository root, run
+`Rscript --vanilla scripts/tests/test_session_report.R` with testthat and
+dplyr installed. It recomputes session times and savings from the CSVs
+and checks the reported hashes, replay counts, restores and writer races.
+Rechecking the underlying exports requires the full experiment.
+
 ## Decisions for milestone 11
 
 | Component | Recommendation | What changes the decision |
