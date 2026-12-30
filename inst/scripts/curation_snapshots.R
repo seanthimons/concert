@@ -342,7 +342,7 @@ snapshot_table_checksum <- function(con, table, records, run_id) {
     }
     column_checksums(df[batch])
   })
-  value_sha256(do.call(c, unname(hashes)))
+  value_sha256(do.call(base::c, unname(hashes)))
 }
 
 # Adding the digest column can change the order of R data-frame attributes.

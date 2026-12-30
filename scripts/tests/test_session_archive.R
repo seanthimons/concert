@@ -16,6 +16,13 @@ testthat::test_that("a verified archive reproduces the complete SQL comparison a
   testthat::expect_identical(report, compare_snapshots(a$path, restored$path))
   testthat::expect_true(file.exists(b$path))
   testthat::expect_true(check_restoration(b$path, restored$path))
+
+  # Sourcing the helper into a caller's workspace must be safe even when
+  # a timing variable has the same name as a base function.
+  store <- new.env(parent = environment())
+  sys.source("inst/scripts/curation_snapshots.R", envir = store)
+  store$c <- proc.time()
+  testthat::expect_true(store$check_restoration(b$path, restored$path))
 })
 
 testthat::test_that("view comparisons count duplicates with NULLs and check the last partial batch", {
