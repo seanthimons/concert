@@ -115,6 +115,21 @@ testthat::test_that("a stale final journal or mismatched run counts cannot be pu
   testthat::expect_false(file.exists(args$path))
 })
 
+testthat::test_that("a journal arriving during a private build blocks publication and stays intact", {
+  root <- withr::local_tempdir()
+  args <- fixture_snapshot(root, "late-journal")
+  plan <- do.call(snapshot_plan, args[setdiff(names(args), "path")])
+  wal <- paste0(args$path, ".wal")
+  contents <- charToRaw("unexamined journal")
+  build <- function(stage) {
+    build_snapshot(stage, plan)
+    writeBin(contents, wal)
+  }
+  testthat::expect_error(publish_snapshot(args$path, plan$runs$content_sha256, build), "journal")
+  testthat::expect_false(file.exists(args$path))
+  testthat::expect_identical(readBin(wal, "raw", length(contents)), contents)
+})
+
 testthat::test_that("candidate and evidence views are verified before accepting a retry", {
   root <- withr::local_tempdir()
   args <- fixture_snapshot(root, "broken-views")

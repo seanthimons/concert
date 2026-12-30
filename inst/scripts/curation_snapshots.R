@@ -433,14 +433,19 @@ build_snapshot <- function(path, plan) {
   DBI::dbExecute(db, "CHECKPOINT")
 }
 
+check_snapshot_journal <- function(path) {
+  wal <- paste0(path, ".wal")
+  if (file.exists(wal) || isTRUE(nzchar(Sys.readlink(wal), keepNA = TRUE))) {
+    stop("Unexpected snapshot journal")
+  }
+}
+
 verify_snapshot <- function(path, expected = NULL) {
   if (nzchar(Sys.readlink(path)) || bitwAnd(file.mode(path), as.octmode("222")) != 0L) {
     stop("Expected a sealed snapshot")
   }
   path <- normalizePath(path, mustWork = TRUE)
-  if (file.exists(paste0(path, ".wal"))) {
-    stop("Unexpected snapshot journal")
-  }
+  check_snapshot_journal(path)
   con <- analytical_db(path, read_only = TRUE)
   on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
   runs <- DBI::dbReadTable(con, "runs")
@@ -499,9 +504,7 @@ publish_snapshot <- function(path, expected, build) {
   if (!endsWith(path, ".duckdb")) {
     stop("Supply an explicit .duckdb path")
   }
-  if (file.exists(paste0(path, ".wal"))) {
-    stop("Unexpected snapshot journal")
-  }
+  check_snapshot_journal(path)
   if (!file.exists(path)) {
     private <- tempfile(".building-", tmpdir = parent)
     stopifnot(dir.create(private, mode = "0700"))
@@ -510,6 +513,8 @@ publish_snapshot <- function(path, expected, build) {
     build(stage)
     stopifnot(Sys.chmod(stage, "0400"))
     verified <- verify_snapshot(stage, expected)
+    # The final path may have acquired a journal during a long build.
+    check_snapshot_journal(path)
     if (suppressWarnings(file.link(stage, path))) {
       verified$path <- normalizePath(path, mustWork = TRUE)
       return(verified)
