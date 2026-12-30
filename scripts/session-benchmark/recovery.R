@@ -186,12 +186,21 @@ writer_trial <- function(root, worker, event, n) {
 }
 
 check_project_copy <- function(con, root) {
+  # sqliteCopyDatabase replaces an existing destination. Reserve every
+  # output of the drill before opening the backup or writing damaged copies.
+  root <- file.path(root, "recovery")
+  if (!dir.create(root, mode = "0700", showWarnings = FALSE)) {
+    stop("Use a fresh recovery directory")
+  }
   path <- file.path(root, "backup.sqlite")
   target <- DBI::dbConnect(RSQLite::SQLite(), path, synchronous = "full")
   tryCatch(RSQLite::sqliteCopyDatabase(con, target), finally = DBI::dbDisconnect(target))
   copy <- open_trial_db(path, "project")
-  on.exit(DBI::dbDisconnect(copy))
-  stopifnot(identical(trial_history(copy), trial_history(con)), scalar_sql(copy, "PRAGMA integrity_check") == "ok")
+  tryCatch(
+    stopifnot(identical(trial_history(copy), trial_history(con)), scalar_sql(copy, "PRAGMA integrity_check") == "ok"),
+    finally = DBI::dbDisconnect(copy)
+  )
+  stopifnot(!file.exists(paste0(path, "-wal")))
   damaged <- file.path(root, "damaged.sqlite")
   stopifnot(file.copy(path, damaged))
   bad <- open_trial_db(damaged, "project")

@@ -76,6 +76,12 @@ byte-identical and created no main file. If a creator dies, keep its
 reservation and [matching journals](https://sqlite.org/howtocorrupt.html)
 for investigation. Use a different directory for fresh work.
 
+A repeat of the backup experiment could replace its previous backup
+before failing on another existing output. The recovery drill now reserves
+a new directory before it starts. It closes the verified backup and checks
+for a leftover WAL before copying bytes to simulate damage. Retrying after
+another decision left the first backup's hash and history unchanged.
+
 Use one direct name for the writable file. In a separate trial, creating a
 database through a dangling symbolic link created the link target. Opening
 two hard links to a closed database also succeeded. [SQLite describes the
