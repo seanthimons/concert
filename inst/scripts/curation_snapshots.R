@@ -302,15 +302,17 @@ snapshot_lock <- function(iteration, lock, decisions) {
   }
   paths <- file.path(dirname(normalizePath(decisions, mustWork = TRUE)), names(files))
   required <- c(decisions, iteration$state$input_path)
+  positions <- match(normalizePath(required, mustWork = TRUE), normalizePath(paths, mustWork = FALSE))
   if (
     length(required) != 2L ||
       !all(file.exists(paths)) ||
-      !all(normalizePath(required, mustWork = TRUE) %in% normalizePath(paths)) ||
+      anyNA(positions) ||
       !all(vapply(paths, file_sha256, character(1)) == files)
   ) {
     stop("Files changed since the run lock")
   }
-  text
+  # A later run can replace the input while we project this iteration.
+  list(text = text, source_sha256 = files[[positions[2L]]])
 }
 
 # Hash typed columns individually so checking a large frame never requires
@@ -359,7 +361,7 @@ snapshot_plan <- function(iteration, lock, decisions, key, revision, run_id) {
     revision >= 0,
     as.integer(revision) == revision
   )
-  text <- snapshot_lock(iteration, lock, decisions)
+  verified <- snapshot_lock(iteration, lock, decisions)
   tables <- snapshot_tables(iteration, key)
   checks <- data.frame(
     run_id = run_id,
@@ -374,9 +376,9 @@ snapshot_plan <- function(iteration, lock, decisions, key, revision, run_id) {
     decision_revision = as.integer(revision),
     done = iteration$done,
     review_complete = isTRUE(iteration$review_complete),
-    run_lock = text,
+    run_lock = verified$text,
     source_key_column = key,
-    source_sha256 = file_sha256(iteration$state$input_path),
+    source_sha256 = verified$source_sha256,
     lookup_columns = as.character(jsonlite::toJSON(concert::find_dtxsid_cols(original))),
     evidence_columns = as.character(jsonlite::toJSON(concert:::identity_evidence_columns(original))),
     row_count = nrow(original),

@@ -130,6 +130,24 @@ testthat::test_that("a journal arriving during a private build blocks publicatio
   testthat::expect_identical(readBin(wal, "raw", length(contents)), contents)
 })
 
+testthat::test_that("the recorded input checksum always belongs to the verified run lock", {
+  root <- withr::local_tempdir()
+  args <- fixture_snapshot(root, "source-change")
+  input <- args$iteration$state$input_path
+  original <- file_sha256(input)
+  store <- new.env(parent = environment())
+  sys.source("inst/scripts/curation_snapshots.R", envir = store)
+  # Simulate the next run replacing its input after the lock check.
+  store$snapshot_tables <- function(iteration, key) {
+    writeLines("next input", input)
+    snapshot_tables(iteration, key)
+  }
+  plan <- do.call(store$snapshot_plan, args[setdiff(names(args), "path")])
+  testthat::expect_identical(plan$runs$source_sha256, original)
+  testthat::expect_error(do.call(write_run_snapshot, args), "Files changed")
+  testthat::expect_false(file.exists(args$path))
+})
+
 testthat::test_that("candidate and evidence views are verified before accepting a retry", {
   root <- withr::local_tempdir()
   args <- fixture_snapshot(root, "broken-views")
