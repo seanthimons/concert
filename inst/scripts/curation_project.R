@@ -27,6 +27,7 @@ sqlite_write <- function(con, expr) {
 }
 
 open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
+  version <- if (kind == "local") 2L else 1L
   id <- switch(kind, cache = 17501L, project = 17502L, local = 11901L, stop("Unexpected database type"))
   if (kind == "cache" && (getRversion() < "4.5.0" || !"zstd" %in% names(extSoftVersion()))) {
     stop("SQLite lookup blocks require R with Zstandard support")
@@ -70,7 +71,7 @@ open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
     stopifnot(scalar_sql(con, "PRAGMA journal_mode = WAL") == "wal")
     sqlite_write(con, {
       DBI::dbExecute(con, sprintf("PRAGMA application_id = %d", id))
-      DBI::dbExecute(con, "PRAGMA user_version = 1")
+      DBI::dbExecute(con, sprintf("PRAGMA user_version = %d", version))
       if (kind == "cache") {
         create_lookup_tables(con)
       } else {
@@ -84,7 +85,7 @@ open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
   }
   stopifnot(
     scalar_sql(con, "PRAGMA application_id") == id,
-    scalar_sql(con, "PRAGMA user_version") == 1L,
+    scalar_sql(con, "PRAGMA user_version") == version,
     scalar_sql(con, "PRAGMA journal_mode") == "wal",
     scalar_sql(con, "PRAGMA synchronous") == 2L,
     scalar_sql(con, "PRAGMA foreign_keys") == 1L,
@@ -283,13 +284,28 @@ create_project_tables <- function(con) {
 }
 
 store_head <- function(con) {
-  state <- DBI::dbGetQuery(
-    con,
-    "SELECT revision, run, checkpoint, settings FROM project
+  sql <- "SELECT revision, run, checkpoint, settings FROM project
      WHERE id=1 AND checkpoint=revision AND revision=(SELECT coalesce(max(revision), 0) FROM events)"
-  )
+  local <- scalar_sql(con, "PRAGMA application_id") == 11901L
+  if (local) {
+    # Check the current pointer in the same read as the revision. An old
+    # completed run can remain current across any number of subsequent edits.
+    sql <- paste(
+      sql,
+      "AND (run='initial' OR EXISTS (
+      SELECT 1 FROM jobs WHERE run_id=project.run AND status='advanced' AND revision<=project.revision))
+      AND NOT EXISTS (SELECT 1 FROM jobs WHERE prior=project.run AND status='advanced')"
+    )
+  }
+  state <- DBI::dbGetQuery(con, sql)
   if (nrow(state) != 1L) {
     stop("Incomplete history")
+  }
+  if (local) {
+    config <- jsonlite::parse_json(state$settings)
+    if (!identical(config$checksum, event_checksum(0L, config$id, config$source, ""))) {
+      stop("Project settings mismatch")
+    }
   }
   state
 }
@@ -340,8 +356,8 @@ stage_choice <- function(con, previous, request, payload, hash) {
   }
   changed <- DBI::dbExecute(
     con,
-    "UPDATE project SET revision=?, checkpoint=? WHERE id=1 AND revision=? AND run=?",
-    params = list(rev, rev, previous$revision, previous$run)
+    "UPDATE project SET revision=?, checkpoint=? WHERE id=1 AND revision=? AND run=? AND settings=?",
+    params = list(rev, rev, previous$revision, previous$run, previous$settings)
   )
   if (changed != 1L) {
     stop("Stale edit. Reload the current evidence.")
@@ -380,19 +396,24 @@ create_run_catalog <- function(db) {
     "CREATE TABLE jobs (
     run_id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, prior TEXT NOT NULL, revision INTEGER NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('building','advanced','reconcile')),
-    sha256 TEXT, CHECK((status='building') = (sha256 IS NULL))
+    sha256 TEXT, content TEXT, CHECK((status='building') = (sha256 IS NULL))
   ) STRICT"
   )
+  DBI::dbExecute(db, "CREATE UNIQUE INDEX run_successor ON jobs(prior) WHERE status='advanced'")
 }
 
-start_run_job <- function(db, id, path) {
+start_run_job <- function(db, id, path, expected = NULL, content = NA_character_) {
   sqlite_write(db, {
+    head <- store_head(db)
+    if (!is.null(expected) && !identical(head, expected)) {
+      stop("Stale project revision")
+    }
     DBI::dbExecute(
       db,
-      "INSERT INTO jobs SELECT ?, ?, run, revision, 'building', NULL FROM project WHERE id=1",
-      params = list(id, path)
+      "INSERT INTO jobs SELECT ?, ?, run, revision, 'building', NULL, ? FROM project WHERE id=1",
+      params = list(id, path, content)
     )
-    store_head(db)$revision
+    head$revision
   })
 }
 
@@ -402,14 +423,23 @@ register_run_snapshot <- function(db, receipt) {
   if (!identical(checked, receipt)) {
     stop("Snapshot receipt changed")
   }
+  path <- checked$path
+  local <- scalar_sql(db, "PRAGMA application_id") == 11901L
+  if (local) {
+    name <- project_run_name(checked$run_id)
+    if (!identical(path, file.path(dirname(DBI::dbGetInfo(db)$dbname), name))) {
+      stop("Unexpected run path")
+    }
+    path <- name
+  }
   sqlite_write(db, {
     verify_store_head(db)
     job <- DBI::dbGetQuery(
       db,
       "SELECT * FROM jobs WHERE run_id=? AND path=? AND revision=?",
-      params = list(checked$run_id, checked$path, checked$revision)
+      params = list(checked$run_id, path, checked$revision)
     )
-    if (nrow(job) != 1L) {
+    if (nrow(job) != 1L || (local && !identical(job$content, checked$content))) {
       stop("Unexpected job")
     }
     status <- job$status
@@ -456,10 +486,7 @@ open_curation_project <- function(path, source, recorded_by, create = FALSE) {
   ready <- FALSE
   on.exit(if (!ready) DBI::dbDisconnect(con))
   config <- jsonlite::parse_json(store_head(con)$settings)
-  if (
-    !identical(config$source, source) ||
-      !identical(config$checksum, event_checksum(0L, config$id, source, ""))
-  ) {
+  if (!identical(config$source, source)) {
     stop("Project source or settings mismatch")
   }
   project <- list(db = con, path = path, id = config$id, source = source, actor = actor, pid = Sys.getpid())
@@ -841,4 +868,75 @@ harmonize_project <- function(project, state, ...) {
   settings <- state$project_view$fields
   maps <- settings[intersect(names(settings), c("unit_map", "corrections", "media_map"))]
   do.call(concert::stage_harmonize, c(list(state = state, harmonize = TRUE), maps, list(...)))
+}
+
+# Source curation_snapshots.R into the same environment for these operations.
+# Catalog names are relative so a verified backup is independent of its origin.
+project_run_name <- function(id) {
+  if (!is.character(id) || length(id) != 1L || is.na(id) || !grepl("^[A-Za-z0-9_-]+$", id) || id == "initial") {
+    stop("Invalid run id")
+  }
+  paste0("run-", id, ".duckdb")
+}
+
+prepare_project_snapshot <- function(project, iteration, lock, decisions, key, run_id = project_request()) {
+  name <- project_run_name(run_id)
+  view <- iteration$state$project_view
+  if (!identical(view, project_view(project))) {
+    stop("Stale project revision")
+  }
+  if (!identical(basename(iteration$state$input_path), project$source)) {
+    stop("Unexpected project source")
+  }
+  plan <- snapshot_plan(iteration, lock, decisions, key, view$head$revision, run_id)
+  if (!identical(plan$runs$source_sha256, view$fields$checkpoint$sha256)) {
+    stop("Snapshot source changed")
+  }
+  start_run_job(project_db(project), run_id, name, view$head, plan$runs$content_sha256)
+  list(id = project$id, plan = plan)
+}
+
+# All DuckDB work is outside the SQLite writer lock. A retry can finish
+# registration after a worker exits between publishing and recording the file.
+finish_project_snapshot <- function(project, job) {
+  if (!identical(job$id, project$id)) {
+    stop("Unexpected project job")
+  }
+  plan <- job$plan
+  path <- file.path(project$path, project_run_name(plan$runs$run_id))
+  receipt <- publish_snapshot(path, plan$runs$content_sha256, function(stage) build_snapshot(stage, plan))
+  register_run_snapshot(project_db(project), receipt)
+}
+
+project_snapshot_receipt <- function(project, job) {
+  if (nrow(job) != 1L || !identical(job$path, project_run_name(job$run_id))) {
+    stop("Invalid run pointer")
+  }
+  path <- file.path(project$path, job$path)
+  if (!file.exists(path)) {
+    stop("Missing published run")
+  }
+  if (!identical(file_sha256(path), job$sha256)) {
+    stop("Published run checksum mismatch")
+  }
+  receipt <- verify_snapshot(path, job$content)
+  if (
+    !identical(receipt$run_id, job$run_id) ||
+      !identical(receipt$revision, job$revision) ||
+      !identical(receipt$sha256, job$sha256) ||
+      (job$status == "advanced" && !snapshot_eligible(receipt))
+  ) {
+    stop("Invalid published run")
+  }
+  receipt
+}
+
+current_project_snapshot <- function(project) {
+  db <- project_db(project)
+  id <- store_head(db)$run
+  if (id == "initial") {
+    return(NULL)
+  }
+  job <- DBI::dbGetQuery(db, "SELECT * FROM jobs WHERE run_id=? AND status='advanced'", params = list(id))
+  project_snapshot_receipt(project, job)
 }
