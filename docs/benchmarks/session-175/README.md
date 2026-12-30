@@ -168,10 +168,10 @@ required recovery. No request reached a live service.
 
 | Dataset | Lookup | First review (s) | Iteration (s) | With persistence (s) | CPU (s) | Peak MiB | Seed import (s) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Chemical Janitor | RDS | 10.64 | 17.09 | 19.17 | 34.93 | 1,087 | — |
-| Chemical Janitor | SQLite | 10.66 | 17.12 | 19.27 | 34.97 | 1,144 | 4.34 |
-| Stratum | RDS | 27.51 | 46.84 | 54.31 | 71.96 | 1,310 | — |
-| Stratum | SQLite | 26.76 | 45.70 | 53.65 | 72.77 | 1,404 | 4.05 |
+| Chemical Janitor | RDS | 11.55 | 17.75 | 19.97 | 35.81 | 1,092 | — |
+| Chemical Janitor | SQLite | 10.69 | 17.38 | 19.81 | 34.01 | 1,115 | 4.45 |
+| Stratum | RDS | 28.08 | 48.99 | 56.52 | 75.29 | 1,311 | — |
+| Stratum | SQLite | 27.88 | 47.99 | 55.35 | 71.37 | 1,377 | 4.12 |
 
 Each row summarizes three fresh processes with a copied response seed.
 The first measurement ends when review tables have been written. The
@@ -179,7 +179,9 @@ iteration includes harmonization, grouped review, both deferrals and shadow
 reports. Persistence adds the gzip RDS checkpoint. CPU covers this full
 interval and can exceed elapsed time. Peak is the largest process high-water
 mark through persistence. The one-time SQLite seed import is separate.
-The changes in median elapsed time were under a second for each dataset.
+The RDS runs used v0.7.6. The SQLite runs used the corrected evidence
+checks at `e2a6709`. Median time through persistence fell by 0.16 s on
+Janitor and 1.17 s on Stratum. The ranges overlapped for both datasets.
 
 The [replay check](../../../scripts/session-benchmark/replay.R) compared
 every returned value, including every state field except the relocated
