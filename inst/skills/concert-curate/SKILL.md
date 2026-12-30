@@ -7,7 +7,7 @@ description: Curate chemical names, CAS numbers and measurements headlessly with
 
 ## Pipeline inputs and targets
 
-For an existing curation, start here. For a new dataset, follow Setup and Loop, then return here. Keep dataset decisions in `decisions.R` and the identity ledger. Leave package code unchanged.
+For an existing curation, start here. For a new dataset, follow Setup and Loop, then return here. Keep dataset decisions in `decisions.R` and the identity ledger unless using an [explicit local project](#optional-local-review-projects). Leave package code unchanged.
 
 1. From the curation working directory, run `CONCERT_SKIP_INSTALL=1 Rscript <runner> check <out_dir>/decisions.R` with the project's installed package. If the run used a separate output directory, pass `--out-dir <dir>` and read the results there. Exit 0 means current and done. Exit 3 means rerun the loop. On any other error, diagnose it before continuing. Check that the required output exists.
 2. For identity joins, read **`<out_dir>/mapping.csv`** as text. Keep `original_row_id` and the split key `multi_analyte_part_index` when present. Verify join cardinality. Use `dtxsid` as the accepted ID. Preserve blanks, reviewed `wqx_name`, flags and blockers. Never fill a blank from lookup candidates.
@@ -15,6 +15,119 @@ For an existing curation, start here. For a new dataset, follow Setup and Loop, 
 4. In `_targets.R`, follow “Using CONCERT with targets” in `vignette("headless-curation", package = "concert")`. Run `concert::curate_iterate(decisions_path, check_lock = TRUE)` inside a `format = "file"` target with `cue = targets::tar_cue(mode = "always")`. Require `current`, `done` and an existing file. Read the file in a downstream target. Keep review outside `tar_make()`.
 
 If a file is missing or stale, regenerate it with the loop. Never parse Excel sheets to build a mapping or as a fallback. Reserve the workbook for human review and Shiny restore.
+
+## Optional local review projects
+
+Use this workflow when Shiny and headless reviewers need the same decisions. The project is opt-in. Ordinary runs keep the existing JSONL workflow, lookup cache and workbook writer. Keep the original input, recipe, references and ledger for rollback.
+
+### Create or reopen a review
+
+Use a trusted private directory on one machine with local file locking and hard links. Avoid network drives and synced folders. RSQLite must report a SQLite library of at least 3.51.3. Install RSQLite and withr separately if needed. Only open trusted projects and backups. They contain typed R data and may contain identifying review notes.
+
+Set `input_path` to the actual input file, `recorded_by` to the reviewer's name and `project_dir` to a fresh directory under an existing private parent. Reuse that path and the same source filename on later runs. Each process opens its own connection. Use one project and reviewer per Shiny process. Browser sessions in that process share the reviewer name.
+
+```r
+store <- new.env()
+for (file in c("curation_snapshots.R", "curation_project.R")) {
+  sys.source(system.file("scripts", file, package = "concert", mustWork = TRUE), envir = store)
+}
+
+in_review_project <- function(run, create = FALSE, accept_changed = FALSE) {
+  p <- store$open_curation_project(project_dir, basename(input_path), recorded_by, create)
+  on.exit(store$close_curation_project(p))
+  store$with_curation_project(p, run(p), accept_changed = accept_changed)
+}
+```
+
+### Run a headless review
+
+Set `decisions_path` to a trusted working copy of the recipe with the same input and tags. Set `out_dir` to a fresh review directory separate from any existing ledger workspace. Keep automatic suggestion acceptance off and supply review edits through the project. Use `create = TRUE` once, then omit it.
+
+```r
+iteration <- in_review_project(function(p) {
+  concert::curate_iterate(decisions_path, out_dir = out_dir)
+}, create = TRUE)
+```
+
+Wrap `curate_headless()` the same way for a one-off export. For freshness checks, rerun the wrapper with `check_lock = TRUE` inside `curate_iterate()` and the original run flags. Require both `current` and `done` before consuming final files. Use separate output paths for concurrent runs. If a crash leaves a busy directory, preserve it for inspection and run in a fresh one.
+
+### Review in Shiny
+
+```r
+in_review_project(function(p) concert::run_app(host = "127.0.0.1"))
+```
+
+Upload the same source, apply the same tags and run curation. The app replays saved decisions against the current evidence. It checks for committed revisions every second. If another reviewer saves first, reload and check the evidence before editing again. An input or tag change requires explicit review. For an intentional update, make a backup and use `accept_changed = TRUE` for that headless run only. Scope checks and evidence drift still apply. The upload limit stays at 50 MiB.
+
+### Exchange decisions
+
+For migration, start from a reviewed iteration and a separate fresh project. Keep the original ledger and recipe unchanged. In the working recipe remove separate identity decisions, ledger paths, review picks, overrides, flags, review evidence and candidate validation inputs. The importer handles identity decisions and reviewed row flags. Reconcile other edits explicitly before switching workflows.
+
+Inside `in_review_project(function(p) { ... })`, set `previous` to the trusted prior iteration and `ledger` to its JSONL path or legacy list. Register the source and tags, replay the ledger against the original decision input and verify the result on a new run. For legacy flags, pass the exact reviewed table as `flags`.
+
+```r
+s <- previous$state
+v <- store$project_checkpoint(p, store$project_view(p), input_path, s$tag_map)
+if (!is.null(flags)) v <- store$import_project_flags(p, v, s, flags)
+v <- store$import_project_decisions(p, v, s$identity_decision_input, ledger)
+store$export_project_decisions(p, fresh_jsonl_path)
+```
+
+JSONL carries the identity history. Keep a project backup for flags, working maps, settings and published runs. Check accepted IDs, pending rows and evidence against the original review before retiring any workflow. To roll back, reopen the untouched ledger workspace without the wrapper. Export and reconcile any newer decisions first.
+
+For an individual choice, prepare `event <- store$project_decision(p, v, df, choice)` against the current decision input. Save with `store$commit_project_event(p, event)`. Retry an uncertain save with that same event, including its request ID. A stale edit needs a fresh review. Use `store$project_replay(v, df, "report")` to inspect drift. Reconfirm only after review with `store$reconfirm_project_decision(p, v, df, drift_row, note)` and commit the returned event.
+
+### Publish and back up a project
+
+Set `key` to a stable, unique, nonblank source column and `backup_dir` to a fresh directory. Run after curation. The analytical step builds and checks a closed DuckDB file outside the SQLite write transaction. A changed revision, unresolved review or late result stays available for reconciliation. Only a verified, complete run can advance the current pointer.
+
+```r
+run_id <- store$project_request()
+status <- in_review_project(function(p) {
+  job <- store$prepare_project_snapshot(
+    p, iteration, file.path(out_dir, "run_lock.json"), decisions_path, key, run_id
+  )
+  store$finish_project_snapshot(p, job)
+})
+receipt <- in_review_project(function(p) store$backup_curation_project(p, backup_dir, archive = TRUE))
+```
+
+Use `in_review_project(store$current_project_snapshot)` to retrieve the current receipt. Check the run lock separately for freshness. If publication stops, retry with the same run ID, inputs and revision. A backup can also be made before publication. It copies committed SQLite state online and packs all sealed runs into Zstandard Parquet. Omit `archive = TRUE` for exact DuckDB file copies. Keep the manifest SHA-256 separately. Leave the database, WAL and shared memory files together. Copying a live main file alone can lose decisions.
+
+### Restore a separate copy
+
+Choose a fresh `restore_dir`. The restore verifies the manifest, database and analytical contents before exposing the new project. Rebuilt DuckDB files can have different physical layouts. Check the review before pointing later sessions at the restored path.
+
+```r
+restored <- store$restore_curation_project(receipt$manifest, receipt$sha256, restore_dir, recorded_by)
+store$project_view(restored)$head
+```
+
+Close the inspection connection with `store$close_curation_project(restored)`. Retain the input, recipe, external files, reports and any nested RDS checkpoints separately. Backups exclude temporary work and the disposable lookup cache.
+
+### Optional lookup storage and faster Excel export
+
+Keep RDS for ordinary chemical lookups. For a large, frequently updated cache, use a separate private SQLite path and R 4.5 or newer with Zstandard. Start with an empty cache by passing `create = TRUE` once. Switching does not import RDS answers. Wrap only calls that should use that store.
+
+```r
+with_indexed_lookups <- function(run, create = FALSE) {
+  db <- store$open_sqlite_store(lookup_path, "cache", create)
+  on.exit(DBI::dbDisconnect(db))
+  store$with_lookup_store(db, run(), allow_bypass = FALSE)
+}
+```
+
+For example, use `with_indexed_lookups(function() in_review_project(function(p) concert::run_app()), create = TRUE)`. The normal cache opt-out still applies. The strict example stops on store failure. The helper's default permits a warning and a fresh lookup. Keep the cache separate from project history.
+
+For the large workbook benchmark, load the optional writer once before starting the app. It requires writexl 2.0.1, Rcpp, a C++17 compiler with OpenMP and the minizip and zlib development libraries. Allocate up to four threads per process. Allow room for multiple simultaneous users. Unsupported sheets use the ordinary writer.
+
+```r
+sys.source(system.file("scripts", "parallel_workbook.R", package = "concert", mustWork = TRUE), envir = store)
+writer <- store$parallel_workbook_writer(threads = 4L)
+withr::with_options(list(concert.xlsx_writer = writer), {
+  in_review_project(function(p) concert::run_app(host = "127.0.0.1"))
+})
+```
 
 ## Optional read-only DuckDB snapshots
 

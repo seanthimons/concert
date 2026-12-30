@@ -296,6 +296,12 @@ To query a run or compare two runs in SQL, save an
 [optional read-only DuckDB snapshot](inst/skills/concert-curate/SKILL.md#optional-read-only-duckdb-snapshots)
 at an explicit path. The decision ledger stays unchanged.
 
+To share review decisions between Shiny and headless runs, use an
+[optional local SQLite project](inst/skills/concert-curate/SKILL.md#optional-local-review-projects).
+The guide covers migration from JSONL, verified backups with compressed
+Parquet archives and the optional parallel Excel writer. Existing workflows
+keep their current storage unless you opt in.
+
 See the [working example for `_targets.R`](vignettes/headless-curation.Rmd#using-concert-with-targets)
 and the [guide to review evidence](vignettes/headless-curation.Rmd#review-evidence-and-accepted-identities).
 
