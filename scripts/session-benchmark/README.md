@@ -1,8 +1,11 @@
 # Reproduce the session benchmark
 
 Run from the repository root. [Issue 175](https://github.com/seanthimons/concert/issues/175)
-compares installed builds. The SQLite bindings and project catalog exist only
-in these experiments. No command migrates an application, a project or a user cache.
+compares installed builds. Its original SQLite bindings were experimental.
+[Issue 119](https://github.com/seanthimons/concert/issues/119) measures the
+[combined local project](../../docs/benchmarks/session-119/methods.md)
+using the installed Shiny and headless integrations. These benchmark commands
+operate only on disposable fixtures.
 See the [session results and recommendations](../../docs/benchmarks/session-175/README.md),
 [review, cache, query and import measurements](../../docs/benchmarks/session-175/probes.md)
 and [snapshot costs and restoration checks](../../docs/benchmarks/session-175/storage.md).
