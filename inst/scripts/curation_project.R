@@ -523,11 +523,78 @@ project_view <- function(project) {
     }
     if (!is.null(event$fields)) {
       changes <- unpack_settings(event$fields)
+      if (!event$action %in% c("checkpoint", "import")) {
+        validate_project_fields(changes)
+      }
       fields[names(changes)] <- changes
     }
   }
   records <- as.character(unlist(lapply(events, "[[", "records"), use.names = FALSE))
   list(id = project$id, head = log$head, fields = fields, records = records)
+}
+
+# Do not commit executable overrides or unusable mappings. Reuse the
+# release's own evidence, validation and override contracts.
+validate_project_fields <- function(fields) {
+  allowed <- c(
+    "flags",
+    "review_overrides",
+    "review_decision_evidence",
+    "candidate_validation",
+    "unit_map",
+    "corrections",
+    "media_map"
+  )
+  if (
+    !is.list(fields) ||
+      anyDuplicated(names(fields)) ||
+      (length(fields) && is.null(names(fields))) ||
+      !all(names(fields) %in% allowed)
+  ) {
+    stop("Unsupported project setting")
+  }
+  required <- list(
+    flags = c("original_row_id", "row_flag", "row_flag_reason"),
+    unit_map = c("from_unit", "to_unit", "multiplier"),
+    corrections = c("pattern", "replacement"),
+    media_map = c("term", "canonical")
+  )
+  for (field in intersect(names(required), names(fields))) {
+    value <- fields[[field]]
+    if (is.null(value)) {
+      next
+    }
+    if (
+      !is.data.frame(value) ||
+        anyDuplicated(names(value)) ||
+        !all(required[[field]] %in% names(value)) ||
+        !all(vapply(value, is.atomic, logical(1)))
+    ) {
+      stop("Invalid project table: ", field)
+    }
+  }
+  flags <- fields$flags
+  if (!is.null(flags)) {
+    keys <- setdiff(names(flags), c("row_flag", "row_flag_reason"))
+    if (
+      length(keys) < 2L ||
+        anyNA(flags$original_row_id) ||
+        any(!flags$row_flag %in% concert:::valid_row_flags()) ||
+        anyDuplicated(flags[keys])
+    ) {
+      stop("Invalid project flag scope or value")
+    }
+  }
+  if (!is.null(fields$review_overrides)) {
+    concert:::validate_review_override_spec(fields$review_overrides)
+  }
+  if (!is.null(fields$review_decision_evidence)) {
+    concert:::validate_review_evidence(fields$review_decision_evidence)
+  }
+  if (!is.null(fields$candidate_validation)) {
+    concert:::normalize_review_validation(fields$candidate_validation)
+  }
+  invisible(TRUE)
 }
 
 # Prepare once. A retry uses exactly these bytes and the original base revision.
@@ -553,6 +620,9 @@ project_event <- function(project, view, action, reason, request, fields = NULL,
     recorded_at = concert:::ledger_now()
   )
   if (length(fields)) {
+    if (!action %in% c("checkpoint", "import")) {
+      validate_project_fields(fields)
+    }
     event$fields <- pack_settings(fields)
   }
   if (length(records)) {
@@ -812,22 +882,8 @@ save_project_fields <- function(project, view, fields, reason, df = NULL, choice
   if (is.null(view$fields$checkpoint)) {
     stop("Run curation before saving project changes")
   }
-  allowed <- c(
-    "flags",
-    "review_overrides",
-    "review_decision_evidence",
-    "candidate_validation",
-    "unit_map",
-    "corrections",
-    "media_map"
-  )
-  if (
-    !is.list(fields) ||
-      anyDuplicated(names(fields)) ||
-      (length(fields) && is.null(names(fields))) ||
-      !all(names(fields) %in% allowed)
-  ) {
-    stop("Unsupported project setting")
+  if (!is.list(fields) || (!length(fields) && is.null(choice))) {
+    stop("Missing project changes")
   }
   event <- if (!is.null(choice)) {
     project_decision(project, view, df, choice, request, fields)

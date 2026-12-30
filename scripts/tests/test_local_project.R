@@ -157,3 +157,26 @@ testthat::test_that("reconfirmation requires the exact drift that the reviewer i
   testthat::expect_identical(project_choices(latest)[[1]]$recorded_by, "reviewer")
   testthat::expect_equal(NROW(project_replay(latest, df, "report")$identity_drift), 0L)
 })
+
+testthat::test_that("bad configuration cannot poison the next replay", {
+  root <- withr::local_tempdir()
+  p <- local_project(root)
+  view <- project_checkpoint(p, project_view(p), fixture_input(root), list(chemical = "Name"))
+  malformed <- list(
+    list(flags = data.frame(original_row_id = 1L, row_flag = "FOLLOW-UP", row_flag_reason = "incomplete")),
+    list(flags = data.frame(original_row_id = 1L, chemical = "Sample", row_flag = "unknown", row_flag_reason = "")),
+    list(unit_map = list(from_unit = "invalid")),
+    list(corrections = data.frame(pattern = "invalid")),
+    list(media_map = data.frame(term = "invalid")),
+    list(review_decision_evidence = list(schema_version = -1L)),
+    list(review_overrides = function(df) df)
+  )
+  for (bad in malformed) {
+    testthat::expect_error(save_project_fields(p, view, bad, "reject malformed setting"))
+    testthat::expect_identical(project_view(p), view)
+  }
+  DBI::dbExecute(p$db, "UPDATE project SET settings='{}'")
+  testthat::expect_error(project_view(p), "settings")
+  testthat::expect_error(save_project_fields(p, view, list(flags = NULL), "bad settings"), "settings")
+  testthat::expect_equal(scalar_sql(p$db, "SELECT COUNT(*) FROM events"), 1L)
+})
