@@ -1,4 +1,4 @@
-"""Run one Linux session profile per R process. Use a new directory per replicate."""
+"""Profile Linux sessions or snapshot operations with private scratch space."""
 import argparse
 import csv
 import hashlib
@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 import zipfile
 
@@ -24,7 +25,7 @@ def footprint(root, pid):
             try:
                 stat = (Path(base) / name).stat()
                 sizes[stat.st_dev, stat.st_ino] = stat.st_blocks * 512
-                if name.endswith(".sqlite-wal"):
+                if name.endswith((".sqlite-wal", ".wal")):
                     wal_bytes += stat.st_size
             except (FileNotFoundError, PermissionError):
                 continue
@@ -60,33 +61,43 @@ def memory(path, key):
     return 0
 
 
+def observe(command, root, tmpdir, limit, log=None):
+    env = dict(os.environ, TMPDIR=str(tmpdir), OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+    for key in ("ctx_api_key", "CTX_API_KEY"):
+        env.pop(key, None)
+    points = []
+    scratch = 0
+    failure = ""
+    with subprocess.Popen(command, stdout=log, stderr=log, env=env) as child:
+        while child.poll() is None:
+            try:
+                rss = memory(f"/proc/{child.pid}/status", "VmRSS")
+            except (FileNotFoundError, PermissionError):
+                break
+            disk, wal = footprint(root, child.pid)
+            points.append((time.time(), rss, disk, wal))
+            if tmpdir != root:
+                scratch = max(scratch, footprint(tmpdir, child.pid)[0])
+            if rss > limit or memory("/proc/meminfo", "MemAvailable") < 2048:
+                failure = "memory guard"
+            if shutil.disk_usage(tmpdir).free < 4 * 1024**3:
+                failure = "disk guard"
+            if failure:
+                child.kill()
+                break
+            time.sleep(0.1)
+    if not points:
+        raise SystemExit(f"No resource samples. Child exit code {child.returncode}")
+    return child.returncode, points, failure, scratch
+
+
 def profile(root, mode, rows, phase, limit, cache="rds"):
     if phase not in ("cold", "warm", "append"):
         raise ValueError(f"Unknown session phase {phase!r}")
     timings = root / (phase + ".tsv")
     command = ["Rscript", "--vanilla", "scripts/session-benchmark/run.R", str(root), mode, str(rows), phase, cache]
-    env = dict(os.environ, TMPDIR=str(root), OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
-    for key in ("ctx_api_key", "CTX_API_KEY"):
-        env.pop(key, None)
-    points = []
-    failure = ""
     with (root / (phase + ".log")).open("x") as log:
-        with subprocess.Popen(command, stdout=log, stderr=log, env=env) as child:
-            while child.poll() is None:
-                try:
-                    rss = memory(f"/proc/{child.pid}/status", "VmRSS")
-                except (FileNotFoundError, PermissionError):
-                    break
-                disk, wal = footprint(root, child.pid)
-                points.append((time.time(), rss, disk, wal))
-                if rss > limit or memory("/proc/meminfo", "MemAvailable") < 2048:
-                    failure = "memory guard"
-                if shutil.disk_usage(root).free < 4 * 1024**3:
-                    failure = "disk guard"
-                if failure:
-                    child.kill()
-                    break
-                time.sleep(0.1)
+        code, points, failure, _ = observe(command, root, root, limit, log)
     end = time.time()
     with (root / (phase + ".samples")).open("x") as out:
         csv.writer(out).writerows(points)
@@ -110,7 +121,7 @@ def profile(root, mode, rows, phase, limit, cache="rds"):
                       "ok" if finish else (failure or "error")]
             writer.writerow(record)
             print(*record, flush=True)
-    if child.returncode:
+    if code or failure:
         raise SystemExit(f"{failure or 'R failed'} during {phase}. See {root}/{phase}.log")
     workbook = root / "session.xlsx"
     verify_workbook(workbook, rows + (100 if phase == "append" else 0))
@@ -124,20 +135,67 @@ def profile(root, mode, rows, phase, limit, cache="rds"):
         json.dump(receipt, out)
 
 
+def retention(root, stage, rows, trial, limit):
+    """Use one child per invocation so Linux reports the peak for this operation."""
+    import resource
+
+    prepared = root.parent / f"{root.name}-prepare.csv"
+    receipt = prepared if stage == "prepare" else root / f"resources-{stage}-{trial}.csv"
+    if receipt.exists() or (stage == "prepare" and root.exists()):
+        raise FileExistsError(receipt if receipt.exists() else root)
+    if stage != "prepare":
+        (root / "iteration.rds").stat()
+        previous = "prepare" if stage == "publish" else "publish"
+        source = prepared if previous == "prepare" else root / f"resources-publish-{trial}.csv"
+        with source.open(newline="") as saved:
+            records = list(csv.DictReader(saved))
+        expected = dict(stage=previous, rows=str(rows), exit="0", reason="")
+        if previous == "publish":
+            expected["trial"] = str(trial)
+        if len(records) != 1 or any(records[0].get(key) != val for key, val in expected.items()):
+            raise ValueError(f"Expected a successful {previous} for {rows} rows in {source}")
+    command = ["Rscript", "--vanilla", "scripts/session-benchmark/retention.R",
+               str(root), str(rows), stage, str(trial)]
+    initial = footprint(root, os.getpid())[0]
+    with receipt.open("x", newline="") as out, tempfile.TemporaryDirectory(dir=receipt.parent) as tmp:
+        start = time.monotonic()
+        code, points, reason, scratch = observe(command, root, Path(tmp), limit)
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+        record = dict(rows=rows, stage=stage, trial=trial, wall_s=round(time.monotonic() - start, 3),
+                      cpu_s=round(usage.ru_utime + usage.ru_stime, 3), rss_mib=round(usage.ru_maxrss / 1024, 2),
+                      delta_mib=round(max(p[2] for p in points) - initial, 2), scratch_mib=round(scratch, 2),
+                      wal_mib=round(max(p[3] for p in points) / MIB, 2), exit=code, reason=reason)
+        writer = csv.DictWriter(out, fieldnames=list(record))
+        writer.writeheader()
+        writer.writerow(record)
+    if code or reason:
+        raise SystemExit(f"{reason or 'R failed'} during {stage}. See {receipt}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
-    parser.add_argument("mode", choices=["shiny", "headless"])
+    parser.add_argument("mode", choices=["shiny", "headless", "prepare", "publish", "restore"])
     parser.add_argument("rows", type=int)
-    parser.add_argument("phases", nargs="*", default=["cold", "warm", "append"])
+    parser.add_argument("phases", nargs="*")
+    parser.add_argument("--trial", type=int)
     parser.add_argument("--cache", choices=["rds", "sqlite"], default="rds")
-    parser.add_argument("--rss-mib", type=int, default=8704)
+    parser.add_argument("--rss-mib", type=int)
     args = parser.parse_args()
+    if args.rows < 1 or (args.rss_mib is not None and args.rss_mib < 1):
+        parser.error("The row count and RSS limit must be positive")
     root = args.work.resolve()
     os.umask(0o077)
+    if args.mode in ("prepare", "publish", "restore"):
+        if args.phases or args.cache != "rds" or (args.trial is not None and args.trial < 1):
+            parser.error("Use a positive trial number without session phases or a cache override")
+        retention(root, args.mode, args.rows, args.trial or 1, args.rss_mib or 9100)
+        return
+    if args.trial is not None:
+        parser.error("Use a fresh directory for each session trial")
     root.mkdir(parents=True, mode=0o700)
-    for phase in args.phases:
-        profile(root, args.mode, args.rows, phase, args.rss_mib, args.cache)
+    for phase in args.phases or ("cold", "warm", "append"):
+        profile(root, args.mode, args.rows, phase, args.rss_mib or 8704, args.cache)
 
 
 if __name__ == "__main__":

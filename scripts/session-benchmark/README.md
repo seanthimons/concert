@@ -3,8 +3,9 @@
 Run from the repository root. [Issue 175](https://github.com/seanthimons/concert/issues/175)
 compares installed builds. The SQLite bindings and project catalog exist only
 in these experiments. No command migrates an application, a project or a user cache.
-See the [session results and recommendations](../../docs/benchmarks/session-175/README.md)
-and the [review, cache, query and import measurements](../../docs/benchmarks/session-175/probes.md).
+See the [session results and recommendations](../../docs/benchmarks/session-175/README.md),
+[review, cache, query and import measurements](../../docs/benchmarks/session-175/probes.md)
+and [snapshot costs and restoration checks](../../docs/benchmarks/session-175/storage.md).
 
 Use Linux with `/proc`, a local filesystem supporting locks and hard links,
 Python 3.11 or newer and a dependency library restored from `renv.lock`.
@@ -175,6 +176,34 @@ benchmark_publication(root, file.path(root, "decisions.R"), "source_key", id, pa
 benchmark_restore(path, target("archive"), paste0(target("restored"), ".duckdb"))
 ```
 
+To measure process memory, disk, scratch and journals with the same
+operations, use the command below in a fresh directory. The fixture is
+prepared once at each size. Each publication and restoration gets its own
+process. The storage guard stops a child above 9,100 MiB RSS and uses the
+same host memory and disk limits as the session profiler.
+
+```bash
+for n in 100000 1000000; do
+  root="$work/storage-$n"
+  test ! -e "$root"
+  python3 -B scripts/session-benchmark/profile.py "$root" prepare "$n"
+  for trial in 1 2 3; do
+    for stage in publish restore; do
+      R_LIBS="$work/candidate:$deps" python3 -B scripts/session-benchmark/profile.py \
+        "$root" "$stage" "$n" --trial "$trial"
+    done
+  done
+done
+```
+
+The `publish-*.csv` and `restore-*.csv` files record timed operations.
+Use `resources-*.csv` for the entire process, including checkpoint load,
+SQL checks and cleanup. Require exit zero and successful parity for every
+pair. Each stage requires a successful receipt for the preceding stage
+at the same row count. A failed or partial run stays in place. Start a new
+fixture if preparation failed. Otherwise use a fresh trial number for
+another pair without modifying the original fixture.
+
 Run the following probes once per repeat, independently of measurement
 row count. The SQLite and cache directories must be private and disposable.
 The tests use separate R processes, including intentional worker termination.
@@ -216,6 +245,54 @@ stops at table creation. A separate readback checks every value and header.
 ```r
 source("scripts/session-benchmark/ingest.R")
 benchmark_readers(target("readers"), Sys.getenv("EXCEL_EXTENSION"), n, 3L)
+```
+
+### Compare verification methods
+
+Reuse the three original and restored 1M database pairs above. The two
+revisions below expose the same evidence fields. The earlier version checks
+whole views in both directions with `EXCEPT ALL`. Its scratch use can exceed
+4 GiB. Run one process at a time with at least 10 GiB free on the scratch
+volume. The clock inside R covers `check_restoration()`. Peak memory and
+sampled scratch also include startup and the before/after file hashes.
+
+```bash
+checks="$(mktemp -d "$work/verification.XXXXXXXX")"
+git show 8ac8972:inst/scripts/curation_snapshots.R > "$checks/full.R"
+git show b0f4ddb:inst/scripts/curation_snapshots.R > "$checks/batched.R"
+cat > "$checks/time.R" <<'RS'
+args <- commandArgs(TRUE)
+store <- new.env()
+sys.source(args[1], envir = store)
+paths <- args[2:3]
+hashes <- function() vapply(paths, store$file_sha256, character(1))
+before <- hashes()
+start <- proc.time()
+ok <- store$check_restoration(paths[1], paths[2])
+elapsed <- proc.time() - start
+stopifnot(isTRUE(ok), identical(hashes(), before))
+print(elapsed)
+RS
+for trial in 1 2 3; do
+  order=(full batched)
+  if [[ "$trial" == 2 ]]; then order=(batched full); fi
+  for method in "${order[@]}"; do
+    R_LIBS="$work/candidate:$deps" python3 -B - "$checks" "$work/storage-1000000" "$method" "$trial" <<'PY'
+import resource, runpy, sys, tempfile
+from pathlib import Path
+observe = runpy.run_path("scripts/session-benchmark/profile.py")["observe"]
+checks, root, method, trial = sys.argv[1:]
+cmd = ["Rscript", "--vanilla", f"{checks}/time.R", f"{checks}/{method}.R",
+       f"{root}/test-{trial}.duckdb", f"{root}/restored-{trial}.duckdb"]
+with tempfile.TemporaryDirectory(dir=checks) as tmp:
+    code, samples, reason, scratch = observe(cmd, Path(checks), Path(tmp), 9100)
+if code or reason:
+    raise SystemExit(f"Verification failed ({code}) {reason}")
+peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024
+print(method, trial, "peak MiB", peak, "scratch MiB", scratch)
+PY
+  done
+done
 ```
 
 ## Browser and transport

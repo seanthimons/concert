@@ -97,3 +97,31 @@ benchmark_restore <- function(path, archive, restored) {
     parity = ok
   )
 }
+
+# Run only against a private synthetic fixture generated for this benchmark.
+retention_trial <- function(root, rows, stage, trial) {
+  if (stage == "prepare") {
+    return(snapshot_fixture_run(root, rows))
+  }
+  id <- paste0("test-", trial)
+  path <- file.path(root, paste0(id, ".duckdb"))
+  result <- file.path(root, paste0(stage, "-", trial, ".csv"))
+  stopifnot(!file.exists(result))
+  if (stage == "publish") {
+    record <- benchmark_publication(root, file.path(root, "decisions.R"), "source_key", id, path)
+    stopifnot(record$reviewed == rows)
+  } else {
+    stopifnot(stage == "restore")
+    archive <- file.path(root, paste0("archive-", trial))
+    restored <- file.path(root, paste0("restored-", trial, ".duckdb"))
+    record <- benchmark_restore(path, archive, restored)
+  }
+  utils::write.csv(record, result, row.names = FALSE)
+  print(record)
+}
+
+if (sys.nframe() == 0L) {
+  args <- commandArgs(TRUE)
+  stopifnot(length(args) == 4L)
+  retention_trial(args[1], as.integer(args[2]), args[3], as.integer(args[4]))
+}

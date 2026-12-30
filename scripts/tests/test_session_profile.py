@@ -4,6 +4,7 @@ import os
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 script = Path(__file__).resolve().parents[1] / "session-benchmark" / "profile.py"
@@ -41,6 +42,36 @@ class Profile(unittest.TestCase):
         book.write_bytes(book.read_bytes().replace(b"E100001", b"E100002"))
         with self.assertRaises(zipfile.BadZipFile):
             check(book, 100001)
+
+    def test_storage_includes_duckdb_journals_and_preserves_existing_results(self):
+        journal = self.root / "stopped.duckdb.wal"
+        journal.write_bytes(b"journal")
+        self.assertEqual(profile["footprint"](self.root, os.getpid())[1], len(b"journal"))
+        checkpoint = self.root / "iteration.rds"
+        checkpoint.write_bytes(b"checkpoint")
+        receipt = self.root / "resources-publish-1.csv"
+        receipt.write_bytes(b"prior measurement")
+        for stage in ("prepare", "publish"):
+            with self.assertRaises(FileExistsError):
+                profile["retention"](self.root, stage, 40, 1, 9100)
+        self.assertEqual(checkpoint.read_bytes(), b"checkpoint")
+        self.assertEqual(receipt.read_bytes(), b"prior measurement")
+        self.assertEqual(journal.read_bytes(), b"journal")
+
+    def test_reject_mislabeled_or_incomplete_storage_trials_before_running_r(self):
+        root = self.root / "fixture"
+        root.mkdir()
+        (root / "iteration.rds").write_bytes(b"checkpoint")
+        receipt = self.root / "fixture-prepare.csv"
+        receipt.write_text("rows,stage,trial,exit,reason\n40,prepare,1,0,\n")
+        publish = root / "resources-publish-2.csv"
+        publish.write_text("rows,stage,trial,exit,reason\n40,publish,2,-9,disk guard\n")
+        with patch("subprocess.Popen", side_effect=AssertionError("Started an invalid trial")):
+            for stage, rows, trial in (("publish", 400, 1), ("restore", 40, 2)):
+                with self.assertRaisesRegex(ValueError, "successful"):
+                    profile["retention"](root, stage, rows, trial, 9100)
+        self.assertFalse((root / "resources-restore-2.csv").exists())
+        self.assertIn("disk guard", publish.read_text())
 
 
 if __name__ == "__main__":
