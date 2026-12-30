@@ -19,15 +19,19 @@ project_retention_trial <- function(root, rows, trial) {
   report
 }
 
-# The reviewed, pre-publication project is never used as the working copy.
-benchmark_project_backup <- function(original, checkpoint, lock, decisions, key, work, trial) {
+trial_project <- function(original, work) {
   if (!dir.create(work, showWarnings = FALSE, mode = "0700")) {
     stop("Use a fresh trial path")
   }
   stopifnot(is.null(current_project_snapshot(original)))
   # Start from the exact same pre-publication revision in each trial.
   seed <- backup_curation_project(original, file.path(work, "seed"))
-  p <- restore_curation_project(seed$manifest, seed$sha256, file.path(work, "project"), "fixture")
+  restore_curation_project(seed$manifest, seed$sha256, file.path(work, "project"), "fixture")
+}
+
+# The reviewed, pre-publication project is never used as the working copy.
+benchmark_project_backup <- function(original, checkpoint, lock, decisions, key, work, trial) {
+  p <- trial_project(original, work)
   on.exit(close_curation_project(p), add = TRUE)
   iteration <- readRDS(checkpoint)
   rows <- nrow(iteration$state$resolution_state)
@@ -85,6 +89,76 @@ benchmark_project_backup <- function(original, checkpoint, lock, decisions, key,
   )
 }
 
+# Separate evidence validation and replay from the short SQLite transaction.
+# An unresolved decision requires no registry service or change of identity.
+project_edit_trial <- function(root, rows, trial) {
+  work <- file.path(root, paste0("edit-", trial))
+  original <- open_curation_project(file.path(root, "project"), "input.csv", "fixture")
+  on.exit(close_curation_project(original))
+  p <- trial_project(original, work)
+  on.exit(close_curation_project(p), add = TRUE)
+  reader <- open_curation_project(p$path, p$source, "reader")
+  on.exit(close_curation_project(reader), add = TRUE)
+  state <- readRDS(file.path(root, "iteration.rds"))$state
+  view <- project_view(p)
+  df <- state$identity_decision_input
+  tags <- state$merged_chemical_tags
+  row <- 20L
+  stopifnot(
+    identical(state$project_view, view),
+    nrow(df) == rows,
+    rows >= 1020L,
+    df$chemical[row] == df$chemical[row + 1000L],
+    df$consensus_status[row] == "disagree"
+  )
+  rm(state)
+  invisible(gc())
+  clock <- function() proc.time()[["elapsed"]]
+  start <- clock()
+  choice <- list(
+    selector = concert:::gui_identity_selector(df, row, tags),
+    action = "retain_unresolved",
+    scope = "unknown",
+    conflict = "source_name_cas",
+    reason = "Conflicting source identifiers",
+    evidence_reference = "fixture:20",
+    evidence_fingerprint = concert::identity_evidence_fingerprint(df, row)
+  )
+  event <- project_decision(p, view, df, choice)
+  prepared <- clock()
+  revision <- commit_project_event(p, event)
+  saved <- clock()
+  observed <- project_view(reader)
+  read <- clock()
+  current <- project_replay(observed, df)$resolution_state
+  replayed <- clock()
+  stopifnot(
+    identical(revision, view$head$revision + 1L),
+    identical(revision, observed$head$revision),
+    identical(commit_project_event(p, event), revision),
+    identical(project_view(reader), observed),
+    length(observed$records) == 1L,
+    identical(which(!is.na(current$identity_decision_record)), row),
+    identical(which(current$identity_scope_reviewed), row),
+    !isTRUE(current$identity_decision_current[row]),
+    identical(df$source_key, current$source_key),
+    identical(df$consensus_dtxsid, current$consensus_dtxsid),
+    identical(project_view(original), view)
+  )
+  data.frame(
+    rows,
+    trial,
+    target = df$source_key[row],
+    decisions = length(observed$records),
+    prepare_s = prepared - start,
+    commit_ms = (saved - prepared) * 1000,
+    read_ms = (read - saved) * 1000,
+    replay_s = replayed - read,
+    rss_mib = curation_peak_mib(),
+    verified = TRUE
+  )
+}
+
 if (sys.nframe() == 0L) {
   args <- commandArgs(TRUE)
   stopifnot(length(args) == 3L)
@@ -93,9 +167,12 @@ if (sys.nframe() == 0L) {
   if (args[3] == "prepare") {
     snapshot_fixture_run(root, rows, project = TRUE)
   } else {
-    trial <- as.integer(args[3])
-    result <- project_retention_trial(root, rows, trial)
-    utils::write.csv(result, file.path(root, paste0("trial-", trial), "results.csv"), row.names = FALSE)
+    edit <- startsWith(args[3], "edit-")
+    trial <- as.integer(sub("^edit-", "", args[3]))
+    stopifnot(trial >= 1L)
+    result <- if (edit) project_edit_trial(root, rows, trial) else project_retention_trial(root, rows, trial)
+    work <- file.path(root, paste0(if (edit) "edit-" else "trial-", trial))
+    utils::write.csv(result, file.path(work, "results.csv"), row.names = FALSE)
     print(result)
   }
 }
