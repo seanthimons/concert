@@ -112,8 +112,23 @@ file checksum. The corrected trial and RDS returned identical complete
 review rows, including the conflict, with one individual lookup each.
 Changing the local snapshot forced a fresh check. A damaged answer block
 stopped reuse. The older build refuses this experimental combination.
-The cost of checking a large individual-answer store with local ties
-enabled needs a separate budget before adoption.
+
+We measured the extra work of checking for later evidence before reusing
+a search with local ties enabled. Each store held the same keys, including
+5% confirmed misses. No per-batch file was present. These are warm checks
+after population, with five checks per store in three fresh runs. The
+[90 measurements](evidence-cost.csv) use millisecond resolution.
+
+| Distinct answers | RDS median (range), ms | SQLite median (range), ms |
+| ---: | ---: | ---: |
+| 1k | <1 (0–1) | 7 (5–16) |
+| 25k | 6 (5–6) | 102 (97–119) |
+| 100k | 25 (24–26) | 411 (331–567) |
+
+The trial decoded and verified all matching blocks before hashing the
+answers. Its fast indexed updates do little for a check that reads the
+entire source. Keep this cost in the adoption decision. The synthetic
+session matrix disables local CICHEM ties, so these timings are separate.
 
 ## Large tables and nested checkpoints
 
