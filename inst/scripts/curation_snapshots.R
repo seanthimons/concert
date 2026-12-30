@@ -52,7 +52,8 @@ snapshot_frame <- function(df) {
 # structured query details, ties and parent suggestions. Apply it once per
 # distinct vector of evidence. Direct lookup columns are projected in SQL.
 snapshot_candidates <- function(rows, tags) {
-  ids <- names(tags)[unlist(tags, use.names = FALSE) %in% "DTXSID"]
+  # The review stage also recognizes untagged source_dtxsid as metadata.
+  ids <- unique(c("source_dtxsid", names(tags)[unlist(tags, use.names = FALSE) %in% "DTXSID"]))
   wqx <- concert:::wqx_review_columns(rows, "wqx_cas_dtxsid_candidates")
   token <- intersect(
     names(rows),

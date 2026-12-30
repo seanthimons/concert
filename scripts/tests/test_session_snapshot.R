@@ -31,6 +31,28 @@ testthat::test_that("an explicit snapshot preserves source attribution and revie
   testthat::expect_error(DBI::dbExecute(db, 'DELETE FROM "rows"'), "read-only|read.only")
 })
 
+testthat::test_that("untagged source_dtxsid and tagged IDs remain metadata on each source row", {
+  root <- withr::local_tempdir()
+  args <- fixture_snapshot(root, "source-ids")
+  rows <- args$iteration$state$resolution_state
+  rows$source_dtxsid <- c(" dtxsid7020182 ", "DTXSID7020182", NA_character_)
+  rows$vendor_id <- c("DTXSID911", NA_character_, "DTXSID123")
+  args$iteration$state$resolution_state <- rows
+  args$iteration$state$merged_chemical_tags$vendor_id <- "DTXSID"
+  receipt <- do.call(write_run_snapshot, args)
+  db <- analytical_db(receipt$path, read_only = TRUE)
+  withr::defer(DBI::dbDisconnect(db, shutdown = TRUE))
+  metadata <- DBI::dbGetQuery(
+    db,
+    "SELECT source_key, source, dtxsid FROM candidates WHERE role='source_metadata' ORDER BY source_key, source"
+  )
+  testthat::expect_identical(metadata$source_key, c("00001", "00002", "00003", "00003"))
+  testthat::expect_identical(metadata$source, paste0("source:", rep(c("source_dtxsid", "vendor_id"), 2L)))
+  testthat::expect_identical(metadata$dtxsid, c("DTXSID7020182", "DTXSID123", "DTXSID7020182", "DTXSID911"))
+  selected <- DBI::dbGetQuery(db, 'SELECT consensus_dtxsid FROM "rows" ORDER BY snapshot_row')
+  testthat::expect_identical(selected$consensus_dtxsid, rows$consensus_dtxsid)
+})
+
 testthat::test_that("a source_key input remains both a join key and an evidence field", {
   root <- withr::local_tempdir()
   args <- fixture_snapshot(root, "key-evidence")
