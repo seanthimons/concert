@@ -113,6 +113,37 @@ summarize_session_runs <- function(runs) {
     )
 }
 
+# Report the release target separately from the incremental cost of local
+# storage. Require matched variants for each trial, including the RDS control.
+summarize_combined_runs <- function(runs) {
+  variants <- c("release", "control", "project", "indexed")
+  groups <- c("mode", "rows", "phase", "trial")
+  stopifnot(
+    nrow(runs) > 0L,
+    all(runs$variant %in% variants),
+    !anyDuplicated(runs[c(groups, "variant")]),
+    nrow(runs) == length(variants) * nrow(unique(runs[groups])),
+    all(runs$total_s > 0 & runs$first_s > 0)
+  )
+  extra <- dplyr::summarise(
+    runs,
+    project_bytes = max(project_bytes),
+    lookup_bytes = max(lookup_bytes),
+    writer_setup_s = stats::median(writer_setup_s),
+    .by = c(mode, rows, variant, phase)
+  )
+  summarize_session_runs(runs) |>
+    dplyr::left_join(extra, by = c("mode", "rows", "variant", "phase"), relationship = "one-to-one") |>
+    dplyr::mutate(
+      first_speedup = first_s[variant == "release"] / first_s,
+      total_speedup = total_s[variant == "release"] / total_s,
+      budget_s = total_s[variant == "release"] / 5,
+      meets_5x = total_s <= budget_s,
+      control_delta_s = total_s - total_s[variant == "control"],
+      .by = c(mode, rows, phase)
+    )
+}
+
 session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3, combined = FALSE) {
   grid <- expand.grid(
     mode = c("headless", "shiny"),
@@ -170,7 +201,8 @@ session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3, co
     })
     runs <- cbind(runs, do.call(rbind, received))
   }
-  list(runs = runs, stages = collect("stages"), checks = checks, medians = summarize_session_runs(runs))
+  medians <- if (combined) summarize_combined_runs(runs) else summarize_session_runs(runs)
+  list(runs = runs, stages = collect("stages"), checks = checks, medians = medians)
 }
 
 # The final append export remains on disk. Check every column against the
@@ -202,10 +234,21 @@ compare_session_exports <- function(root, rows) {
   invisible(TRUE)
 }
 
-write_session_report <- function(root, out, sizes = c(100000L, 1000000L), trials = 1:3) {
-  result <- session_summary(root, sizes, trials)
-  for (n in sizes) {
-    compare_session_exports(root, n)
+write_session_report <- function(root, out, sizes = c(100000L, 1000000L), trials = 1:3, combined = FALSE) {
+  result <- session_summary(root, sizes, trials, combined)
+  if (combined) {
+    # The combined runner checks each file before removing the temporary
+    # exports. Compare all retained digests with the pinned release too.
+    reference <- utils::read.csv("docs/benchmarks/session-175/checks.csv")
+    expected <- reference[reference$rows %in% sizes, ]
+    stopifnot(
+      nrow(expected) == nrow(result$checks),
+      nrow(merge(expected, result$checks, by = names(expected))) == nrow(expected)
+    )
+  } else {
+    for (n in sizes) {
+      compare_session_exports(root, n)
+    }
   }
   stopifnot(dir.create(out, recursive = TRUE))
   for (name in names(result)) {
@@ -216,6 +259,6 @@ write_session_report <- function(root, out, sizes = c(100000L, 1000000L), trials
 
 if (sys.nframe() == 0L) {
   args <- commandArgs(TRUE)
-  stopifnot(length(args) == 2L)
-  write_session_report(args[1], args[2])
+  stopifnot(length(args) == 2L || (length(args) == 3L && args[3] == "--combined"))
+  write_session_report(args[1], args[2], combined = length(args) == 3L)
 }
