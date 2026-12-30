@@ -76,6 +76,35 @@ session_phase <- function(root, mode, rows, variant, trial, phase) {
   list(summary = summary, stages = cbind(variant, trial, stages), parity = parity)
 }
 
+# Compare the medians of whole runs. Summing stage medians can mix trials.
+summarize_session_runs <- function(runs) {
+  saved <- function(values, variant) {
+    baseline <- values[variant == "release"]
+    stopifnot(length(baseline) == 1L, baseline > 0)
+    round(100 * (1 - values / baseline), 2)
+  }
+  runs |>
+    dplyr::summarise(
+      trials = dplyr::n(),
+      first_s = stats::median(first_s),
+      first_cpu_s = stats::median(first_cpu_s),
+      min_s = min(total_s),
+      max_s = max(total_s),
+      total_s = stats::median(total_s),
+      total_cpu_s = stats::median(total_cpu_s),
+      peak_rss_mib = max(rss_mib),
+      peak_disk_mib = max(disk_mib),
+      peak_wal_bytes = max(wal_bytes),
+      .by = c(mode, rows, variant, phase)
+    ) |>
+    dplyr::mutate(
+      first_saved_pct = saved(first_s, variant),
+      total_saved_pct = saved(total_s, variant),
+      cpu_saved_pct = saved(total_cpu_s, variant),
+      .by = c(mode, rows, phase)
+    )
+}
+
 session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3) {
   grid <- expand.grid(
     mode = c("headless", "shiny"),
@@ -102,7 +131,8 @@ session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3) {
   if (!identical(as.list(cold), as.list(warm))) {
     stop("Warm replay changed")
   }
-  list(runs = collect("summary"), stages = collect("stages"), checks = checks)
+  runs <- collect("summary")
+  list(runs = runs, stages = collect("stages"), checks = checks, medians = summarize_session_runs(runs))
 }
 
 # The final append export remains on disk. Check every column against the

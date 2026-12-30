@@ -104,6 +104,14 @@ and compares all other exported fields in batches. After interruption, move
 the **incomplete synthetic triple** aside and rerun just that combination
 in a fresh directory. Leave verified triples and real project data untouched.
 
+The report contains one row per phase in `runs.csv`, individual stage
+measurements in `stages.csv` and the verified digests in `checks.csv`.
+`medians.csv` compares each arm with v0.7.6 for the same workflow, size
+and phase. Time saved is 100 × (1 − trial median / release median).
+Negative values mean the trial took longer. Memory, disk and WAL figures
+are maxima across all repeats. Keep wall and CPU results together on
+a shared host.
+
 ## Run individual probes
 
 Use a fresh R process per large call. Keep the control first on `R_LIBS`.
