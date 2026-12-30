@@ -91,11 +91,13 @@ def observe(command, root, tmpdir, limit, log=None):
     return child.returncode, points, failure, scratch
 
 
-def profile(root, mode, rows, phase, limit, cache="rds"):
+def profile(root, mode, rows, phase, limit, cache="rds", variant=None):
     if phase not in ("cold", "warm", "append"):
         raise ValueError(f"Unknown session phase {phase!r}")
     timings = root / (phase + ".tsv")
     command = ["Rscript", "--vanilla", "scripts/session-benchmark/run.R", str(root), mode, str(rows), phase, cache]
+    if variant is not None:
+        command.append(variant)
     with (root / (phase + ".log")).open("x") as log:
         code, points, failure, _ = observe(command, root, root, limit, log)
     end = time.time()

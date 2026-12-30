@@ -102,7 +102,7 @@ session_result <- function(df, audit, toxval) {
   )
 }
 
-session_headless <- function(path, root, measure) {
+session_headless <- function(path, root, measure, project = NULL) {
   tags <- list(chemical = "Name", casrn = "CASRN", result = "Result", unit = "Unit")
   state <- measure("upload", concert::stage_ingest(path, tags))
   state <- measure("clean", concert::stage_clean(state))
@@ -110,26 +110,29 @@ session_headless <- function(path, root, measure) {
     "curate",
     concert::stage_curate(state, postprocess_candidates = TRUE, cache_dir = file.path(root, "checkpoints"))
   )
-  state <- measure("review", concert::stage_review(state))
+  state <- measure("review", if (is.null(project)) concert::stage_review(state) else project$review(state))
   stopifnot(!NROW(state$search_failures), !length(state$enrichment_failed))
-  state <- measure("harmonize", concert::stage_harmonize(state, harmonize = TRUE))
+  state <- measure(
+    "harmonize",
+    if (is.null(project)) concert::stage_harmonize(state, harmonize = TRUE) else project$harmonize(state)
+  )
   measure("export", concert::stage_export(state, file.path(root, "session.xlsx")))
   session_result(state$resolution_state, state$cleaning_result$audit_trail, state$toxval_output)
 }
 
-run_session <- function(mode, path, root, measure = function(stage, expr) force(expr)) {
+run_session <- function(mode, path, root, measure = function(stage, expr) force(expr), project = NULL) {
   with_session_responses(
     root,
     switch(
       mode,
-      shiny = session_shiny(path, root, measure),
-      headless = session_headless(path, root, measure),
+      shiny = session_shiny(path, root, measure, project),
+      headless = session_headless(path, root, measure, project),
       stop("Unknown session")
     )
   )
 }
 
-session_shiny <- function(path, root, measure) {
+session_shiny <- function(path, root, measure, project = NULL) {
   app <- new.env(parent = globalenv())
   sys.source(system.file("app", "app.R", package = "concert", mustWork = TRUE), envir = app)
   result <- NULL
@@ -204,6 +207,9 @@ session_shiny <- function(path, root, measure) {
         file.copy(parquet, file.path(root, "session_toxval.parquet"), overwrite = TRUE)
       )
     })
+    if (!is.null(project)) {
+      stopifnot(identical(data_store$project_view, project$view()))
+    }
     result <<- c(
       session_result(data_store$resolution_state, data_store$cleaning_audit, data_store$toxval_output),
       list(groups = length(data_store$display_row_map), page = page, payload_bytes = nchar(payload, type = "bytes"))

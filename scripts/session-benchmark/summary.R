@@ -19,7 +19,10 @@ session_phase <- function(root, mode, rows, variant, trial, phase) {
     "harmonize",
     "export"
   )
-  if (variant %in% c("sqlite", "both")) {
+  if (variant %in% c("project", "indexed")) {
+    workflow <- c("project_open", workflow, "project_close")
+  }
+  if (variant %in% c("sqlite", "both", "indexed")) {
     workflow <- c("lookup_open", workflow, "lookup_close")
   }
   added <- if (phase == "append") 100L else 0L
@@ -110,16 +113,22 @@ summarize_session_runs <- function(runs) {
     )
 }
 
-session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3) {
+session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3, combined = FALSE) {
   grid <- expand.grid(
     mode = c("headless", "shiny"),
     rows = sizes,
-    variant = c("release", "sqlite", "vectorized", "both"),
+    variant = if (combined) {
+      c("release", "control", "project", "indexed")
+    } else {
+      c("release", "sqlite", "vectorized", "both")
+    },
     trial = trials,
     phase = c("cold", "warm", "append"),
     stringsAsFactors = FALSE
   )
-  grid <- grid[grid$mode == "shiny" | grid$variant %in% c("release", "sqlite"), ]
+  if (!combined) {
+    grid <- grid[grid$mode == "shiny" | grid$variant %in% c("release", "sqlite"), ]
+  }
   measurements <- lapply(seq_len(nrow(grid)), function(i) do.call(session_phase, c(list(root), as.list(grid[i, ]))))
   collect <- function(name) do.call(rbind, lapply(measurements, "[[", name))
   checks <- unique(collect("parity"))
@@ -137,6 +146,30 @@ session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3) {
     stop("Warm replay changed")
   }
   runs <- collect("summary")
+  if (combined) {
+    received <- lapply(seq_len(nrow(runs)), function(i) {
+      r <- runs[i, ]
+      path <- file.path(root, paste(r$mode, r$rows, r$variant, r$trial, sep = "-"), paste0(r$phase, ".checked.json"))
+      receipt <- jsonlite::read_json(path)
+      stopifnot(
+        isTRUE(all.equal(receipt$seconds, r$total_s)),
+        receipt$parts == if (r$mode == "shiny") 24L else 26L,
+        (receipt$project_bytes > 0) == (r$variant %in% c("project", "indexed")),
+        receipt$lookup_bytes > 0
+      )
+      result <- jsonlite::read_json(file.path(
+        root,
+        paste(r$mode, r$rows, r$variant, r$trial, sep = "-"),
+        paste0(r$phase, ".json")
+      ))
+      stopifnot(identical(isTRUE(result$streamed), r$variant != "release"))
+      data.frame(
+        receipt[c("parts", "project_bytes", "lookup_bytes")],
+        writer_setup_s = if (r$variant == "release") 0 else result$writer_setup_s
+      )
+    })
+    runs <- cbind(runs, do.call(rbind, received))
+  }
   list(runs = runs, stages = collect("stages"), checks = checks, medians = summarize_session_runs(runs))
 }
 

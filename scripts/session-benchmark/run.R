@@ -1,7 +1,7 @@
 # Run under profile.py so memory and open, unlinked workbook files are sampled.
 source("scripts/session-benchmark/session.R")
 
-run_profile <- function(work, mode, rows, phase, cache = "rds") {
+run_profile <- function(work, mode, rows, phase, cache = "rds", variant = NULL) {
   root <- normalizePath(work, mustWork = TRUE)
   log <- file.path(root, paste0(phase, ".tsv"))
   stopifnot(!file.exists(log), phase %in% c("cold", "warm", "append"))
@@ -29,7 +29,11 @@ run_profile <- function(work, mode, rows, phase, cache = "rds") {
     stamp("end")
     result
   }
-  if (cache == "sqlite") {
+  if (!is.null(variant)) {
+    stopifnot(cache == "rds")
+    source("scripts/session-benchmark/combined.R", local = TRUE)
+    result <- combined_session(mode, input, root, measure, phase, variant)
+  } else if (cache == "sqlite") {
     source("scripts/session-benchmark/sqlite.R", local = TRUE)
     db <- measure("lookup_open", open_trial_db(file.path(root, "lookup.sqlite"), "cache", create = phase == "cold"))
     result <- tryCatch(
@@ -55,5 +59,12 @@ run_profile <- function(work, mode, rows, phase, cache = "rds") {
 
 if (sys.nframe() == 0L) {
   args <- commandArgs(TRUE)
-  run_profile(args[1], args[2], as.integer(args[3]), args[4], if (length(args) > 4) args[5] else "rds")
+  run_profile(
+    args[1],
+    args[2],
+    as.integer(args[3]),
+    args[4],
+    if (length(args) > 4) args[5] else "rds",
+    if (length(args) > 5) args[6]
+  )
 }

@@ -9,6 +9,7 @@ import zipfile
 
 script = Path(__file__).resolve().parents[1] / "session-benchmark" / "profile.py"
 profile = runpy.run_path(str(script))
+combined = runpy.run_path(str(script.with_name("combined.py")))
 
 
 class Profile(unittest.TestCase):
@@ -42,6 +43,20 @@ class Profile(unittest.TestCase):
         book.write_bytes(book.read_bytes().replace(b"E100001", b"E100002"))
         with self.assertRaises(zipfile.BadZipFile):
             check(book, 100001)
+
+    def test_workbook_parts_exclude_clocks_but_detect_changed_session_state(self):
+        def book(time, identity):
+            path = self.root / "example.xlsx"
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("docProps/core.xml", time.replace(" UTC", "Z").replace(" ", "T"))
+                z.writestr("xl/worksheets/sheet9.xml", f"<t>{time}</t>")
+                z.writestr("xl/worksheets/sheet10.xml", f"<t>{identity}</t>")
+            return combined["workbook_parts"](path)
+
+        a = book("2026-12-01 19:20:21 UTC", "source decision")
+        b = book("2026-12-04 12:20:21 UTC", "source decision")
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, book("2026-12-01 19:20:21 UTC", "other decision"))
 
     def test_storage_includes_duckdb_journals_and_preserves_existing_results(self):
         journal = self.root / "stopped.duckdb.wal"
