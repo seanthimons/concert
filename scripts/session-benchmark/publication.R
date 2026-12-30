@@ -32,6 +32,7 @@ register_trial_run <- function(db, receipt) {
     stop("Snapshot receipt changed")
   }
   trial_write(db, {
+    verify_trial_head(db)
     job <- DBI::dbGetQuery(
       db,
       "SELECT * FROM jobs WHERE run_id=? AND path=? AND revision=?",

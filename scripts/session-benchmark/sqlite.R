@@ -74,6 +74,10 @@ open_trial_db <- function(path, kind, create = FALSE) {
     scalar_sql(con, "PRAGMA foreign_keys") == 1L,
     scalar_sql(con, "PRAGMA quick_check") == "ok"
   )
+  # Verify the entire decision log on reconnect, outside any writer lock.
+  if (!create && kind == "project") {
+    trial_history(con)
+  }
   ready <- TRUE
   con
 }
@@ -290,8 +294,14 @@ create_project_tables <- function(con) {
 }
 
 trial_state <- function(con) {
-  state <- DBI::dbGetQuery(con, "SELECT revision, run, checkpoint, settings FROM project WHERE id=1")
-  stopifnot(nrow(state) == 1L)
+  state <- DBI::dbGetQuery(
+    con,
+    "SELECT revision, run, checkpoint, settings FROM project
+     WHERE id=1 AND checkpoint=revision AND revision=(SELECT coalesce(max(revision), 0) FROM events)"
+  )
+  if (nrow(state) != 1L) {
+    stop("Incomplete history")
+  }
   state
 }
 
@@ -309,12 +319,32 @@ event_checksum <- function(revision, request, run, payload) {
   digest::digest(list(revision, request, run, enc2utf8(payload)), "sha256")
 }
 
-stage_choice <- function(con, previous, request, payload, hash) {
+verify_event_checksums <- function(events) {
+  if (nrow(events)) {
+    checks <- mapply(event_checksum, events$revision, events$request, events$run, events$payload, USE.NAMES = FALSE)
+    if (!identical(events$checksum, checks)) stop("Decision checksum mismatch")
+  }
+}
+
+# Under the writer lock, verify the indexed head before moving either
+# pointer. A later commit must not cover an inconsistent checkpoint.
+verify_trial_head <- function(con) {
   stopifnot(RSQLite::sqliteIsTransacting(con))
+  trial_state(con)
+  verify_event_checksums(DBI::dbGetQuery(con, "SELECT * FROM events ORDER BY revision DESC LIMIT 1"))
+}
+
+stage_choice <- function(con, previous, request, payload, hash) {
+  verify_trial_head(con)
   found <- DBI::dbGetQuery(con, "SELECT * FROM events WHERE request=?", params = list(request))
   rev <- previous$revision + 1L
   if (nrow(found)) {
-    if (!identical(found$checksum, hash) || !identical(found$payload, payload)) {
+    if (
+      !identical(found$revision, rev) ||
+        !identical(found$run, previous$run) ||
+        !identical(found$checksum, hash) ||
+        !identical(found$payload, payload)
+    ) {
       stop("Request id reused")
     }
     return(found$revision)
@@ -346,13 +376,10 @@ trial_history <- function(con) {
     state <- trial_state(con)
     events <- DBI::dbGetQuery(con, "SELECT * FROM events ORDER BY revision")
   })
-  if (!identical(events$revision, seq_len(state$revision)) || state$checkpoint != state$revision) {
+  if (nrow(events) != state$revision || !identical(events$revision, seq_len(nrow(events)))) {
     stop("Incomplete history")
   }
-  if (nrow(events)) {
-    checks <- mapply(event_checksum, events$revision, events$request, events$run, events$payload, USE.NAMES = FALSE)
-    if (!identical(events$checksum, checks)) stop("Decision checksum mismatch")
-  }
+  verify_event_checksums(events)
   events$payload
 }
 

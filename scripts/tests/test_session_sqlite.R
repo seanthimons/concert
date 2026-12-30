@@ -220,3 +220,42 @@ testthat::test_that("cache damage and a busy writer can be isolated without conv
   testthat::expect_equal(requests, 8L)
   testthat::expect_equal(scalar_sql(db, "SELECT count(*) FROM answers"), 2L)
 })
+
+testthat::test_that("saves and retries cannot cover a damaged checkpoint or event", {
+  path <- withr::local_tempfile()
+  con <- open_trial_db(path, "project", TRUE)
+  withr::defer(DBI::dbDisconnect(con))
+  base <- trial_state(con)
+  event <- '{"reason":"first"}'
+  stopifnot(save_choice(con, base, "original", event) == 1L)
+  previous <- trial_state(con)
+  DBI::dbExecute(con, "UPDATE project SET checkpoint=0")
+  testthat::expect_error(save_choice(con, base, "original", event), "Incomplete history")
+  testthat::expect_error(save_choice(con, previous, "next", "{}"), "Incomplete history")
+  testthat::expect_equal(scalar_sql(con, "SELECT checkpoint FROM project"), 0L)
+  testthat::expect_equal(scalar_sql(con, "SELECT count(*) FROM events"), 1L)
+  DBI::dbExecute(con, "UPDATE project SET checkpoint=1")
+  DBI::dbExecute(con, "UPDATE events SET run='changed' WHERE revision=1")
+  testthat::expect_error(save_choice(con, previous, "next", "{}"), "checksum")
+  testthat::expect_equal(scalar_sql(con, "SELECT revision FROM project"), 1L)
+  DBI::dbExecute(con, "DELETE FROM events")
+  testthat::expect_error(save_choice(con, previous, "next", "{}"), "Incomplete history")
+  testthat::expect_equal(scalar_sql(con, "SELECT count(*) FROM events"), 0L)
+})
+
+testthat::test_that("reopening verifies earlier history and an old request cannot return a changed revision", {
+  path <- withr::local_tempfile()
+  con <- open_trial_db(path, "project", TRUE)
+  base <- trial_state(con)
+  stopifnot(save_choice(con, base, "first", "{}") == 1L)
+  stopifnot(save_choice(con, trial_state(con), "second", "{}") == 2L)
+  testthat::expect_equal(save_choice(con, base, "first", "{}"), 1L)
+  DBI::dbExecute(con, "UPDATE events SET revision=0 WHERE revision=1")
+  testthat::expect_error(save_choice(con, base, "first", "{}"), "checksum|reused")
+  DBI::dbDisconnect(con)
+  reopen <- function() {
+    db <- open_trial_db(path, "project")
+    DBI::dbDisconnect(db)
+  }
+  testthat::expect_error(reopen(), "Incomplete history")
+})

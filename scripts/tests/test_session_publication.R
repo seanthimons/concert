@@ -14,3 +14,18 @@ testthat::test_that("a reader survives worker death, duplicate requests, late bu
   testthat::expect_true(result$old_reader)
   testthat::expect_true(result$recovered)
 })
+
+testthat::test_that("a worker cannot register against an inconsistent decision checkpoint", {
+  root <- withr::local_tempdir()
+  db <- open_trial_db(file.path(root, "project.sqlite"), "project", TRUE)
+  withr::defer(DBI::dbDisconnect(db))
+  create_trial_catalog(db)
+  args <- fixture_snapshot(root, "stopped")
+  args$revision <- start_trial_job(db, args$run_id, args$path)
+  receipt <- do.call(write_run_snapshot, args)
+  DBI::dbExecute(db, "UPDATE project SET checkpoint=1")
+  testthat::expect_error(register_trial_run(db, receipt), "Incomplete history")
+  testthat::expect_identical(scalar_sql(db, "SELECT status FROM jobs"), "building")
+  testthat::expect_identical(scalar_sql(db, "SELECT run FROM project"), "initial")
+  testthat::expect_identical(verify_snapshot(args$path), receipt)
+})
