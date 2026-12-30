@@ -96,6 +96,13 @@ first large pilot used a different evidence view. When the source key was
 itself evidence, unpivoting could rename the join column. The reported
 runs use a separate alias for that key and verify the published column names.
 
+The release treats an untagged `source_dtxsid` as supporting metadata.
+An additional [regression case](../../../scripts/tests/test_session_snapshot.R)
+found that the snapshot omitted this metadata when the field had no tag.
+The writer now keeps both kinds of source IDs without changing the selected
+identity. Neither pinned dataset contained the untagged field. The full set of
+stored candidate details for each matched the corrected projection.
+
 ## Retention decision
 
 All four inputs still have pending reviews. This tested compression on
