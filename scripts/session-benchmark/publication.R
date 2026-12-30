@@ -1,67 +1,11 @@
 # Disposable catalog experiment only. No application or headless run uses it.
-source("scripts/session-benchmark/recovery.R")
+source("scripts/session-benchmark/recovery.R", local = TRUE)
 source("inst/scripts/curation_snapshots.R", local = TRUE)
 source("scripts/tests/snapshot_fixture.R")
 
-create_trial_catalog <- function(db) {
-  DBI::dbExecute(
-    db,
-    "CREATE TABLE jobs (
-    run_id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, prior TEXT NOT NULL, revision INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('building','advanced','reconcile')),
-    sha256 TEXT, CHECK((status='building') = (sha256 IS NULL))
-  ) STRICT"
-  )
-}
-
-start_trial_job <- function(db, id, path) {
-  trial_write(db, {
-    DBI::dbExecute(
-      db,
-      "INSERT INTO jobs SELECT ?, ?, run, revision, 'building', NULL FROM project WHERE id=1",
-      params = list(id, path)
-    )
-    trial_state(db)$revision
-  })
-}
-
-register_trial_run <- function(db, receipt) {
-  # Re-open and verify on disk before trying to lock the project.
-  checked <- verify_snapshot(receipt$path, receipt$content)
-  if (!identical(checked, receipt)) {
-    stop("Snapshot receipt changed")
-  }
-  trial_write(db, {
-    verify_trial_head(db)
-    job <- DBI::dbGetQuery(
-      db,
-      "SELECT * FROM jobs WHERE run_id=? AND path=? AND revision=?",
-      params = list(checked$run_id, checked$path, checked$revision)
-    )
-    if (nrow(job) != 1L) {
-      stop("Unexpected job")
-    }
-    status <- job$status
-    if (status == "building") {
-      advanced <- snapshot_eligible(checked) &&
-        DBI::dbExecute(
-          db,
-          "UPDATE project SET run=? WHERE id=1 AND run=? AND revision=?",
-          params = list(checked$run_id, job$prior, job$revision)
-        ) ==
-          1L
-      status <- if (advanced) "advanced" else "reconcile"
-      DBI::dbExecute(
-        db,
-        "UPDATE jobs SET status=?, sha256=? WHERE run_id=?",
-        params = list(status, checked$sha256, checked$run_id)
-      )
-    } else if (job$sha256 != checked$sha256) {
-      stop("Conflicting prior registration")
-    }
-    status
-  })
-}
+create_trial_catalog <- create_run_catalog
+start_trial_job <- start_run_job
+register_trial_run <- register_run_snapshot
 
 publication_worker <- function(project, args, control = "normal") {
   source("scripts/session-benchmark/publication.R", local = TRUE)

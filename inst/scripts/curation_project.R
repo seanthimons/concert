@@ -1,0 +1,529 @@
+# Optional local SQLite store. Source this file into a private environment.
+# Use a newly created project directory on a single machine. Only trusted
+# local databases can provide typed R snapshots. JSONL input is always text.
+scalar_sql <- function(con, sql) DBI::dbGetQuery(con, sql)[[1]][[1]]
+
+sqlite_write <- function(con, expr) {
+  # Retry acquisition only. Never replay an operation with an uncertain commit.
+  for (attempt in 1:3) {
+    ready <- tryCatch(
+      {
+        DBI::dbExecute(con, "BEGIN IMMEDIATE")
+        TRUE
+      },
+      error = function(e) {
+        if (attempt == 3L || !grepl("database is locked", conditionMessage(e), fixed = TRUE)) {
+          stop(e)
+        }
+        FALSE
+      }
+    )
+    if (ready) break
+  }
+  on.exit(if (RSQLite::sqliteIsTransacting(con)) DBI::dbRollback(con))
+  value <- force(expr)
+  DBI::dbCommit(con)
+  value
+}
+
+open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
+  id <- switch(kind, cache = 17501L, project = 17502L, local = 11901L, stop("Unexpected database type"))
+  if (kind == "cache" && (getRversion() < "4.5.0" || !"zstd" %in% names(extSoftVersion()))) {
+    stop("SQLite lookup blocks require R with Zstandard support")
+  }
+  if (numeric_version(RSQLite::rsqliteVersion()[["library"]]) < "3.51.3") {
+    stop("Require the WAL-reset fix")
+  }
+  if (create) {
+    # Reserve the name across the existence check and schema commit. Opening a
+    # fresh main file can otherwise discard a stopped writer's recoverable WAL.
+    lock <- paste0(path, ".creating")
+    if (!dir.create(lock, mode = "0700", showWarnings = FALSE)) {
+      stop("Database initialization path unavailable or already reserved")
+    }
+    on.exit(unlink(lock, recursive = TRUE, expand = FALSE))
+  }
+  # Different names for one writable file can use different WALs. Inspect
+  # the links themselves so a dangling link cannot create a new target.
+  paths <- paste0(path, c("", "-wal", "-shm", "-journal"))
+  files <- fs::file_info(paths, follow = FALSE, fail = FALSE)
+  if (any(files$type %in% "symlink") || any(files$hard_links > 1L, na.rm = TRUE)) {
+    stop("Refusing linked database or journal paths")
+  }
+  if (create && any(file.exists(paths))) {
+    stop("Use a fresh path. Preserve existing database files and journals for recovery.")
+  }
+  if (!create && (!file.exists(path) || !isTRUE(file.size(path) > 0))) {
+    stop("Database does not exist or is empty")
+  }
+  con <- DBI::dbConnect(
+    RSQLite::SQLite(),
+    dbname = path,
+    synchronous = "full",
+    flags = if (create) RSQLite::SQLITE_RWC else RSQLite::SQLITE_RW
+  )
+  ready <- FALSE
+  on.exit(if (!ready) DBI::dbDisconnect(con), add = TRUE, after = FALSE)
+  RSQLite::sqliteSetBusyHandler(con, 125L)
+  DBI::dbExecute(con, "PRAGMA foreign_keys = ON")
+  if (create) {
+    stopifnot(scalar_sql(con, "PRAGMA journal_mode = WAL") == "wal")
+    sqlite_write(con, {
+      DBI::dbExecute(con, sprintf("PRAGMA application_id = %d", id))
+      DBI::dbExecute(con, "PRAGMA user_version = 1")
+      if (kind == "cache") {
+        create_lookup_tables(con)
+      } else {
+        create_project_tables(con)
+        if (kind == "local") {
+          create_run_catalog(con)
+          DBI::dbExecute(con, "UPDATE project SET settings=? WHERE id=1", params = list(settings))
+        }
+      }
+    })
+  }
+  stopifnot(
+    scalar_sql(con, "PRAGMA application_id") == id,
+    scalar_sql(con, "PRAGMA user_version") == 1L,
+    scalar_sql(con, "PRAGMA journal_mode") == "wal",
+    scalar_sql(con, "PRAGMA synchronous") == 2L,
+    scalar_sql(con, "PRAGMA foreign_keys") == 1L,
+    scalar_sql(con, "PRAGMA quick_check") == "ok"
+  )
+  # Verify the entire decision log on reconnect, outside any writer lock.
+  if (!create && kind != "cache") {
+    store_history(con)
+  }
+  ready <- TRUE
+  con
+}
+
+create_lookup_tables <- function(con) {
+  DBI::dbExecute(
+    con,
+    "CREATE TABLE blocks (
+    id INTEGER PRIMARY KEY, batch INTEGER NOT NULL, payload BLOB NOT NULL, checksum TEXT NOT NULL
+  ) STRICT"
+  )
+  DBI::dbExecute(
+    con,
+    "CREATE TABLE answers (
+    source TEXT NOT NULL, query TEXT NOT NULL, block_id INTEGER NOT NULL REFERENCES blocks,
+    PRIMARY KEY(source, query)
+  ) STRICT, WITHOUT ROWID"
+  )
+  DBI::dbExecute(con, "CREATE INDEX by_block ON answers(block_id)")
+}
+
+# Index small groups of responses. Keep nested, typed multi-candidate records
+# together. The source is the release's source/context filename, including its hash.
+cache_write <- function(con, path, queried, rows, invalidate = character()) {
+  if (is.null(path) || (!length(queried) && !length(invalidate))) {
+    return(invisible(NULL))
+  }
+  source <- basename(path)
+  queries <- unique(queried)
+  which_block <- (seq_along(queries) - 1L) %/% 256L + 1L
+  keys <- split(queries, which_block)
+  # A key with no responses is a confirmed miss. Failed queries have no entry.
+  index <- match(rows$.query, queries)
+  indices <- split(seq_along(index), factor(which_block[index], levels = seq_along(keys)))
+  blobs <- Map(
+    function(batch, pos) {
+      record <- list(source = source, queries = batch, pos = pos, rows = if (length(pos)) rows[pos, , drop = FALSE])
+      memCompress(serialize(record, NULL), "zstd")
+    },
+    keys,
+    indices
+  )
+  hashes <- vapply(blobs, digest::digest, character(1), algo = "sha256", serialize = FALSE)
+  sqlite_write(con, {
+    if (length(invalidate)) {
+      DBI::dbExecute(
+        con,
+        "DELETE FROM answers WHERE source = ? AND query = ?",
+        params = list(rep_len(source, length(invalidate)), invalidate)
+      )
+    }
+    if (length(queries)) {
+      base <- scalar_sql(con, "SELECT COALESCE(MAX(id), 0) FROM blocks")
+      DBI::dbExecute(
+        con,
+        "INSERT INTO blocks VALUES (?, ?, ?, ?)",
+        params = list(base + seq_along(blobs), rep_len(base, length(blobs)), unname(blobs), unname(hashes))
+      )
+      DBI::dbExecute(
+        con,
+        "INSERT INTO answers VALUES (?, ?, ?)
+        ON CONFLICT(source, query) DO UPDATE SET block_id = excluded.block_id",
+        params = list(rep_len(source, length(queries)), queries, base + which_block)
+      )
+    }
+    DBI::dbExecute(con, "DELETE FROM blocks WHERE NOT EXISTS (SELECT 1 FROM answers WHERE block_id = blocks.id)")
+  })
+  invisible(NULL)
+}
+
+cache_read <- function(con, path, queries = NULL, refresh = FALSE) {
+  empty <- list(queried = character(), rows = NULL)
+  if (is.null(path) || !is.null(queries) && !length(queries)) {
+    return(empty)
+  }
+  if (!is.null(queries) && isTRUE(refresh)) {
+    cache_write(con, path, character(), NULL, invalidate = queries)
+    return(empty)
+  }
+  source <- basename(path)
+  sql <- "SELECT query, block_id FROM answers WHERE source = ?"
+  args <- list(source)
+  if (!is.null(queries)) {
+    sql <- paste(sql, "AND query IN (SELECT value FROM json_each(?))")
+    args[[2]] <- as.character(jsonlite::toJSON(queries))
+  }
+  DBI::dbWithTransaction(con, {
+    keys <- DBI::dbGetQuery(con, sql, params = args)
+    if (nrow(keys)) {
+      chunks <- DBI::dbGetQuery(
+        con,
+        "SELECT * FROM blocks WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
+        params = list(as.character(jsonlite::toJSON(unique(keys$block_id))))
+      )
+    }
+  })
+  if (!nrow(keys)) {
+    return(empty)
+  }
+  stopifnot(setequal(keys$block_id, chunks$id))
+  wanted <- split(keys$query, factor(keys$block_id, levels = chunks$id))
+  frames <- lapply(seq_len(nrow(chunks)), function(i) {
+    bytes <- chunks$payload[[i]]
+    if (digest::digest(bytes, algo = "sha256", serialize = FALSE) != chunks$checksum[i]) {
+      stop("Bad cache checksum")
+    }
+    item <- unserialize(memDecompress(bytes, "zstd"))
+    stopifnot(identical(item$source, source), all(wanted[[i]] %in% item$queries))
+    keep <- which(item$rows$.query %in% wanted[[i]])
+    list(pos = item$pos[keep], rows = if (length(keep)) item$rows[keep, , drop = FALSE])
+  })
+  rows <- do.call(concert:::bind_lookup_rows, lapply(frames, "[[", "rows"))
+  if (NROW(rows) && length(frames) > 1L) {
+    pos <- lapply(frames, "[[", "pos")
+    ord <- order(rep(chunks$batch, lengths(pos)), unlist(pos, use.names = FALSE))
+    rows <- rows[ord, , drop = FALSE]
+  }
+  list(queried = if (is.null(queries)) keys$query else intersect(queries, keys$query), rows = if (NROW(rows)) rows)
+}
+
+# Keep the batch checksum. The shared evidence lives in SQLite for this connection.
+# Verify the stored answers before reusing a checkpoint based on local ties.
+lookup_checksums <- function(con, shared_dir) {
+  batch <- unname(tools::md5sum(file.path(shared_dir, "lookups.rds")))
+  path <- concert:::chemical_cache_path("search_equal_by_query")
+  if (is.null(path)) {
+    return(batch)
+  }
+  evidence <- cache_read(con, path)
+  shared <- if (length(evidence$queried)) digest::digest(evidence, "sha256") else NA_character_
+  c(shared, batch)
+}
+
+create_project_tables <- function(con) {
+  DBI::dbExecute(
+    con,
+    "CREATE TABLE project (
+    id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, run TEXT NOT NULL,
+    checkpoint INTEGER NOT NULL, settings TEXT NOT NULL CHECK(json_valid(settings))
+  ) STRICT"
+  )
+  DBI::dbExecute(con, "INSERT INTO project VALUES (1, 0, 'initial', 0, '{}')")
+  DBI::dbExecute(
+    con,
+    "CREATE TABLE events (
+    revision INTEGER PRIMARY KEY, request TEXT NOT NULL UNIQUE, run TEXT NOT NULL,
+    payload TEXT NOT NULL CHECK(json_valid(payload)), checksum TEXT NOT NULL
+  ) STRICT"
+  )
+}
+
+store_head <- function(con) {
+  state <- DBI::dbGetQuery(
+    con,
+    "SELECT revision, run, checkpoint, settings FROM project
+     WHERE id=1 AND checkpoint=revision AND revision=(SELECT coalesce(max(revision), 0) FROM events)"
+  )
+  if (nrow(state) != 1L) {
+    stop("Incomplete history")
+  }
+  state
+}
+
+# Use CONCERT's own selector, evidence, and validation rules before taking a lock.
+prepare_event <- function(df, choice, actor) {
+  concert::apply_identity_decisions(list(resolution_state = df), list(choice))
+  row <- concert:::gui_identity_row(df, choice$selector)
+  choice$evidence <- concert:::identity_evidence_snapshot(df, row)
+  choice$recorded_by <- concert:::ledger_who(actor)
+  choice$recorded_at <- concert:::ledger_now()
+  enc2utf8(concert:::ledger_json(choice))
+}
+
+event_checksum <- function(revision, request, run, payload) {
+  digest::digest(list(revision, request, run, enc2utf8(payload)), "sha256")
+}
+
+verify_event_checksums <- function(events) {
+  if (nrow(events)) {
+    checks <- mapply(event_checksum, events$revision, events$request, events$run, events$payload, USE.NAMES = FALSE)
+    if (!identical(events$checksum, checks)) stop("Decision checksum mismatch")
+  }
+}
+
+# Under the writer lock, verify the indexed head before moving either
+# pointer. A later commit must not cover an inconsistent checkpoint.
+verify_store_head <- function(con) {
+  stopifnot(RSQLite::sqliteIsTransacting(con))
+  store_head(con)
+  verify_event_checksums(DBI::dbGetQuery(con, "SELECT * FROM events ORDER BY revision DESC LIMIT 1"))
+}
+
+stage_choice <- function(con, previous, request, payload, hash) {
+  verify_store_head(con)
+  found <- DBI::dbGetQuery(con, "SELECT * FROM events WHERE request=?", params = list(request))
+  rev <- previous$revision + 1L
+  if (nrow(found)) {
+    if (
+      !identical(found$revision, rev) ||
+        !identical(found$run, previous$run) ||
+        !identical(found$checksum, hash) ||
+        !identical(found$payload, payload)
+    ) {
+      stop("Request id reused")
+    }
+    return(found$revision)
+  }
+  changed <- DBI::dbExecute(
+    con,
+    "UPDATE project SET revision=?, checkpoint=? WHERE id=1 AND revision=? AND run=?",
+    params = list(rev, rev, previous$revision, previous$run)
+  )
+  if (changed != 1L) {
+    stop("Stale edit. Reload the current evidence.")
+  }
+  DBI::dbExecute(
+    con,
+    "INSERT INTO events VALUES (?, ?, ?, ?, ?)",
+    params = list(rev, request, previous$run, payload, hash)
+  )
+  rev
+}
+
+save_choice <- function(con, previous, request, payload) {
+  # Force the prepared record before BEGIN, including any service validation.
+  hash <- event_checksum(previous$revision + 1L, request, previous$run, payload)
+  sqlite_write(con, stage_choice(con, previous, request, payload, hash))
+}
+
+read_store <- function(con) {
+  DBI::dbWithTransaction(con, {
+    state <- store_head(con)
+    events <- DBI::dbGetQuery(con, "SELECT * FROM events ORDER BY revision")
+  })
+  if (nrow(events) != state$revision || !identical(events$revision, seq_len(nrow(events)))) {
+    stop("Incomplete history")
+  }
+  verify_event_checksums(events)
+  list(head = state, events = events)
+}
+
+store_history <- function(con) read_store(con)$events$payload
+
+create_run_catalog <- function(db) {
+  DBI::dbExecute(
+    db,
+    "CREATE TABLE jobs (
+    run_id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, prior TEXT NOT NULL, revision INTEGER NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('building','advanced','reconcile')),
+    sha256 TEXT, CHECK((status='building') = (sha256 IS NULL))
+  ) STRICT"
+  )
+}
+
+start_run_job <- function(db, id, path) {
+  sqlite_write(db, {
+    DBI::dbExecute(
+      db,
+      "INSERT INTO jobs SELECT ?, ?, run, revision, 'building', NULL FROM project WHERE id=1",
+      params = list(id, path)
+    )
+    store_head(db)$revision
+  })
+}
+
+register_run_snapshot <- function(db, receipt) {
+  # Re-open and verify on disk before trying to lock the project.
+  checked <- verify_snapshot(receipt$path, receipt$content)
+  if (!identical(checked, receipt)) {
+    stop("Snapshot receipt changed")
+  }
+  sqlite_write(db, {
+    verify_store_head(db)
+    job <- DBI::dbGetQuery(
+      db,
+      "SELECT * FROM jobs WHERE run_id=? AND path=? AND revision=?",
+      params = list(checked$run_id, checked$path, checked$revision)
+    )
+    if (nrow(job) != 1L) {
+      stop("Unexpected job")
+    }
+    status <- job$status
+    if (status == "building") {
+      advanced <- snapshot_eligible(checked) &&
+        DBI::dbExecute(
+          db,
+          "UPDATE project SET run=? WHERE id=1 AND run=? AND revision=?",
+          params = list(checked$run_id, job$prior, job$revision)
+        ) ==
+          1L
+      status <- if (advanced) "advanced" else "reconcile"
+      DBI::dbExecute(
+        db,
+        "UPDATE jobs SET status=?, sha256=? WHERE run_id=?",
+        params = list(status, checked$sha256, checked$run_id)
+      )
+    } else if (job$sha256 != checked$sha256) {
+      stop("Conflicting prior registration")
+    }
+    status
+  })
+}
+
+
+# A directory belongs to exactly one logical input. Each opener supplies the
+# expected source name, and each process owns a separate connection.
+open_curation_project <- function(path, source, recorded_by, create = FALSE) {
+  actor <- concert:::ledger_who(recorded_by)
+  stopifnot(is.character(source), length(source) == 1L, !is.na(source), nzchar(source), source == basename(source))
+  if (create && !dir.create(path, mode = "0700", showWarnings = FALSE)) {
+    stop("Create the project at a fresh local directory")
+  }
+  if (!dir.exists(path)) {
+    stop("Project directory does not exist")
+  }
+  path <- normalizePath(path, mustWork = TRUE)
+  settings <- NULL
+  if (create) {
+    id <- digest::digest(list(path, Sys.time(), Sys.getpid(), tempfile()), "sha256")
+    settings <- concert:::ledger_json(list(id = id, source = source, checksum = event_checksum(0L, id, source, "")))
+  }
+  con <- open_sqlite_store(file.path(path, "state.sqlite"), "local", create, settings)
+  ready <- FALSE
+  on.exit(if (!ready) DBI::dbDisconnect(con))
+  config <- jsonlite::fromJSON(store_head(con)$settings)
+  if (
+    !identical(config$source, source) ||
+      !identical(config$checksum, event_checksum(0L, config$id, source, ""))
+  ) {
+    stop("Project source or settings mismatch")
+  }
+  project <- list(db = con, path = path, id = config$id, source = source, actor = actor, pid = Sys.getpid())
+  ready <- TRUE
+  project
+}
+
+project_db <- function(project) {
+  if (!identical(project$pid, Sys.getpid()) || !DBI::dbIsValid(project$db)) {
+    stop("Open this project in the current process")
+  }
+  project$db
+}
+
+close_curation_project <- function(project) DBI::dbDisconnect(project_db(project))
+
+# Small, typed configuration snapshots retain order, classes, NA and empty
+# tables across R versions. They are read only from this private checked log.
+pack_settings <- function(fields) {
+  jsonlite::base64_enc(memCompress(serialize(fields, NULL, version = 3L), "gzip"))
+}
+
+unpack_settings <- function(text) {
+  unserialize(memDecompress(jsonlite::base64_dec(text), "gzip"))
+}
+
+project_view <- function(project) {
+  log <- read_store(project_db(project))
+  events <- lapply(log$events$payload, jsonlite::fromJSON, simplifyVector = FALSE)
+  fields <- list()
+  for (event in events) {
+    if (!identical(event$project, project$id)) {
+      stop("Unexpected project history")
+    }
+    if (!is.null(event$fields)) {
+      changes <- unpack_settings(event$fields)
+      fields[names(changes)] <- changes
+    }
+  }
+  records <- as.character(unlist(lapply(events, "[[", "records"), use.names = FALSE))
+  list(id = project$id, head = log$head, fields = fields, records = records)
+}
+
+# Prepare once. A retry uses exactly these bytes and the original base revision.
+project_event <- function(project, view, action, reason, request, fields = NULL, records = NULL) {
+  stopifnot(
+    identical(project$id, view$id),
+    is.character(request),
+    length(request) == 1L,
+    !is.na(request),
+    nzchar(trimws(request)),
+    is.character(reason),
+    length(reason) == 1L,
+    !is.na(reason),
+    nzchar(trimws(reason))
+  )
+  event <- list(
+    project = project$id,
+    source = project$source,
+    input = view$fields$checkpoint$sha256,
+    action = action,
+    reason = reason,
+    recorded_by = project$actor,
+    recorded_at = concert:::ledger_now()
+  )
+  if (length(fields)) {
+    event$fields <- pack_settings(fields)
+  }
+  if (length(records)) {
+    event$records <- as.list(unname(records))
+  }
+  list(id = project$id, head = view$head, request = request, payload = enc2utf8(concert:::ledger_json(event)))
+}
+
+commit_project_event <- function(project, event) {
+  stopifnot(identical(event$id, project$id))
+  save_choice(project_db(project), event$head, event$request, event$payload)
+}
+
+project_request <- function() digest::digest(list(Sys.getpid(), Sys.time(), tempfile()), "sha256")
+
+project_checkpoint <- function(project, view, input, tags, accept_changed = FALSE) {
+  if (!identical(basename(input), project$source)) {
+    stop("Unexpected project source")
+  }
+  checkpoint <- list(sha256 = digest::digest(file = input, algo = "sha256"), tags = tags)
+  previous <- view$fields$checkpoint
+  if (identical(previous, checkpoint)) {
+    return(view)
+  }
+  if (!is.null(previous) && !isTRUE(accept_changed)) {
+    stop("Input or tags changed. Review the new source before accepting a new checkpoint.")
+  }
+  event <- project_event(
+    project,
+    view,
+    "checkpoint",
+    "Source and column tags",
+    project_request(),
+    fields = list(checkpoint = checkpoint)
+  )
+  commit_project_event(project, event)
+  project_view(project)
+}

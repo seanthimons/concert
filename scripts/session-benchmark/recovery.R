@@ -1,4 +1,4 @@
-source("scripts/session-benchmark/sqlite.R")
+source("scripts/session-benchmark/sqlite.R", local = TRUE)
 
 review_fixture <- function() {
   concert:::init_resolution_state(tibble::tibble(
