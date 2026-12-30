@@ -207,6 +207,12 @@ stage_clean <- function(state, multi_analyte_resolutions = NULL, value_correctio
 # The ComptoxR version the lookup caches are keyed on.
 comptoxr_cache_version <- function() as.character(utils::packageVersion("ComptoxR"))
 
+# A later individual search can supersede an earlier local agreement.
+search_evidence_checksums <- function(shared_dir) {
+  evidence <- c(chemical_cache_path("search_equal_by_query"), file.path(shared_dir, "lookups.rds"))
+  unname(tools::md5sum(evidence))
+}
+
 #' Stage 3: run the CompTox curation search and optional candidate postprocessing
 #'
 #' @param state State list from [stage_clean()].
@@ -291,9 +297,7 @@ stage_curate <- function(
       key <- digest::digest(list(key, snapshot, "cichem-conflicts-v1"))
       local_version <- local_tie_version()
       if (!is.null(local_version)) {
-        # A later remote check can supersede an earlier local agreement.
-        evidence <- c(chemical_cache_path("search_equal_by_query"), file.path(shared_dir, "lookups.rds"))
-        key <- digest::digest(list(key, local_version, unname(tools::md5sum(evidence))))
+        key <- digest::digest(list(key, local_version, search_evidence_checksums(shared_dir)))
       }
     }
     search_cache_path <- file.path(cache_dir, paste0("curation_", key, ".rds"))

@@ -187,6 +187,19 @@ cache_read <- function(con, path, queries = NULL, refresh = FALSE) {
   list(queried = if (is.null(queries)) keys$query else intersect(queries, keys$query), rows = if (NROW(rows)) rows)
 }
 
+# Keep the batch checksum. The shared evidence lives in SQLite in this trial.
+# Verify the stored answers before reusing a checkpoint based on local ties.
+trial_search_checksums <- function(con, shared_dir) {
+  batch <- unname(tools::md5sum(file.path(shared_dir, "lookups.rds")))
+  path <- concert:::chemical_cache_path("search_equal_by_query")
+  if (is.null(path)) {
+    return(batch)
+  }
+  evidence <- cache_read(con, path)
+  shared <- if (length(evidence$queried)) digest::digest(evidence, "sha256") else NA_character_
+  c(shared, batch)
+}
+
 # Timings always fail on storage errors. Separately exercise the release's
 # ability to run without its disposable cache. Never retry a failed write,
 # trust an unreadable block, or handle errors from the service or ledger.
@@ -214,6 +227,26 @@ with_cache_trial <- function(con, code, allow_bypass = FALSE) {
     },
     .package = "concert"
   )
+  if (exists("search_evidence_checksums", asNamespace("concert"), inherits = FALSE)) {
+    testthat::local_mocked_bindings(
+      search_evidence_checksums = function(shared_dir) trial_search_checksums(con, shared_dir),
+      .package = "concert"
+    )
+  } else {
+    # The release embeds an RDS path in its key. Check the active options
+    # when a checkpoint is used, even if they changed inside the trial.
+    tie_version <- concert:::local_tie_version
+    testthat::local_mocked_bindings(
+      local_tie_version = function() {
+        version <- tie_version()
+        if (!is.null(version) && !is.null(concert:::cichem_path())) {
+          stop("SQLite with local tie checks requires the candidate build")
+        }
+        version
+      },
+      .package = "concert"
+    )
+  }
   force(code)
 }
 
