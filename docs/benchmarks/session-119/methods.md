@@ -92,6 +92,40 @@ values mean extra time. It includes the cost of opening a fresh RSQLite
 connection and checking a project. A difference of medians over three
 trials is descriptive and can include run-to-run variation.
 
+## Review in Chromium
+
+Use the [Playwright setup](../../../scripts/session-benchmark/README.md#browser-and-transport)
+and the **release** headless checkpoints from the
+[original series](../../../scripts/session-benchmark/README.md).
+The combined driver discards those large temporary files after verification.
+Use the same checkpoint for all three comparisons.
+
+```bash
+mkdir "$work/browser-results"
+for rows in 100000 1000000; do
+  checkpoints="$work/series/headless-$rows-release-1/checkpoints"
+  for variant in release control project; do
+    lib="$work/candidate"
+    backend=ordinary
+    if [[ $variant == release ]]; then lib="$work/control"; fi
+    if [[ $variant == project ]]; then backend=project; fi
+    R_LIBS="$lib:$deps" node scripts/session-benchmark/browser.cjs \
+      "$checkpoints" "$rows" "$work/browser-results/$rows-$variant.json" "$backend"
+  done
+done
+```
+
+Each build loads the automated baseline in memory before starting its local
+server. The project variant also opens a fresh SQLite project before listening.
+On each connection the review module attaches its revision watcher, verifies
+the source, records or reuses the first checkpoint and checks the displayed
+state against the original. The server times include this work. Three fresh
+browser contexts share the server. Navigation through the first frame
+includes delivery of the widget and its first 25 visible groups. Each visit
+also measures five page changes. The first displayed group has to change
+and every page must have exactly 25 rows. These measurements overlap the
+server work in the full comparison. Do not add them to the pipeline totals.
+
 ## Project backups, single edits and recovery
 
 Run the [retention driver](../../../scripts/session-benchmark/project-retention.R)

@@ -5,9 +5,10 @@ const { createInterface } = require("node:readline");
 const { writeFileSync } = require("node:fs");
 const { once } = require("node:events");
 
-async function measure(checkpoints, rows, out) {
+async function measure(checkpoints, rows, out, backend = "ordinary") {
   if (!checkpoints || !/^\d+$/.test(rows) || !out) throw Error("Expected checkpoints, row count and output path");
-  const server = spawn("Rscript", ["--vanilla", "scripts/session-benchmark/review.R", checkpoints, rows],
+  if (!["ordinary", "project"].includes(backend)) throw Error("Unknown review backend");
+  const server = spawn("Rscript", ["--vanilla", "scripts/session-benchmark/review.R", checkpoints, rows, backend],
     { stdio: ["ignore", "inherit", "pipe"] });
   const lines = createInterface({ input: server.stderr });
   let browser;
@@ -36,7 +37,7 @@ async function measure(checkpoints, rows, out) {
       console.log(rows, i + 1, result.delivery_ms, result.first.frame_ms);
       await page.close();
     }
-    writeFileSync(out, JSON.stringify({ version: browser.version(), rows: Number(rows), runs }) + "\n", { flag: "wx" });
+    writeFileSync(out, JSON.stringify({ version: browser.version(), rows: Number(rows), backend, runs }) + "\n", { flag: "wx" });
   } finally {
     if (browser) await browser.close();
     if (server.exitCode === null && server.signalCode === null) {

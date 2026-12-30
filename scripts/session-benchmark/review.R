@@ -27,10 +27,21 @@ session_review_store <- function(df) {
   )
 }
 
-# Browser timing starts at delivery of the widget, after server processing.
-run_review_browser <- function(checkpoints, rows, port = 3841L) {
+# The browser records navigation to widget delivery, then the next painted frame.
+run_review_browser <- function(checkpoints, rows, port = 3841L, backend = "ordinary") {
+  stopifnot(backend %in% c("ordinary", "project"))
   df <- session_frame(checkpoints, rows)
   withr::local_options(list(shiny.maxRequestSize = 50 * 1024^2, concert.chemical_cache = FALSE))
+  if (backend == "project") {
+    source("scripts/session-benchmark/session.R", local = TRUE)
+    source(system.file("scripts", "curation_project.R", package = "concert", mustWork = TRUE), local = TRUE)
+    directory <- withr::local_tempdir()
+    input_path <- file.path(directory, "input.csv")
+    write_session_input(input_path, rows)
+    project <- open_curation_project(file.path(directory, "project"), basename(input_path), "fixture", create = TRUE)
+    on.exit(close_curation_project(project), add = TRUE)
+    summary <- concert:::recalc_consensus_summary(df)
+  }
   ui <- shiny::fluidPage(
     theme = bslib::bs_theme(version = 5),
     shinyjs::useShinyjs(),
@@ -42,16 +53,34 @@ run_review_browser <- function(checkpoints, rows, port = 3841L) {
   server <- function(input, output, session) {
     store <- session_review_store(df)
     concert::mod_review_results_server("review", store)
+    if (backend == "project") {
+      # The normal server replays immediately after it installs the automated state.
+      shiny::isolate({
+        store$file_info <- list(datapath = input_path, name = basename(input_path))
+        store$script_baseline_state <- df
+        store$consensus_summary <- summary
+        concert:::restore_project_review(store)
+        stopifnot(
+          identical(store$resolution_state, df),
+          identical(store$project_view, project_view(project)),
+          store$project_view$head$revision == 1L
+        )
+      })
+    }
     output$size <- shiny::renderText({
       file <- shiny::req(input$upload)
       if (concert::validate_file(file)$success) as.character(file$size) else "Rejected"
     })
   }
-  shiny::runApp(shiny::shinyApp(ui, server), host = "127.0.0.1", port = port, launch.browser = FALSE)
+  launch <- function() {
+    shiny::runApp(shiny::shinyApp(ui, server), host = "127.0.0.1", port = port, launch.browser = FALSE)
+  }
+  if (backend == "project") with_curation_project(project, launch()) else launch()
 }
 
 if (sys.nframe() == 0L) {
   args <- commandArgs(trailingOnly = TRUE)
-  stopifnot(length(args) == 2L)
-  run_review_browser(args[1], as.integer(args[2]), port = NULL)
+  stopifnot(length(args) %in% 2:3)
+  backend <- if (length(args) == 3L) args[3] else "ordinary"
+  run_review_browser(args[1], as.integer(args[2]), port = NULL, backend = backend)
 }
