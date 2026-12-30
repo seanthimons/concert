@@ -8,7 +8,8 @@ gain. Export still took the most time and space.
 [Reproduce the experiments](../../../scripts/session-benchmark/README.md) ·
 [Matched medians and ranges](medians.csv) · [108 runs](runs.csv) ·
 [900 stage measurements](stages.csv) · [Output checks](checks.csv) ·
-[Review, storage and import probes](probes.md) · [Concurrency and recovery](recovery.md)
+[Review, storage and import probes](probes.md) · [Concurrency and recovery](recovery.md) ·
+[Snapshot publication and restoration](storage.md)
 
 ## Decisions for milestone 11
 
@@ -16,7 +17,7 @@ gain. Export still took the most time and space.
 | --- | --- | --- |
 | Live sessions | **Pilot on one local host after approval.** Test the same SQLite recorder and replay path in Shiny and headless R. | Independent processes preserved committed choices through restart, cache eviction and worker crashes. Require verified backups, replay and rollback before switching any project. Keep hosted writes off until deployment tests pass. |
 | Chemical lookups | **Keep RDS by default.** Trial a separate SQLite cache only for large, frequently updated key sets. | At 100k distinct keys, replacing 100 answers fell from 222 to 7 ms and the checkpointed store shrank 33%. Full reads took 507 vs 163 ms. The smaller session cache grew. |
-| Analytical tables | **Allow explicit, read-only DuckDB snapshots.** Use Parquet for verified archive copies. Keep nested checkpoints in RDS. | A disk-backed comparison took 0.199 s at 1M rows. The writer needs private build space. Keep originals, pinned and unfinished runs, active readers and all decision history. No automatic retirement. |
+| Analytical tables | **Allow explicit, read-only DuckDB snapshots.** Keep nested checkpoints in RDS. | A disk-backed comparison took 0.199 s at 1M rows. [Verified Parquet archives](storage.md) used 61–78% less space than DuckDB. Run the writer separately and retain the originals and decision history. |
 | Upload limit | **Keep 50 MiB.** | The 43 MB CSV passed, yet one export needed nearly 8 GiB of working disk. Narrow inputs can exceed Excel's row count under the current byte limit. Several faster imports changed cells. |
 
 This is the [#175 decision point](https://github.com/seanthimons/concert/issues/175).
@@ -125,6 +126,12 @@ timing improvement. Cold export at 1M took 264.1 s on release Shiny and
 202.2 s headlessly. The final workbook was 568–569 MB and ToxVal Parquet
 was 1.06 MB on this highly repetitive input. They contain different tables.
 The lookup WAL peaked at 655,112 bytes cold and 168,952 on append.
+
+The [optional snapshot](storage.md) was measured separately. At 1M rows,
+publishing the loaded iteration took 92.92 s and the process peaked at
+7.0 GiB. Archiving reduced the 97.53 MB database to 34.15 MB. Restoring
+the archive took 62.82 s and independently checking both copies took
+102.46 s. All 12 restores matched, including the two private datasets.
 
 ## Chemical and export checks
 

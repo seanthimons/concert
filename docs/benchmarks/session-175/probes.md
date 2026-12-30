@@ -136,7 +136,7 @@ file caches were not flushed. RDS includes loading the pair on each query.
 Queries ran seven times per engine, three for RDS. Each build was timed
 once. At 100k rows the same comparison took 57 ms resident, 20 ms on disk,
 17 ms in-memory DuckDB, 106 ms in Arrow and 770 ms reopening RDS. These
-are two-table experiments. Full immutable snapshots also include run
+are two-table experiments. [Full immutable snapshots](storage.md) also include run
 metadata, audit and evidence.
 
 The actual nested 1M-row checkpoint round-tripped with `identical()` three
