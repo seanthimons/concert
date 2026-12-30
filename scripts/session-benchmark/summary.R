@@ -58,6 +58,9 @@ session_phase <- function(root, mode, rows, variant, trial, phase) {
     total_s = round(sum(stages$elapsed), 3),
     total_cpu_s = round(sum(stages$cpu), 3),
     process_s = round(diff(range(samples$time)), 3),
+    # The parity digests run after export, before any SQLite disconnect.
+    through_review_mib = max(stages$rss_mib[before]),
+    through_export_mib = max(stages$rss_mib[seq_len(match("export", workflow))]),
     rss_mib = round(max(stages$rss_mib, samples$rss), 2),
     disk_mib = round(max(stages$disk_mib, samples$disk), 2),
     wal_bytes = max(samples$wal),
@@ -92,6 +95,8 @@ summarize_session_runs <- function(runs) {
       max_s = max(total_s),
       total_s = stats::median(total_s),
       total_cpu_s = stats::median(total_cpu_s),
+      through_review_mib = max(through_review_mib),
+      through_export_mib = max(through_export_mib),
       peak_rss_mib = max(rss_mib),
       peak_disk_mib = max(disk_mib),
       peak_wal_bytes = max(wal_bytes),

@@ -10,6 +10,8 @@ testthat::test_that("time savings use the matching release median and peaks incl
     first_cpu_s = 1,
     total_s = c(12, 9, 200, 10, 11, 9),
     total_cpu_s = c(6, 5, 8, 10, 9, 8),
+    through_review_mib = c(1, 1, 7, 3, 3, 4),
+    through_export_mib = c(2, 3, 15, 7, 4, 5),
     rss_mib = c(3, 4, 50, 7, 6, 5),
     disk_mib = 80,
     wal_bytes = 100L
@@ -22,6 +24,7 @@ testthat::test_that("time savings use the matching release median and peaks incl
   testthat::expect_equal(cold$first_saved_pct, 50)
   testthat::expect_equal(cold$total_saved_pct, -20)
   testthat::expect_equal(cold$cpu_saved_pct, 33.33)
-  testthat::expect_equal(c(cold$min_s, cold$total_s, cold$max_s, cold$peak_rss_mib), c(9, 12, 200, 50))
+  testthat::expect_equal(c(cold$min_s, cold$total_s, cold$max_s), c(9, 12, 200))
+  testthat::expect_equal(c(cold$through_review_mib, cold$through_export_mib, cold$peak_rss_mib), c(7, 15, 50))
   testthat::expect_true(all(out$total_saved_pct[out$phase == "warm" | out$variant == "release"] == 0))
 })

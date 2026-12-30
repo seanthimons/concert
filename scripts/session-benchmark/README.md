@@ -109,8 +109,10 @@ measurements in `stages.csv` and the verified digests in `checks.csv`.
 `medians.csv` compares each arm with v0.7.6 for the same workflow, size
 and phase. Time saved is 100 × (1 − trial median / release median).
 Negative values mean the trial took longer. Memory, disk and WAL figures
-are maxima across all repeats. Keep wall and CPU results together on
-a shared host.
+are maxima across all repeats. `through_review_mib` and `through_export_mib`
+cover the measured application stages up to and including that step.
+`peak_rss_mib` also covers the final parity hashes and process cleanup.
+Keep wall and CPU results together on a shared host.
 
 ## Run individual probes
 
