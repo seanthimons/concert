@@ -559,3 +559,118 @@ project_decision <- function(project, view, df, choice, request = project_reques
   }
   project_event(project, view, choice$action, choice$reason, request, fields, line)
 }
+
+# An extending ledger may revise a previous choice. For a fork, accept only
+# independent selectors. A shorter, older export must never remove a decision.
+merge_project_records <- function(existing, incoming) {
+  common <- min(length(existing), length(incoming))
+  shared <- seq_len(common)
+  mismatch <- which(existing[shared] != incoming[shared])
+  if (!length(mismatch)) {
+    return(incoming[seq_along(incoming) > common])
+  }
+  if (all(incoming %in% existing)) {
+    return(character())
+  }
+  after <- function(x) x[seq_along(x) >= mismatch[1]]
+  keys <- function(x) {
+    vapply(concert:::parse_identity_records(x), function(d) concert:::ledger_key(d$selector), character(1))
+  }
+  extra <- after(incoming)
+  overlap <- keys(extra) %in% keys(after(existing))
+  if (any(overlap & !extra %in% existing)) {
+    stop("Conflicting project decisions. Review and merge the ledger first.")
+  }
+  extra[!overlap]
+}
+
+import_project_decisions <- function(project, view, df, from) {
+  if (is.null(view$fields$checkpoint)) {
+    stop("Review the input before importing decisions")
+  }
+  if (is.list(from)) {
+    incoming <- unname(vapply(from, concert:::ledger_json, character(1)))
+  } else {
+    stopifnot(is.character(from), length(from) == 1L, file.exists(from))
+    incoming <- readLines(from, encoding = "UTF-8", warn = FALSE)
+    incoming <- incoming[nzchar(trimws(incoming))]
+  }
+  incoming <- enc2utf8(incoming)
+  records <- concert:::parse_identity_records(incoming)
+  for (d in records) {
+    if (
+      !length(d$selector) ||
+        anyDuplicated(names(d$selector)) ||
+        !"original_row_id" %in% names(d$selector) ||
+        length(d$action) != 1L ||
+        !d$action %in% c("accept", "retain_unresolved", "withdraw") ||
+        !is.character(d$reason) ||
+        length(d$reason) != 1L ||
+        is.na(d$reason) ||
+        !nzchar(trimws(d$reason))
+    ) {
+      stop("Malformed decision history")
+    }
+  }
+  extra <- merge_project_records(view$records, incoming)
+  if (!length(extra)) {
+    return(view)
+  }
+  candidate <- view
+  candidate$records <- c(view$records, extra)
+  # Validate the complete final interpretation, including earlier local
+  # decisions. All lines in the batch become visible at the same revision.
+  before <- project_replay(candidate, df)
+  if (is.list(from) && !length(view$records)) {
+    direct <- concert::apply_identity_decisions(list(resolution_state = df), from)
+    if (!identical(before$resolution_state, direct$resolution_state)) {
+      stop("List replay changed after ledger conversion")
+    }
+  }
+  live <- project_choices(candidate)
+  snapshots <- lapply(live, function(d) {
+    row <- concert:::gui_identity_row(df, d$selector)
+    list(selector = d$selector, evidence = concert:::identity_evidence_snapshot(df, row))
+  })
+  prepared <- project_event(
+    project,
+    view,
+    "import",
+    "Verified decision exchange",
+    project_request(),
+    records = extra,
+    fields = list(import_evidence = snapshots)
+  )
+  commit_project_event(project, prepared)
+  project_view(project)
+}
+
+export_project_decisions <- function(project, path) {
+  records <- project_view(project)$records
+  staged <- tempfile(".ledger-", tmpdir = dirname(path))
+  on.exit(unlink(staged), add = TRUE)
+  writeLines(records, staged, useBytes = TRUE)
+  stopifnot(identical(readLines(staged, encoding = "UTF-8"), records))
+  if (!suppressWarnings(file.link(staged, path))) {
+    stop("Use a fresh ledger path on a local filesystem")
+  }
+  invisible(path)
+}
+
+reconfirm_project_decision <- function(project, view, df, drift, note, request = project_request()) {
+  if (!is.character(note) || length(note) != 1L || is.na(note) || !nzchar(trimws(note))) {
+    stop("A note is required to reconfirm a decision")
+  }
+  current <- project_replay(view, df, "report")$identity_drift
+  if (
+    NROW(drift) != 1L || !any(vapply(seq_len(nrow(current)), function(i) identical(current[i, ], drift), logical(1)))
+  ) {
+    stop("Evidence changed since this review. Check the current decision first.")
+  }
+  decision <- drift$decision[[1]]
+  decision$replaces <- drift$recorded_fingerprint
+  decision$evidence_fingerprint <- drift$current_fingerprint
+  decision$evidence <- drift$current_evidence[[1]]
+  decision$note <- trimws(note)
+  project_decision(project, view, df, decision, request)
+}

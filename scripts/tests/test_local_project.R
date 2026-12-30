@@ -74,3 +74,86 @@ testthat::test_that("a durable decision is idempotent, rejects stale edits and r
   testthat::expect_equal(nrow(project_replay(latest, df, "report")$identity_drift), 1L)
   testthat::expect_identical(project_view(p), latest)
 })
+
+testthat::test_that("explicit ledger exchange preserves history, catches divergent choices and never rewrites the input", {
+  root <- withr::local_tempdir()
+  input <- fixture_input(root)
+  p <- local_project(root)
+  df <- review_fixture()
+  v <- project_checkpoint(p, project_view(p), input, list(chemical = "Name"))
+  source <- file.path(root, "decisions.jsonl")
+  a <- fixture_choice()
+  b <- fixture_choice(row = 2L)
+  changed <- a
+  changed$reason <- "Different interpretation"
+  drop <- list(selector = a$selector, action = "withdraw", reason = "incorrect")
+  concert:::append_identity_ledger(source, list(a, drop, changed))
+  lines <- readLines(source, encoding = "UTF-8")
+  next_view <- import_project_decisions(p, v, df, source)
+  testthat::expect_identical(next_view$records, lines)
+  testthat::expect_identical(project_choices(next_view), concert:::read_identity_ledger(source))
+  testthat::expect_identical(import_project_decisions(p, next_view, df, source), next_view)
+  testthat::expect_error(export_project_decisions(p, source), "fresh")
+  testthat::expect_identical(readLines(source, encoding = "UTF-8"), lines)
+
+  fork <- file.path(root, "fork.jsonl")
+  concert:::append_identity_ledger(fork, list(a, b))
+  merged <- import_project_decisions(p, next_view, df, fork)
+  testthat::expect_length(merged$records, 4L)
+  testthat::expect_identical(project_choices(merged)[[1]]$reason, changed$reason)
+  testthat::expect_identical(import_project_decisions(p, merged, df, fork), merged)
+  conflict <- a
+  conflict$reason <- "Independent edit"
+  concert:::append_identity_ledger(fork, list(conflict))
+  testthat::expect_error(import_project_decisions(p, merged, df, fork), "Conflicting")
+  testthat::expect_identical(project_view(p), merged)
+
+  copy <- file.path(root, "copy.jsonl")
+  export_project_decisions(p, copy)
+  testthat::expect_identical(readLines(copy), merged$records)
+  testthat::expect_identical(concert:::read_identity_ledger(copy), project_choices(merged))
+  event <- project_decision(p, merged, df, drop)
+  commit_project_event(p, event)
+  testthat::expect_length(project_choices(project_view(p)), 1L)
+})
+
+testthat::test_that("an invalid import commits no prefix and a portable list replays identically", {
+  root <- withr::local_tempdir()
+  p <- local_project(root)
+  df <- review_fixture()
+  v <- project_checkpoint(p, project_view(p), fixture_input(root), list(chemical = "Name"))
+  a <- fixture_choice()
+  b <- fixture_choice(row = 2L)
+  bad <- b
+  bad$evidence_fingerprint <- "changed"
+  testthat::expect_error(import_project_decisions(p, v, df, list(a, bad)), "evidence changed")
+  testthat::expect_identical(project_view(p), v)
+  after <- import_project_decisions(p, v, df, list(a, b))
+  testthat::expect_identical(
+    project_replay(after, df)$resolution_state,
+    concert::apply_identity_decisions(list(resolution_state = df), list(a, b))$resolution_state
+  )
+  testthat::expect_identical(import_project_decisions(p, after, df, list(a, b)), after)
+})
+
+testthat::test_that("reconfirmation requires the exact drift that the reviewer inspected", {
+  root <- withr::local_tempdir()
+  p <- local_project(root)
+  df <- review_fixture()
+  v <- project_checkpoint(p, project_view(p), fixture_input(root), list(chemical = "Name"))
+  commit_project_event(p, project_decision(p, v, df, fixture_choice()))
+  active <- project_view(p)
+  df$dtxsid_chemical[1] <- "DTXSID90000002"
+  drift <- project_replay(active, df, "report")$identity_drift
+  changed <- df
+  changed$dtxsid_chemical[1] <- "DTXSID90000003"
+  testthat::expect_error(reconfirm_project_decision(p, active, changed, drift, "reviewed"), "changed")
+  testthat::expect_error(reconfirm_project_decision(p, active, df, drift, " "), "note")
+  event <- reconfirm_project_decision(p, active, df, drift, "checked current registry entry")
+  commit_project_event(p, event)
+  latest <- project_view(p)
+  testthat::expect_length(latest$records, 2L)
+  testthat::expect_identical(project_choices(latest)[[1]]$replaces, drift$recorded_fingerprint)
+  testthat::expect_identical(project_choices(latest)[[1]]$recorded_by, "reviewer")
+  testthat::expect_equal(NROW(project_replay(latest, df, "report")$identity_drift), 0L)
+})
