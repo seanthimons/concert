@@ -408,11 +408,26 @@ start_run_job <- function(db, id, path, expected = NULL, content = NA_character_
     if (!is.null(expected) && !identical(head, expected)) {
       stop("Stale project revision")
     }
-    DBI::dbExecute(
-      db,
-      "INSERT INTO jobs SELECT ?, ?, run, revision, 'building', NULL, ? FROM project WHERE id=1",
-      params = list(id, path, content)
-    )
+    # A worker may die with a sealed file but before recording its
+    # receipt. Only reconstruct an identical job on its original base.
+    existing <- DBI::dbGetQuery(db, "SELECT * FROM jobs WHERE run_id=?", params = list(id))
+    if (nrow(existing)) {
+      if (
+        is.null(expected) ||
+          !identical(existing$path, path) ||
+          !identical(existing$prior, head$run) ||
+          !identical(existing$revision, head$revision) ||
+          !identical(existing$content, content)
+      ) {
+        stop("Conflicting project job")
+      }
+    } else {
+      DBI::dbExecute(
+        db,
+        "INSERT INTO jobs SELECT ?, ?, run, revision, 'building', NULL, ? FROM project WHERE id=1",
+        params = list(id, path, content)
+      )
+    }
     head$revision
   })
 }

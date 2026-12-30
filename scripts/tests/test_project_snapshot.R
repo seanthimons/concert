@@ -70,3 +70,25 @@ testthat::test_that("an old result cannot be attributed to a new revision by swa
   testthat::expect_error(do.call(prepare_project_snapshot, c(data, list(run_id = "old"))), "lock")
   testthat::expect_equal(scalar_sql(p$db, "SELECT COUNT(*) FROM jobs"), 0L)
 })
+
+testthat::test_that("an interrupted publication can reconstruct the same job after reconnecting", {
+  data <- project_fixture(withr::local_tempdir())
+  p <- data$project
+  job <- do.call(prepare_project_snapshot, c(data, list(run_id = "paused")))
+  plan <- job$plan
+  # The first process published the sealed file and exited before registration.
+  receipt <- publish_snapshot(file.path(p$path, project_run_name("paused")), plan$runs$content_sha256, function(stage) {
+    build_snapshot(stage, plan)
+  })
+  testthat::expect_null(current_project_snapshot(p))
+  other <- open_curation_project(p$path, p$source, "second writer")
+  withr::defer(close_curation_project(other))
+  data$project <- other
+  changed <- data
+  changed$iteration$review_complete <- FALSE
+  testthat::expect_error(do.call(prepare_project_snapshot, c(changed, list(run_id = "paused"))), "Conflicting")
+  resumed <- do.call(prepare_project_snapshot, c(data, list(run_id = "paused")))
+  testthat::expect_identical(finish_project_snapshot(other, resumed), "advanced")
+  testthat::expect_identical(current_project_snapshot(p), receipt)
+  testthat::expect_identical(scalar_sql(p$db, "SELECT COUNT(*) FROM jobs"), 1L)
+})
