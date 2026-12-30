@@ -103,6 +103,37 @@ The writer now keeps both kinds of source IDs without changing the selected
 identity. Neither pinned dataset contained the untagged field. The full set of
 stored candidate details for each matched the corrected projection.
 
+## Checking a million-row restore
+
+The [paired experiment](verification.csv) used the same three sealed
+original and restored database pairs with both methods. The order was
+reversed on the second pair. Each check ran in a fresh R process with the
+same DuckDB settings. The SHA-256 of each file stayed unchanged across
+its check. All six comparisons passed.
+
+| Method | Median wall (s) | Median CPU (s) | Peak RSS (MiB) | Peak scratch (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Whole views | 262.81 | 259.85 | 1,476 | 5,276 |
+| Batched evidence | 95.75 | 94.64 | 907 | 0 |
+
+Batching reduced the median verification time by **63.6%** and peak
+resident memory by **38.6%**. The full comparison spilled up to
+5.15 GiB across the private scratch directory. No spill was observed
+with batching at the 100 ms sampling interval.
+
+Both methods verify the typed tables and view definitions. The earlier
+method (`8ac8972`) compared each full view twice using `EXCEPT ALL`. The
+revised method (`b0f4ddb`) counts rows from one side as +1 and the other
+as −1, then looks for any group whose sum differs from zero. This preserves
+duplicates and NULLs. It checks the candidate view as a whole and expands
+evidence in groups of 32,768 source rows.
+
+The [standalone timer](../../../scripts/session-benchmark/README.md#compare-verification-methods)
+covers verification only. The process peaks include startup and file
+hashes. The earlier table times a separate check immediately after
+restoring the database. The two checks measure the same work in different
+processes. Do not add them together.
+
 ## Retention decision
 
 All four inputs still have pending reviews. This tested compression on

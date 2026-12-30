@@ -138,6 +138,9 @@ publishing the loaded iteration took 92.92 s and the process peaked at
 7.0 GiB. Archiving reduced the 97.53 MB database to 34.15 MB. Restoring
 the archive took 62.82 s and independently checking both copies took
 102.46 s. All 12 restores matched, including the two private datasets.
+In a [separate comparison](storage.md#checking-a-million-row-restore),
+batching the evidence check cut median verification time by 63.6% and
+the sampler detected no temporary spill with batching.
 
 ## Chemical and export checks
 
