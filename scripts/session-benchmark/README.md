@@ -3,7 +3,8 @@
 Run from the repository root. [Issue 175](https://github.com/seanthimons/concert/issues/175)
 compares installed builds. The SQLite bindings and project catalog exist only
 in these experiments. No command migrates an application, a project or a user cache.
-See the [measured review, cache, query and import results](../../docs/benchmarks/session-175/probes.md).
+See the [session results and recommendations](../../docs/benchmarks/session-175/README.md)
+and the [review, cache, query and import measurements](../../docs/benchmarks/session-175/probes.md).
 
 Use Linux with `/proc`, a local filesystem supporting locks and hard links,
 Python 3.11 or newer and a dependency library restored from `renv.lock`.
@@ -50,6 +51,10 @@ for file in scripts/tests/test_session_*.R; do Rscript --vanilla "$file"; done
 Both packages have the release version string. Confirm the library path
 with `find.package("concert")`. Keep the control first for all isolated
 comparisons that source `R/mod_review_results.R` into a separate environment.
+The published matrix used the review code at `9b224a0` and the timing
+scripts at `06b2f62`. Keep the scripts fixed for the entire measurement.
+If reproducing the historical SQLite implementation, use only new,
+isolated directories. The current version also checks for orphan journals.
 
 ## Run the matrix
 
@@ -174,14 +179,27 @@ Routine calls make no external requests.
 source("scripts/session-benchmark/cache.R")
 source("scripts/session-benchmark/publication.R")
 benchmark_lookup(target("lookup"))
-rds <- benchmark_search_modes(target("rds"), "rds")
-sql <- benchmark_search_modes(target("sqlite"), "sqlite")
-stopifnot(identical(rds$hash, sql$hash))
 stopifnot(dir.create(target("concurrency")), dir.create(target("restart")))
 concurrency_trial(target("concurrency"))
 review_restart_trial(target("restart"))
 publication_trial(work)
 benchmark_outage(target("outage"))
+```
+
+For the [lookup mode comparison](../../docs/benchmarks/session-175/lookup-modes.csv),
+start a fresh R session for each engine and trial. Use the same setup as
+above, alternate the order of the engines, and change `engine` to `"sqlite"`
+for the second arm. The timer covers the search and any explicit refresh.
+SQLite opens before the timer. Cold results include first-use package
+costs. Check that all runs produce the same answer hash.
+
+```r
+source("scripts/session-benchmark/cache.R")
+engine <- "rds"
+result <- benchmark_search_modes(target(engine), engine)
+stopifnot(identical(result$mode, c("cold", "warm", "disabled", "reuse", "refresh")))
+stopifnot(all(result$queries == c(1000L, 0L, 1000L, 0L, 1000L)))
+print(result)
 ```
 
 For imports, obtain the [signed Excel extension](https://duckdb.org/docs/1.5/core_extensions/excel)

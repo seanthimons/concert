@@ -593,6 +593,10 @@ currently exclude `tests/`, so package checks do not run those tests.
 
 ### Curation benchmarks
 
+See the [100k and 1M row session results](docs/benchmarks/session-175/README.md)
+for Shiny and headless timings, storage costs and recovery tests, or
+[reproduce the comparison](scripts/session-benchmark/README.md) with synthetic data.
+
 Use a fresh R session with the build under test installed. Pass a Chemical
 Janitor or Stratum decisions file and a new directory for each measurement.
 The benchmark writes private review files, measured stage times, first and
