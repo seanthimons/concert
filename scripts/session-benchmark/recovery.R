@@ -42,6 +42,14 @@ review_store <- function(df) {
   )
 }
 
+project_store <- function(state) {
+  store <- review_store(state$resolution_state)
+  store$file_info <- list(name = basename(state$input_path), datapath = state$input_path)
+  store$numeric_tags <- state$tag_map[c("result", "unit")]
+  store$clean <- state$clean_data
+  store
+}
+
 restart_worker <- function(path, df, reopen) {
   source("scripts/session-benchmark/recovery.R", local = TRUE)
   local_registry()

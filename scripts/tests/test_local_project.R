@@ -180,3 +180,55 @@ testthat::test_that("bad configuration cannot poison the next replay", {
   testthat::expect_error(save_project_fields(p, view, list(flags = NULL), "bad settings"), "settings")
   testthat::expect_equal(scalar_sql(p$db, "SELECT COUNT(*) FROM events"), 1L)
 })
+
+interrupt_review <- function(path, prepared, when, marker) {
+  source("inst/scripts/curation_project.R", local = TRUE)
+  p <- open_curation_project(path, "samples.csv", "reviewer")
+  on.exit(close_curation_project(p))
+  if (when == "before") {
+    head <- prepared$head
+    hash <- event_checksum(head$revision + 1L, prepared$request, head$run, prepared$payload)
+    DBI::dbExecute(p$db, "BEGIN IMMEDIATE")
+    stage_choice(p$db, head, prepared$request, prepared$payload, hash)
+  } else {
+    commit_project_event(p, prepared)
+  }
+  stopifnot(file.create(marker))
+  tools::pskill(Sys.getpid(), 9L)
+}
+
+testthat::test_that("crashing on either side of a local review commit never changes its scope or duplicates it", {
+  testthat::skip_on_os("windows")
+  root <- withr::local_tempdir()
+  p <- local_project(root)
+  base <- project_checkpoint(p, project_view(p), fixture_input(root), list(chemical = "Name"))
+  decision <- project_decision(p, base, review_fixture(), fixture_choice(), "interrupted")
+  stale <- project_decision(p, base, review_fixture(), fixture_choice(row = 2L), "different")
+  for (when in c("before", "after")) {
+    marker <- file.path(root, when)
+    worker <- callr::r_bg(
+      interrupt_review,
+      list(p$path, decision, when, marker),
+      user_profile = FALSE,
+      supervise = TRUE
+    )
+    worker$wait(60000)
+    if (worker$is_alive()) {
+      worker$kill()
+      stop("Interrupted writer failed to exit")
+    }
+    testthat::expect_true(file.exists(marker))
+    testthat::expect_true(worker$get_exit_status() != 0L)
+    if (when == "before") {
+      testthat::expect_identical(project_view(p), base)
+    }
+  }
+  reopened <- local_project(root, "second reviewer", FALSE)
+  testthat::expect_identical(commit_project_event(reopened, decision), 2L)
+  testthat::expect_error(commit_project_event(reopened, stale), "Stale")
+  view <- project_view(reopened)
+  testthat::expect_identical(project_view(p), view)
+  testthat::expect_length(view$records, 1L)
+  testthat::expect_identical(project_choices(view)[[1]]$selector$original_row_id, 1L)
+  testthat::expect_identical(scalar_sql(p$db, "PRAGMA integrity_check"), "ok")
+})

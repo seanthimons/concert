@@ -49,15 +49,34 @@ testthat::test_that("review flags stay on the selected occurrence across a reord
   testthat::expect_identical(cleared, project_view(p))
 })
 
-project_store <- function(state) {
-  store <- review_store(state$resolution_state)
-  store$file_info <- list(name = basename(state$input_path), datapath = state$input_path)
-  store$numeric_tags <- state$tag_map[c("result", "unit")]
-  store$clean <- state$clean_data
-  store
+# No connections, reactive values or process-local options cross this boundary.
+review_worker <- function(path, state, choice = NULL) {
+  source("scripts/session-benchmark/recovery.R", local = TRUE)
+  local_registry()
+  p <- open_curation_project(path, basename(state$input_path), "second reviewer")
+  on.exit(close_curation_project(p))
+  accepted <- function(df) concert::identity_review_state(df)$accepted_dtxsid
+  if (!is.null(choice)) {
+    replayed <- review_project(p, state)
+    commit_project_event(p, project_decision(p, replayed$project_view, state$resolution_state, choice))
+    return(accepted(replayed$resolution_state))
+  }
+  store <- project_store(state)
+  with_curation_project(
+    p,
+    shiny::testServer(concert::mod_review_results_server, args = list(data_store = store), {
+      session$flushReact()
+      stopifnot(!is.null(output$curation_table))
+    })
+  )
+  shiny::isolate(list(
+    accepted = accepted(store$resolution_state),
+    view = store$project_view,
+    choices = store$identity_decisions
+  ))
 }
 
-testthat::test_that("the review module commits before success and refreshes a later headless choice", {
+testthat::test_that("Shiny and headless processes share committed decisions without the lookup store", {
   local_registry()
   case <- review_case(withr::local_tempdir())
   p <- case$project
@@ -95,7 +114,15 @@ testthat::test_that("the review module commits before success and refreshes a la
         evidence_reference = "fixture:2",
         evidence_fingerprint = concert::identity_evidence_fingerprint(df, 2L)
       )
-      commit_project_event(p, project_decision(p, replayed$project_view, df, choice))
+      cache <- file.path(dirname(p$path), "lookup.sqlite")
+      db <- open_sqlite_store(cache, "cache", TRUE)
+      tryCatch(
+        cache_write(db, "registry", "Mixture A", tibble::tibble(.query = "Mixture A", dtxsid = "DTXSID90000001")),
+        finally = DBI::dbDisconnect(db)
+      )
+      testthat::expect_true(file.remove(cache))
+      external <- callr::r(review_worker, list(p$path, case$state, choice), user_profile = FALSE)
+      testthat::expect_identical(external, accepted(store$resolution_state))
       session$elapse(1200)
       testthat::expect_equal(store$project_view$head$revision, 3L)
       testthat::expect_length(store$identity_decisions, 2L)
@@ -103,6 +130,10 @@ testthat::test_that("the review module commits before success and refreshes a la
     })
   )
   testthat::expect_null(getOption("concert.local_project"))
+  restored <- callr::r(review_worker, list(p$path, case$state), user_profile = FALSE)
+  testthat::expect_identical(restored$accepted, c("DTXSID90000001", NA_character_))
+  testthat::expect_identical(restored$view, project_view(p))
+  testthat::expect_identical(restored$choices, shiny::isolate(store$identity_decisions))
 })
 
 testthat::test_that("a competing commit prevents the Shiny flag from being shown as saved", {
