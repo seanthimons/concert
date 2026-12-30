@@ -28,6 +28,35 @@ testthat::test_that("initialization preserves orphan journals and another creato
   testthat::expect_false(dir.exists(lock))
 })
 
+testthat::test_that("SQLite refuses linked database names and journals before opening a file", {
+  root <- withr::local_tempdir()
+  path <- file.path(root, "project.sqlite")
+  open <- function(file, create = FALSE) {
+    db <- open_trial_db(file, "project", create)
+    DBI::dbDisconnect(db)
+  }
+  target <- file.path(root, "missing")
+  for (suffix in c("", "-wal", "-shm", "-journal")) {
+    alias <- paste0(path, suffix)
+    stopifnot(file.symlink(target, alias))
+    testthat::expect_error(open(path, TRUE), "linked")
+    testthat::expect_false(file.exists(path))
+    testthat::expect_false(file.exists(target))
+    testthat::expect_identical(Sys.readlink(alias), target)
+    unlink(alias)
+  }
+  open(path, TRUE)
+  alias <- file.path(root, "other.sqlite")
+  stopifnot(file.symlink(path, alias))
+  testthat::expect_error(open(alias), "linked")
+  unlink(alias)
+  stopifnot(file.link(path, alias))
+  testthat::expect_error(open(path), "linked")
+  testthat::expect_error(open(alias), "linked")
+  unlink(alias)
+  testthat::expect_silent(open(path))
+})
+
 testthat::test_that("cache hits, confirmed misses and failed refreshes stay scoped across restarts", {
   path <- withr::local_tempfile(fileext = ".sqlite")
   first <- open_trial_db(path, "cache", create = TRUE)

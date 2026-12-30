@@ -37,9 +37,16 @@ open_trial_db <- function(path, kind, create = FALSE) {
       stop("Database initialization path unavailable or already reserved")
     }
     on.exit(unlink(lock, recursive = TRUE, expand = FALSE))
-    if (any(file.exists(paste0(path, c("", "-wal", "-shm", "-journal"))))) {
-      stop("Use a fresh path. Preserve existing database files and journals for recovery.")
-    }
+  }
+  # Different names for one writable file can use different WALs. Inspect
+  # the links themselves so a dangling link cannot create a new target.
+  paths <- paste0(path, c("", "-wal", "-shm", "-journal"))
+  files <- fs::file_info(paths, follow = FALSE, fail = FALSE)
+  if (any(files$type %in% "symlink") || any(files$hard_links > 1L, na.rm = TRUE)) {
+    stop("Refusing linked database or journal paths")
+  }
+  if (create && any(file.exists(paths))) {
+    stop("Use a fresh path. Preserve existing database files and journals for recovery.")
   }
   con <- DBI::dbConnect(
     RSQLite::SQLite(),

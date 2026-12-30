@@ -67,6 +67,15 @@ byte-identical and created no main file. If a creator dies, keep its
 reservation and [matching journals](https://sqlite.org/howtocorrupt.html)
 for investigation. Use a different directory for fresh work.
 
+Use one direct name for the writable file. In a separate trial, creating a
+database through a dangling symbolic link created the link target. Opening
+two hard links to a closed database also succeeded. [SQLite describes the
+risk of multiple names](https://www.sqlite.org/howtocorrupt.html) for a
+writer trying to find its journal after a crash. The prototype now rejects
+linked database and journal paths before connecting. Tests cover all three
+journal types and both names of a hard-linked database. Keep the directory
+private and do not rename files or create links while a connection is open.
+
 ## Run publication and rollback
 
 The [standalone writer](../../../inst/scripts/curation_snapshots.R) builds
