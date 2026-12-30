@@ -765,10 +765,13 @@ review_project <- function(project, state, accept_changed = FALSE, on_identity_d
   edits <- fields[intersect(names(fields), c("review_overrides", "review_decision_evidence", "candidate_validation"))]
   if (!shiny || length(view$records) || length(edits) || NROW(fields$flags)) {
     state$resolution_state <- apply_project_flags(state$resolution_state, fields$flags)
-    args <- c(
-      list(state = state, identity_decisions = project_choices(view), on_identity_drift = on_identity_drift),
-      edits
-    )
+    # The release omits unused portable inputs. An empty list would add
+    # an identity_decisions record to the Session State sheet.
+    choices <- project_choices(view)
+    args <- c(list(state = state, on_identity_drift = on_identity_drift), edits)
+    if (length(choices)) {
+      args$identity_decisions <- choices
+    }
     state <- do.call(concert::stage_review, args)
     if (length(state$unmatched_decisions)) stop("Unmatched project decisions. Review the source scope.")
   }

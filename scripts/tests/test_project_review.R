@@ -202,3 +202,11 @@ testthat::test_that("background refresh cannot adopt a new source or submit an o
     accept_changed = TRUE
   )
 })
+
+testthat::test_that("a new project leaves the portable workbook inputs identical to ordinary review", {
+  case <- review_case(withr::local_tempdir())
+  expected <- concert::stage_review(case$state)
+  reviewed <- review_project(case$project, case$state)
+  reviewed$project_view <- NULL
+  testthat::expect_identical(reviewed, expected)
+})
