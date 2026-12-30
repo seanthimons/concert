@@ -3365,11 +3365,15 @@ mod_review_results_server <- function(id, data_store) {
       )
 
       baseline_state <- data_store$script_baseline_state %||% data_store$resolution_state
-      review_overrides <- build_review_overrides(
-        baseline_state,
-        gui_identity_replay_state(data_store$resolution_state, data_store$identity_decisions),
-        tag_map = full_tag_map
-      )
+      review_overrides <- if (!is.null(data_store$project)) {
+        project_replay_overrides(data_store$project_view)
+      } else {
+        build_review_overrides(
+          baseline_state,
+          gui_identity_replay_state(data_store$resolution_state, data_store$identity_decisions),
+          tag_map = full_tag_map
+        )
+      }
       should_harmonize <- !is.null(data_store$harmonize_results) || !is.null(data_store$toxval_output)
 
       generate_concert_script(
@@ -3405,7 +3409,7 @@ mod_review_results_server <- function(id, data_store) {
           names(tags)[tags == "CASRN"][1],
           data_store$cleaning_audit
         ),
-        row_flags = data_store$review_row_flags
+        row_flags = if (is.null(data_store$project)) data_store$review_row_flags
       )
     }
 

@@ -136,3 +136,60 @@ save_working_map <- function(store, name, value) {
   store[[paste0(name, "_working")]] <- value
   TRUE
 }
+
+# Keep the ordinary entry points identical outside an explicitly attached
+# project. A second review ledger must never silently override SQLite.
+session_review <- function(state, ..., on_identity_drift = "stop") {
+  project <- getOption("concert.local_project")
+  if (is.null(project)) {
+    return(stage_review(state, ..., on_identity_drift = on_identity_drift))
+  }
+  check_project_inputs(list(...))
+  project$review_headless(state, on_identity_drift)
+}
+
+check_project_inputs <- function(args) {
+  fields <- c(
+    "review_overrides",
+    "review_picks",
+    "row_flags",
+    "review_decision_evidence",
+    "candidate_validation",
+    "identity_decisions",
+    "identity_ledger_path"
+  )
+  if (isTRUE(args$accept_suggestions) || any(lengths(args[intersect(fields, names(args))]) > 0L)) {
+    stop("Import review decisions into the project before replay. Remove the separate review inputs.", call. = FALSE)
+  }
+}
+
+session_harmonize <- function(state, ...) {
+  project <- getOption("concert.local_project")
+  if (is.null(project)) {
+    return(stage_harmonize(state, ...))
+  }
+  project$harmonize(state, ...)
+}
+
+# Standalone replay scripts use the original portable override format. Flag
+# keys include original lineage and source content, including split children.
+project_replay_overrides <- function(view) {
+  flags <- view$fields$flags
+  overrides <- view$fields$review_overrides
+  if (!NROW(flags)) {
+    return(overrides)
+  }
+  fields <- c("row_flag", "row_flag_reason")
+  keys <- setdiff(names(flags), fields)
+  signatures <- lapply(seq_len(nrow(flags)), function(i) row_signature(flags, i, keys))
+  updates <- new_review_override_spec(
+    rep(fields, each = nrow(flags)),
+    c(as.list(flags$row_flag), as.list(flags$row_flag_reason)),
+    rep(signatures, length(fields)),
+    NULL
+  )
+  if (is.null(overrides)) {
+    return(updates)
+  }
+  dplyr::bind_rows(overrides, updates)
+}

@@ -849,6 +849,15 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
   binding <- list(
     head = function() store_head(project_db(project)),
     review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
+    review_headless = function(state, drift) review_project(project, state, accept_changed, drift),
+    harmonize = function(state, ...) harmonize_project(project, state, ...),
+    stamp = function(view = project_view(project)) {
+      if (!identical(view$id, project$id) || !identical(view$head, store_head(project_db(project)))) {
+        stop("Stale project. Replay before exporting.")
+      }
+      # Publishing a run changes its pointer without changing the review.
+      digest::digest(list(view$id, view$head$revision, view$fields, view$records), "sha256")
+    },
     flags = project_flags,
     save = function(view, fields, reason, df = NULL, choice = NULL) {
       save_project_fields(project, view, fields, reason, df, choice)
@@ -858,7 +867,7 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
   force(code)
 }
 
-harmonize_project <- function(project, state, ...) {
+harmonize_project <- function(project, state, ..., harmonize = TRUE) {
   if (
     !identical(state$project_view$id, project$id) ||
       !identical(store_head(project_db(project)), state$project_view$head)
@@ -867,7 +876,11 @@ harmonize_project <- function(project, state, ...) {
   }
   settings <- state$project_view$fields
   maps <- settings[intersect(names(settings), c("unit_map", "corrections", "media_map"))]
-  do.call(concert::stage_harmonize, c(list(state = state, harmonize = TRUE), maps, list(...)))
+  args <- Filter(Negate(is.null), list(...))
+  if (any(sub("_snapshot$", "", names(args)) %in% names(maps))) {
+    stop("Conflicting project harmonization inputs")
+  }
+  do.call(concert::stage_harmonize, c(list(state = state, harmonize = harmonize), maps, args))
 }
 
 # Source curation_snapshots.R into the same environment for these operations.
