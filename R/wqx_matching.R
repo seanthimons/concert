@@ -21,8 +21,9 @@ normalize_wqx_key <- function(x) {
 
   # Normalize comma spacing inside locant groups only:
   # "(a, h)" -> "(a,h)", "[g, h, i]" -> "[g,h,i]".
-  x <- stringr::str_replace_all(
-    x,
+  spaced <- grepl("\\s,|,\\s", x, perl = TRUE)
+  x[spaced] <- stringr::str_replace_all(
+    x[spaced],
     "([\\(\\[])([a-z0-9]+(?:\\s*,\\s*[a-z0-9]+)*)([\\)\\]])",
     function(m) gsub("\\s*,\\s*", ",", m, perl = TRUE)
   )
@@ -81,13 +82,17 @@ fuzzy_name_tokens <- function(x) {
 FUZZY_MULTIPLIER <- "^(?:mono|di|tri|tetra|penta|hexa|hepta|octa|nona|deca)(?=[a-z]{4})"
 FUZZY_SATURATION <- "[aey](?=ne$)"
 fuzzy_feature_swapped <- function(tok, words, pattern, both_present = TRUE, token_cutoff = 0.15) {
-  feature <- function(x) dplyr::coalesce(stringr::str_extract(x, pattern), "")
-  rest <- function(x) stringr::str_remove(x, pattern)
-  differs <- feature(words) != feature(tok)
+  features <- stringi::stri_extract_first_regex(c(tok, words), pattern)
+  features[is.na(features)] <- ""
+  differs <- features[-1L] != features[1L]
   if (both_present) {
-    differs <- differs & nzchar(feature(words)) & nzchar(feature(tok))
+    differs <- differs & nzchar(features[-1L]) & nzchar(features[1L])
   }
-  differs & stringdist::stringdist(rest(tok), rest(words), method = "jw") <= token_cutoff
+  if (any(differs)) {
+    rest <- stringi::stri_replace_first_regex(c(tok, words[differs]), pattern, "")
+    differs[differs] <- stringdist::stringdist(rest[1L], rest[-1L], method = "jw", nthread = 1L) <= token_cutoff
+  }
+  differs
 }
 
 # Every token on each side needs a counterpart on the other. Tokens that carry
@@ -114,7 +119,7 @@ fuzzy_tokens_aligned <- function(input, candidate, token_cutoff = 0.15) {
           !fuzzy_feature_swapped(tok, y_words, FUZZY_MULTIPLIER, both_present = FALSE, token_cutoff = token_cutoff) &
             !fuzzy_feature_swapped(tok, y_words, FUZZY_SATURATION, token_cutoff = token_cutoff)
         ]
-        length(y_words) > 0L && min(stringdist::stringdist(tok, y_words, method = "jw")) <= token_cutoff
+        length(y_words) > 0L && min(stringdist::stringdist(tok, y_words, method = "jw", nthread = 1L)) <= token_cutoff
       },
       logical(1)
     ))
@@ -153,6 +158,11 @@ fuzzy_identity_ok <- function(input, candidate, token_cutoff = 0.15) {
 #' Runs a three-tier lookup: (1) exact canonical, (2) alias crosswalk,
 #' (3) Jaro-Winkler fuzzy against canonical names only. Returns a tibble
 #' with one row per input name.
+#'
+#' Fuzzy searches reuse nearest distances and ties from the user chemical
+#' cache for the same ordered canonical keys. The current input, threshold
+#' and dictionary always determine acceptance and CAS evidence. Set
+#' `options(concert.chemical_cache = FALSE)` to disable sharing.
 #'
 #' @param names Character vector of analyte names to match
 #' @param dictionary Tibble from load_wqx_dictionary() with columns: name, canonical_name, type,
@@ -200,33 +210,13 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
   # --- Normalize once for dictionary key lookup ---
   names_clean <- normalize_wqx_key(names)
 
-  # --- Build hash tables from dictionary ---
-  # Tier 1: canonical rows only
-  canonical_rows <- dictionary[dictionary$type == "canonical", ]
-
-  # Tier 2: alias rows (synonym, standardize, retired)
-  alias_rows <- dictionary[dictionary$type %in% c("synonym", "standardize", "retired"), ]
-
-  # Alias type precedence remains standardize > synonym > retired. Equal
-  # highest-priority rows must agree on the normalized canonical target; an
-  # arbitrary first row must not choose either a vocabulary name or its CAS.
-  alias_type_priority <- c("standardize" = 1L, "synonym" = 2L, "retired" = 3L)
-  alias_rows$.lower_name <- normalize_wqx_key(alias_rows$name)
-  alias_priorities <- alias_type_priority[alias_rows$type]
-  alias_groups <- split(seq_len(nrow(alias_rows)), alias_rows$.lower_name)
-  ambiguous_aliases <- vapply(alias_groups, function(rows) {
-    highest <- rows[alias_priorities[rows] == min(alias_priorities[rows])]
-    length(unique(normalize_wqx_key(alias_rows$canonical_name[highest]))) > 1L
-  }, logical(1))
-  ambiguous_alias_keys <- names(alias_groups)[ambiguous_aliases]
-  alias_rows <- alias_rows[order(alias_priorities), ]
-  alias_rows <- alias_rows[!alias_rows$.lower_name %in% ambiguous_alias_keys, ]
-  alias_rows <- dplyr::distinct(alias_rows, .lower_name, .keep_all = TRUE)
-
-  # O(1) named-vector maps
-  tier1_map <- stats::setNames(canonical_rows$name, normalize_wqx_key(canonical_rows$name))
-  tier2_map <- stats::setNames(alias_rows$canonical_name, alias_rows$.lower_name)
-  tier2_type_map <- stats::setNames(alias_rows$type, alias_rows$.lower_name)
+  index <- wqx_dictionary_index(dictionary)
+  canonical_rows <- index$canonical_rows
+  canonical_keys <- index$canonical_keys
+  tier1_map <- index$tier1_map
+  tier2_map <- index$tier2_map
+  tier2_type_map <- index$tier2_type_map
+  ambiguous_alias_keys <- index$ambiguous_alias_keys
 
   # --- Tier 1: Exact canonical match ---
   tier1_hits <- tier1_map[names_clean[valid_idx]]
@@ -246,8 +236,10 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
   tier2_resolved <- unresolved_idx[!is.na(tier2_hits)]
   # Ambiguous aliases remain unresolved rather than escaping their tie through
   # a fuzzy match to one of the competing canonical names.
-  still_unresolved_idx <- unresolved_idx[is.na(tier2_hits) &
-    !names_clean[unresolved_idx] %in% ambiguous_alias_keys]
+  still_unresolved_idx <- unresolved_idx[
+    is.na(tier2_hits) &
+      !names_clean[unresolved_idx] %in% ambiguous_alias_keys
+  ]
 
   if (length(tier2_resolved) > 0) {
     resolved_hits <- tier2_hits[!is.na(tier2_hits)]
@@ -260,35 +252,20 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
 
   # --- Tier 3: Fuzzy Jaro-Winkler match (canonical names only) ---
   # Only runs on unresolved remainder after tiers 1 and 2.
-  # NOTE: At scale (1000+ unresolved x 23K canonical), this matrix is ~180MB RAM.
-  # For Phase 45 (production wiring), consider chunked batching. See RESEARCH.md Pitfall 4.
   nearest_candidate <- rep(NA_character_, n)
 
   if (length(still_unresolved_idx) > 0 && nrow(canonical_rows) > 0) {
-    canonical_name_vec <- canonical_rows$name
-    canonical_key_vec <- normalize_wqx_key(canonical_name_vec)
-
-    # JW distance: 0 = identical, 1 = maximally different
-    # cutoff = 1 - threshold (e.g., threshold 0.85 -> cutoff 0.15)
-    dist_matrix <- stringdist::stringdistmatrix(
-      names_clean[still_unresolved_idx],
-      canonical_key_vec,
-      method = "jw"
+    nearest <- nearest_wqx_keys(names_clean[still_unresolved_idx], canonical_keys)
+    best_dist <- nearest$distance
+    best_match <- canonical_rows$name[nearest$position]
+    # Identity checks use the original spelling, even for identical distance keys.
+    accepted <- best_dist <= (1 - threshold) & !nearest$tied
+    eligible <- which(accepted)
+    accepted[eligible] <- fuzzy_identity_ok(
+      names[still_unresolved_idx[eligible]],
+      best_match[eligible],
+      token_cutoff = min(1 - threshold, 0.15)
     )
-
-    best_dist <- apply(dist_matrix, 1, min)
-    best_idx <- apply(dist_matrix, 1, which.min)
-    best_match <- canonical_name_vec[best_idx]
-
-    # A distance tie between different canonical keys is unresolved evidence,
-    # not a reason to choose whichever dictionary row appears first.
-    tied_keys <- vapply(seq_along(best_dist), function(i) {
-      length(unique(canonical_key_vec[abs(dist_matrix[i, ] - best_dist[i]) <= 1e-12])) > 1L
-    }, logical(1))
-
-    # JW distance: 0=identical, cutoff = 1 - threshold
-    accepted <- best_dist <= (1 - threshold) & !tied_keys &
-      fuzzy_identity_ok(names[still_unresolved_idx], best_match, token_cutoff = min(1 - threshold, 0.15))
 
     # Vectorized assignment: all unresolved positions get distance and nearest candidate
     match_distance[still_unresolved_idx] <- best_dist
@@ -312,7 +289,6 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
   wqx_cas_provenance <- rep(NA_character_, n)
   matched_idx <- which(!is.na(wqx_name))
   selected_keys <- normalize_wqx_key(wqx_name[matched_idx])
-  canonical_keys <- normalize_wqx_key(canonical_rows$name)
   canonical_groups <- split(seq_len(nrow(canonical_rows)), canonical_keys)
   canonical_cas <- if ("cas_number" %in% colnames(canonical_rows)) {
     trimws(as.character(canonical_rows$cas_number))
@@ -325,7 +301,9 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
     wqx_cas_provenance[positions] <- paste0("canonical:", key)
     values <- canonical_cas[canonical_groups[[key]]]
     values <- sort(unique(values[!is.na(values) & nzchar(values)]))
-    if (length(values) == 0) next
+    if (length(values) == 0) {
+      next
+    }
     wqx_cas_raw[positions] <- paste(values, collapse = " | ")
     if (length(values) > 1) {
       wqx_cas_status[positions] <- "ambiguous"
@@ -408,4 +386,179 @@ match_wqx <- function(names, dictionary, threshold = 0.85, verbose = FALSE) {
     wqx_cas_raw = wqx_cas_raw,
     wqx_cas_provenance = wqx_cas_provenance
   )
+}
+
+# Keep only the last dictionary. A different dictionary (including changed CAS
+# evidence) replaces it, even within the same session.
+wqx_dictionary_index <- local({
+  previous <- NULL
+  index <- NULL
+  function(dictionary) {
+    if (!is.null(index) && identical(previous, dictionary)) {
+      return(index)
+    }
+    # --- Build hash tables from dictionary ---
+    # Tier 1: canonical rows only
+    canonical_rows <- dictionary[dictionary$type == "canonical", ]
+
+    priority <- c(standardize = 1L, synonym = 2L, retired = 3L)
+    aliases <- dictionary[dictionary$type %in% names(priority), ]
+    aliases <- aliases[order(priority[as.character(aliases$type)]), ]
+
+    # Many aliases have the same canonical target. Normalize each distinct
+    # spelling once, retaining the dictionary's original canonical order.
+    spellings <- unique(c(canonical_rows$name, aliases$name, aliases$canonical_name))
+    keys <- normalize_wqx_key(spellings)
+    canonical_keys <- keys[match(canonical_rows$name, spellings)]
+    alias_keys <- keys[match(aliases$name, spellings)]
+    targets <- keys[match(aliases$canonical_name, spellings)]
+
+    # Compare each alias with the first row at its highest priority.
+    # Conflicting top targets cannot resolve through a lower tier or fuzzy hit.
+    first <- match(alias_keys, alias_keys)
+    top <- aliases$type == aliases$type[first]
+    different <- targets != targets[first] | xor(is.na(targets), is.na(targets[first]))
+    ambiguous_alias_keys <- unique(alias_keys[which(top & different)])
+    keep <- !duplicated(alias_keys) & !alias_keys %in% ambiguous_alias_keys
+    tier1_map <- stats::setNames(canonical_rows$name, canonical_keys)
+    tier2_map <- stats::setNames(aliases$canonical_name[keep], alias_keys[keep])
+    tier2_type_map <- stats::setNames(aliases$type[keep], alias_keys[keep])
+
+    previous <<- dictionary
+    index <<- list(
+      canonical_rows = canonical_rows,
+      canonical_keys = canonical_keys,
+      tier1_map = tier1_map,
+      tier2_map = tier2_map,
+      tier2_type_map = tier2_type_map,
+      ambiguous_alias_keys = ambiguous_alias_keys
+    )
+    index
+  }
+})
+
+# Each bit says whether a character occurs at least k times. The dot product
+# counts shared occurrences. Grouping non-ASCII characters and allowing all
+# excess occurrences to match can only overestimate the number of matches.
+wqx_character_counts <- function(keys) {
+  vapply(
+    enc2utf8(keys),
+    function(key) tabulate(pmin.int(utf8ToInt(key), 128L), nbins = 128L),
+    integer(128L),
+    USE.NAMES = FALSE
+  )
+}
+
+wqx_character_index <- function(canonical) {
+  counts <- wqx_character_counts(canonical)
+  limits <- pmin.int(apply(counts, 1L, max), 8L)
+  bins <- rep.int(seq_along(limits), limits)
+  levels <- sequence(limits)
+  bits <- counts[bins, , drop = FALSE] >= levels
+  n <- nchar(canonical)
+  storage.mode(bits) <- "double"
+  list(bits = bits, bins = bins, levels = levels, extra = n - colSums(bits), inverse = 1 / n)
+}
+
+wqx_possible_matches <- function(queries, canonical, index) {
+  counts <- wqx_character_counts(queries)
+  bits <- counts[index$bins, , drop = FALSE] >= index$levels
+  n <- nchar(queries)
+  extra <- n - colSums(bits)
+  shared <- crossprod(index$bits, bits)
+
+  lapply(seq_along(queries), function(i) {
+    # With stringdist's default p = 0, Jaro similarity is at most
+    # (m / len1 + m / len2 + 1) / 3 for at most m shared characters.
+    m <- shared[, i] + pmin.int(index$extra, extra[i])
+    lower <- (2 - m * (index$inverse + 1 / n[i])) / 3
+    # A small sample establishes an attainable score. Keep every candidate
+    # that can beat or tie it, in dictionary order, including rounding slack.
+    seed <- order(lower, method = "radix")[seq_len(32L)]
+    score <- min(stringdist::stringdist(queries[i], canonical[seed], method = "jw", nthread = 1L))
+    which(lower <= score + 2e-12)
+  })
+}
+
+nearest_wqx_keys <- function(keys, canonical) {
+  queries <- unique(keys)
+  # Positions depend on key order. CAS evidence, aliases, spelling checks
+  # and thresholds are applied outside this cache, even for repeat queries.
+  path <- chemical_cache_path("wqx", list("jw-v1", utils::packageVersion("stringdist"), canonical))
+  hashes <- if (!is.null(path)) {
+    utf8 <- enc2utf8(queries)
+    if ("getVDigest" %in% getNamespaceExports("digest")) {
+      digest::getVDigest("sha256")(utf8, serialize = FALSE)
+    } else {
+      vapply(utf8, digest::digest, character(1), algo = "sha256", serialize = FALSE, USE.NAMES = FALSE)
+    }
+  }
+  cached <- read_chemical_cache(path, hashes)$rows
+  pending <- if (NROW(cached)) which(!hashes %in% cached$.query) else seq_along(queries)
+  if (length(pending)) {
+    fresh <- score_wqx_keys(queries[pending], canonical)
+    if (!is.null(path)) {
+      fresh$.query <- hashes[pending]
+      checkpoint_chemicals(path, fresh$.query, fresh)
+    }
+    cached <- dplyr::bind_rows(cached, fresh)
+  }
+  idx <- match(keys, queries)
+  if (!is.null(path)) {
+    idx <- match(hashes[idx], cached$.query)
+  }
+  list(position = cached$position[idx], distance = cached$distance[idx], tied = cached$tied[idx])
+}
+
+score_wqx_keys <- function(queries, canonical) {
+  position <- integer(length(queries))
+  distance <- numeric(length(queries))
+  tied <- logical(length(queries))
+  # Skip index construction for small requests or empty strings.
+  large <-
+    length(canonical) >= 256L &&
+    length(queries) >= 64L &&
+    all(nzchar(canonical)) &&
+    all(nzchar(queries)) &&
+    !anyNA(canonical) &&
+    !anyNA(queries)
+  # The native shortlist uses one byte per position. Keep the general
+  # Unicode path for names outside that range.
+  compact <- function(x) nchar(x, type = "bytes") <= 255L & stringi::stri_enc_isascii(x)
+  # A long or Unicode name should not disqualify its neighbours. Keep
+  # original indices so both paths write results in the caller's order.
+  native <- if (large && all(compact(canonical))) compact(queries) else rep(FALSE, length(queries))
+  blocks <- function(i) split(i, ceiling(seq_along(i) / 128L))
+  general <- which(!native)
+  index <- NULL
+  for (rows in c(blocks(which(native)), blocks(general))) {
+    candidates <- if (native[rows[1L]]) {
+      .Call(C_wqx_candidates, queries[rows], canonical, getOption("sd_num_thread", 1L))
+    } else if (!large || length(general) < 64L) {
+      rep(list(seq_along(canonical)), length(rows))
+    } else {
+      if (is.null(index)) {
+        index <- wqx_character_index(canonical)
+      }
+      wqx_possible_matches(queries[rows], canonical, index)
+    }
+    sizes <- lengths(candidates)
+    distances <- stringdist::stringdist(
+      rep.int(queries[rows], sizes),
+      canonical[unlist(candidates, use.names = FALSE)],
+      method = "jw"
+    )
+    offset <- 0L
+    for (i in seq_along(rows)) {
+      values <- distances[offset + seq_len(sizes[i])]
+      offset <- offset + sizes[i]
+      j <- which.min(values)
+      best <- candidates[[i]][j]
+      position[rows[i]] <- best
+      distance[rows[i]] <- values[j]
+      close <- candidates[[i]][abs(values - values[j]) <= 1e-12]
+      tied[rows[i]] <- any(canonical[close] != canonical[best])
+    }
+  }
+  tibble::tibble(position = position, distance = distance, tied = tied)
 }

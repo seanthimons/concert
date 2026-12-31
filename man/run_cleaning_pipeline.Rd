@@ -9,7 +9,8 @@ run_cleaning_pipeline(
   tag_map = NULL,
   reference_lists = NULL,
   use_dedup = TRUE,
-  mask = NULL
+  mask = NULL,
+  unicode_cols = NULL
 )
 }
 \arguments{
@@ -27,6 +28,10 @@ benchmark comparison against the non-dedup baseline path.}
 \item{mask}{Optional named list of logicals switching cleaning steps on or off
 (\code{unicode}, \code{whitespace}, \code{cas}, \code{names}, \code{synonyms}, \code{isotopes}, \code{multi}, \code{chiral},
 \code{truncated}, \code{bare_formula}, \code{reference_flags}). Missing entries use the defaults.}
+
+\item{unicode_cols}{Optional column names for the Unicode-to-ASCII step. \code{NULL} (default)
+converts every character column. The app and \code{\link[=curate_headless]{curate_headless()}} pass the tagged columns,
+so untagged columns such as site or sample IDs keep the source text.}
 }
 \value{
 List with cleaned_data (tibble), audit_trail (tibble), and new_tags (list)

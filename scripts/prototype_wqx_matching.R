@@ -1,6 +1,5 @@
 # prototype_wqx_matching.R
-# Standalone WQX matcher prototype -- validates match_wqx() against training data.
-# No Shiny dependency -- runs in any R session.
+# Validate the package's WQX matcher against training data.
 #
 # Prerequisites:
 #   1. inst/extdata/reference_cache/wqx_dictionary.rds (built by Phase 43)
@@ -15,9 +14,7 @@
 # ============================================================================
 
 CONCERT_ROOT <- here::here()
-
-source(file.path(CONCERT_ROOT, "R", "cleaning_reference.R"))
-source(file.path(CONCERT_ROOT, "R", "wqx_matching.R"))
+devtools::load_all(CONCERT_ROOT, helpers = FALSE, quiet = TRUE)
 
 # ============================================================================
 # 2. PREREQUISITE GUARDS
@@ -30,8 +27,9 @@ stopifnot(
 
 train_path <- file.path(CONCERT_ROOT, "data", "benchmark", "detections_uat_subset.csv")
 stopifnot(
-  "data/benchmark/detections_uat_subset.csv not found -- run scripts/generate_synthetic_watershed_data_multimedia.R first" =
-    file.exists(train_path)
+  "data/benchmark/detections_uat_subset.csv not found -- run scripts/generate_synthetic_watershed_data_multimedia.R first" = file.exists(
+    train_path
+  )
 )
 
 # ============================================================================

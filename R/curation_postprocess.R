@@ -12,7 +12,11 @@ collect_candidate_dtxsids <- function(resolution_state, dtxsid_cols = NULL) {
   if (length(disagree_idx) > 0 && length(dtxsid_cols) > 0) {
     for (dc in dtxsid_cols) {
       vals <- resolution_state[[dc]][disagree_idx]
-      all_unique_dtxsids <- c(all_unique_dtxsids, vals[!is.na(vals)])
+      all_unique_dtxsids <- c(
+        all_unique_dtxsids,
+        vals[!is.na(vals)],
+        tied_candidates(resolution_state, dc, disagree_idx)$id
+      )
     }
   }
 
@@ -55,7 +59,8 @@ postprocess_curation_candidates <- function(
   resolution_state,
   column_tags,
   dtxsid_cols = NULL,
-  enrichment_cache = NULL
+  enrichment_cache = NULL,
+  synonym_queries = NULL
 ) {
   resolution_state <- init_resolution_state(resolution_state)
   dtxsid_cols <- dtxsid_cols %||% find_dtxsid_cols(resolution_state)
@@ -66,18 +71,34 @@ postprocess_curation_candidates <- function(
     return(empty_postprocess_result(resolution_state, enrichment_cache, enrichment_failed))
   }
 
+  path <- chemical_cache_path("enrichment")
+  shared <- read_chemical_cache(path, setdiff(all_unique_dtxsids, enrichment_cache$dtxsid))$rows
+  if (NROW(shared)) {
+    shared$.query <- NULL
+    enrichment_cache <- dplyr::bind_rows(enrichment_cache, shared)
+  }
+  missing_ids <- setdiff(all_unique_dtxsids, enrichment_cache$dtxsid)
   enrich_result <- enrich_candidates(
     dtxsids = all_unique_dtxsids,
     existing_cache = enrichment_cache
   )
-  enrichment_cache <- enrich_result$cache
-  enrichment_failed <- enrich_result$failed_dtxsids
-
+  # Only the incoming cache knows which IDs have already had a synonym lookup.
   synonym_result <- enrich_synonyms(
     dtxsids = all_unique_dtxsids,
-    existing_cache = enrichment_cache
+    existing_cache = if ("synonyms" %in% names(enrichment_cache)) enrichment_cache[c("dtxsid", "synonyms")]
   )
-  enrichment_cache <- synonym_result$cache
+  enrichment_cache <- enrich_result$cache
+  synonyms <- synonym_result$cache
+  enrichment_cache$synonyms <- synonyms$synonyms[match(enrichment_cache$dtxsid, synonyms$dtxsid)]
+  enrichment_failed <- union(enrich_result$failed_dtxsids, synonym_result$failed_dtxsids)
+  if (!is.null(path) && length(missing_ids)) {
+    ids <- setdiff(missing_ids, enrichment_failed)
+    fields <- c(names(empty_candidate_detail_cache()), "synonyms")
+    fresh <- enrichment_cache[enrichment_cache$dtxsid %in% ids, fields]
+    fresh <- fresh[!is.na(fresh$preferredName) | !is.na(fresh$casrn), ]
+    fresh$.query <- fresh$dtxsid
+    checkpoint_chemicals(path, fresh$.query, fresh)
+  }
 
   if (
     !is.null(resolution_state) &&
@@ -85,18 +106,16 @@ postprocess_curation_candidates <- function(
       !is.null(column_tags) &&
       length(column_tags) > 0
   ) {
-    resolution_state <- compute_similarity_scores(
-      resolution_state = resolution_state,
-      enrichment_cache = enrichment_cache,
-      dtxsid_cols = dtxsid_cols,
-      column_tags = column_tags
-    )
-
-    resolution_state <- classify_auto_resolve(
-      resolution_state = resolution_state,
-      enrichment_cache = enrichment_cache,
-      dtxsid_cols = dtxsid_cols,
-      column_tags = column_tags
+    scores <- candidate_scores(resolution_state, enrichment_cache, dtxsid_cols, column_tags)
+    resolution_state$similarity_score <- scores$best
+    resolution_state <- classify_scored_candidates(
+      resolution_state,
+      enrichment_cache,
+      dtxsid_cols,
+      column_tags,
+      scores = scores,
+      synonym_queries = synonym_queries,
+      primary = TRUE
     )
   }
 

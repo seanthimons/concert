@@ -57,3 +57,8 @@ pkgdown/
 
 # testthat failure reproductions (regenerated on each failing run)
 tests/testthat/_problems/
+
+# R package compilation
+/src/*.o
+/src/*.so
+/src/*.dll

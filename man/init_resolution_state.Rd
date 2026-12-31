@@ -16,8 +16,8 @@ df with .pinned, .manual_entry, row_flag, row_flag_reason, .resolution_method, a
 Adds .pinned column (FALSE), .manual_entry column (FALSE), public
 row_flag column (NA_character_), and row_flag_reason column
 (NA_character_) if not already present. Also adds
-.resolution_method and .resolution_reason columns (NA_character_) for tracking
-how each row was resolved (per D-11).
+.resolution_method and .resolution_reason to track decisions. The reason
+records any hold for a stripped name without confirming CAS evidence.
 }
 \details{
 Valid .resolution_method values: "auto", "suggested-accept", "bulk-accept", "manual", NA.

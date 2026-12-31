@@ -29,6 +29,18 @@ source_column_name <- function(dtxsid_col) {
   sub("^dtxsid_", "", dtxsid_col)
 }
 
+tagged_lookup_source <- function(col, column_tags) {
+  source <- source_column_name(col)
+  if (!source %in% names(column_tags) && startsWith(source, "lookup_")) {
+    # map_results_to_rows protects existing input fields with a lookup_ prefix.
+    source <- sub("^lookup_", "", source)
+    while (!source %in% names(column_tags) && endsWith(source, "_lookup")) {
+      source <- sub("_lookup$", "", source)
+    }
+  }
+  source
+}
+
 source_field_column <- function(dtxsid_col, prefix) {
   if (identical(dtxsid_col, "dtxsid")) {
     return(prefix)
@@ -48,6 +60,10 @@ normalize_identity_evidence_name <- function(x) {
   normalized
 }
 
+is_wqx_evidence_only <- function(id, tier, preferred) {
+  is.na(id) & is_wqx_tier(tier) & !is.na(preferred) & nzchar(trimws(preferred))
+}
+
 find_wqx_evidence_only_cols <- function(df, dtxsid_cols, row_idx) {
   cols <- character(0)
   for (col in dtxsid_cols) {
@@ -61,46 +77,65 @@ find_wqx_evidence_only_cols <- function(df, dtxsid_cols, row_idx) {
     tier_val <- as.character(df[[tier_col]][row_idx])
     pref_val <- as.character(df[[pref_col]][row_idx])
 
-    if (is.na(dtxsid_val) && is_wqx_tier(tier_val) && !is.na(pref_val) && nzchar(trimws(pref_val))) {
+    if (is_wqx_evidence_only(dtxsid_val, tier_val, pref_val)) {
       cols <- c(cols, col)
     }
   }
   cols
 }
 
-has_wqx_evidence_conflict <- function(df, dtxsid_cols, row_idx) {
-  wqx_cols <- find_wqx_evidence_only_cols(df, dtxsid_cols, row_idx)
-  if (length(wqx_cols) == 0) {
-    return(FALSE)
+# Each WQX-only name must match some ID-backed name on the same row.
+# A row without any usable ID-backed names cannot establish a conflict.
+wqx_evidence_conflicts <- function(df, dtxsid_cols, rows) {
+  conflict <- rep(FALSE, nrow(df))
+  if (!length(rows)) {
+    return(conflict)
   }
 
-  dtxsid_pref_keys <- character(0)
-  for (col in dtxsid_cols) {
-    dtxsid_val <- df[[col]][row_idx]
-    if (is.na(dtxsid_val)) {
+  evidence <- lapply(dtxsid_cols, function(col) {
+    tier <- df[[source_field_column(col, "source_tier")]]
+    pref <- df[[source_field_column(col, "preferredName")]]
+    if (is.null(tier) || is.null(pref)) {
+      return(integer())
+    }
+    rows[is_wqx_evidence_only(df[[col]][rows], as.character(tier[rows]), as.character(pref[rows]))]
+  })
+  mixed <- unique(unlist(evidence, use.names = FALSE))
+  if (!length(mixed)) {
+    return(conflict)
+  }
+
+  # Include the row number in each key so matches cannot cross rows.
+  named_id <- rep(FALSE, nrow(df))
+  keys <- vector("list", length(dtxsid_cols))
+  for (j in seq_along(dtxsid_cols)) {
+    col <- dtxsid_cols[j]
+    pref <- df[[source_field_column(col, "preferredName")]]
+    if (is.null(pref)) {
       next
     }
-    pref_col <- source_field_column(col, "preferredName")
-    if (pref_col %in% names(df)) {
-      dtxsid_pref_keys <- c(dtxsid_pref_keys, normalize_identity_evidence_name(df[[pref_col]][row_idx]))
+    idx <- mixed[!is.na(df[[col]][mixed])]
+    name <- normalize_identity_evidence_name(pref[idx])
+    valid <- !is.na(name)
+    if (!any(valid)) {
+      next
     }
+    named_id[idx[valid]] <- TRUE
+    keys[[j]] <- paste(idx[valid], name[valid], sep = ":")
   }
-  dtxsid_pref_keys <- unique(dtxsid_pref_keys[!is.na(dtxsid_pref_keys)])
-  if (length(dtxsid_pref_keys) == 0) {
-    return(FALSE)
+  keys <- unlist(keys, use.names = FALSE)
+  for (j in seq_along(dtxsid_cols)) {
+    idx <- evidence[[j]]
+    idx <- idx[named_id[idx]]
+    if (!length(idx)) {
+      next
+    }
+    pref <- df[[source_field_column(dtxsid_cols[j], "preferredName")]]
+    name <- normalize_identity_evidence_name(pref[idx])
+    mismatch <- !is.na(name) & !paste(idx, name, sep = ":") %in% keys
+    conflict[idx[mismatch]] <- TRUE
   }
-
-  wqx_pref_keys <- vapply(
-    wqx_cols,
-    function(col) {
-      pref_col <- source_field_column(col, "preferredName")
-      normalize_identity_evidence_name(df[[pref_col]][row_idx])
-    },
-    character(1)
-  )
-  wqx_pref_keys <- wqx_pref_keys[!is.na(wqx_pref_keys)]
-
-  any(!wqx_pref_keys %in% dtxsid_pref_keys)
+  conflict
 }
 
 # ============================================================================
@@ -142,12 +177,19 @@ compute_qc_tier <- function(status, n_matched, n_total) {
 #' may add additional status values: "manual" (manually-entered DTXSID) and
 #' "unresolvable" (error persisting after retry).
 #'
+#' A qualifier fallback without confirming CAS evidence stays in `disagree`
+#' for manual review even when it is the only candidate.
+#'
 #' @param df Data frame with DTXSID columns from map_results_to_rows()
 #' @param dtxsid_cols Character vector of DTXSID column names to compare
 #' @return Original df with added columns: consensus_status, consensus_dtxsid,
 #'         consensus_source, qc_tier
 #' @export
 classify_consensus <- function(df, dtxsid_cols) {
+  classify_lookup_consensus(df, dtxsid_cols, NULL)
+}
+
+classify_lookup_consensus <- function(df, dtxsid_cols, inputs) {
   row_k <- rep.int(length(dtxsid_cols), nrow(df))
   if ("lookup_evidence_columns" %in% names(df)) {
     registry <- as.character(df$lookup_evidence_columns)
@@ -159,13 +201,6 @@ classify_consensus <- function(df, dtxsid_cols) {
     )
     row_k <- counts[match(registry, patterns)]
   }
-
-  # Compute per-row classification
-  consensus_status <- character(nrow(df))
-  consensus_dtxsid <- character(nrow(df))
-  consensus_source <- character(nrow(df))
-  consensus_name <- rep(NA_character_, nrow(df))
-  qc_tier <- integer(nrow(df))
 
   # A name tied between equally ranked DTXSIDs (see search_exact) has no DTXSID
   # of its own. It agrees when every other source picks one of the tied DTXSIDs,
@@ -179,113 +214,90 @@ classify_consensus <- function(df, dtxsid_cols) {
       others <- vapply(dtxsid_cols[-j], function(col) as.character(df[[col]][i]), character(1))
       others <- unique(others[!is.na(others)])
       if (length(others) == 0) next
-      if (all(others %in% strsplit(df[[tie_col]][i], "; ", fixed = TRUE)[[1]])) {
+      tied_ids <- strsplit(df[[tie_col]][i], "; ", fixed = TRUE)[[1]]
+      if (all(others %in% tied_ids)) {
         df[[dtxsid_cols[j]]][i] <- others[1]
+        # The name column held every tied name, joined in the same order as the DTXSIDs. Keep the
+        # settled DTXSID's name, or NA when a name itself holds "; " and the positions cannot line up.
+        name_col <- source_field_column(dtxsid_cols[j], "preferredName")
+        if (name_col %in% names(df) && !is.na(df[[name_col]][i])) {
+          tied_names <- strsplit(df[[name_col]][i], "; ", fixed = TRUE)[[1]]
+          aligned <- length(tied_names) == length(tied_ids)
+          df[[name_col]][i] <- if (aligned) tied_names[match(others[1], tied_ids)] else NA_character_
+        }
       } else {
         tie_conflict[i] <- TRUE
       }
     }
   }
 
-  # Pre-compute source_tier column names (avoids repeated sub() inside loop)
-  tier_cols <- vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier", USE.NAMES = FALSE)
-  tier_cols_exist <- tier_cols %in% names(df)
-
-  for (i in seq_len(nrow(df))) {
-    k <- row_k[i]
-    # Extract DTXSIDs for this row across all tagged columns
-    values <- vapply(
-      dtxsid_cols,
-      function(col) {
-        val <- df[[col]][i]
-        if (is.na(val)) NA_character_ else as.character(val)
-      },
-      character(1)
-    )
-
-    non_na <- values[!is.na(values)]
-    n_present <- length(non_na)
-    unique_vals <- unique(non_na)
-    n_unique <- length(unique_vals)
-
-    if (n_present > 0 && has_wqx_evidence_conflict(df, dtxsid_cols, i)) {
-      # WQX can contribute name-only identity evidence. If it conflicts with a
-      # DTXSID-backed source, treat the row like any other source disagreement
-      # instead of letting the DTXSID-backed source appear as a clean single/agree.
-      consensus_status[i] <- "disagree"
-      consensus_dtxsid[i] <- NA_character_
-      consensus_source[i] <- NA_character_
-      qc_tier[i] <- compute_qc_tier("disagree", 0L, k)
-      next
-    }
-
-    # WQX guard: rows with NA DTXSIDs but WQX source_tier get "wqx" status, not "error"
-    if (n_present == 0) {
-      row_tiers <- vapply(
-        seq_along(tier_cols),
-        function(j) {
-          if (tier_cols_exist[j]) as.character(df[[tier_cols[j]]][i]) else NA_character_
-        },
-        character(1)
-      )
-      is_wqx_row <- any(!is.na(row_tiers) & grepl("^wqx_", row_tiers))
-
-      if (is_wqx_row) {
-        consensus_status[i] <- "wqx"
-        consensus_dtxsid[i] <- NA_character_
-        # Find which column had the WQX resolution for source attribution
-        wqx_col_idx <- which(!is.na(row_tiers) & grepl("^wqx_", row_tiers))[1]
-        consensus_source[i] <- source_column_name(dtxsid_cols[wqx_col_idx])
-        # Promote the resolved WQX canonical name from the parallel preferredName column
-        # so it survives into the ToxVal export as a non-DTXSID crosswalk key.
-        pref_col <- source_field_column(dtxsid_cols[wqx_col_idx], "preferredName")
-        if (pref_col %in% names(df)) {
-          consensus_name[i] <- as.character(df[[pref_col]][i])
-        }
-        qc_tier[i] <- compute_qc_tier("wqx", 0L, k)
-        next
-      }
-    }
-
-    if (n_present == 0) {
-      # All NA -> error
-      consensus_status[i] <- "error"
-      consensus_dtxsid[i] <- NA_character_
-      consensus_source[i] <- NA_character_
-      qc_tier[i] <- compute_qc_tier("error", 0L, k)
-    } else if (n_present == 1) {
-      # Single source
-      consensus_status[i] <- "single"
-      consensus_dtxsid[i] <- non_na[1]
-      # Find which column had the value
-      src_col <- dtxsid_cols[!is.na(values)][1]
-      consensus_source[i] <- source_column_name(src_col)
-      qc_tier[i] <- compute_qc_tier("single", 1L, k)
-    } else if (n_unique == 1 && n_present == k) {
-      # All columns agree
-      consensus_status[i] <- "agree"
-      consensus_dtxsid[i] <- unique_vals[1]
-      consensus_source[i] <- "consensus"
-      qc_tier[i] <- compute_qc_tier("agree", k, k)
-    } else if (n_unique == 1 && n_present < k) {
-      # Some agree, some missing
-      consensus_status[i] <- "agree_caveat"
-      consensus_dtxsid[i] <- unique_vals[1]
-      consensus_source[i] <- "consensus"
-      qc_tier[i] <- compute_qc_tier("agree_caveat", n_present, k)
-    } else {
-      # Multiple different DTXSIDs -> disagree
-      consensus_status[i] <- "disagree"
-      consensus_dtxsid[i] <- NA_character_
-      consensus_source[i] <- NA_character_
-      qc_tier[i] <- compute_qc_tier("disagree", 0L, k)
-    }
+  # Resolve ties before grouping CAS hits. Keep all original fields available
+  # for review, including the competing IDs when one CAS maps inconsistently.
+  duplicates <- list()
+  if (!is.null(inputs) && length(dtxsid_cols) > 1L) {
+    evidence <- cas_evidence(inputs, df)
+    repeat_hits <- evidence[evidence$duplicate_cas, ]
+    duplicates <- split(repeat_hits$position, repeat_hits$evidence_column)
+    row_k <- row_k - tabulate(repeat_hits$position, nbins = nrow(df))
   }
 
-  consensus_status[tie_conflict] <- "disagree"
-  consensus_dtxsid[tie_conflict] <- NA_character_
-  consensus_source[tie_conflict] <- NA_character_
-  qc_tier[tie_conflict] <- compute_qc_tier("disagree", 0L, row_k[tie_conflict])
+  # Compare each independent source to the first ID on its row.
+  n <- nrow(df)
+  present <- integer(n)
+  conflict <- rep(FALSE, n)
+  consensus_dtxsid <- consensus_source <- consensus_name <- rep(NA_character_, n)
+  wqx_source <- rep(NA_character_, n)
+  for (col in dtxsid_cols) {
+    hit <- !is.na(df[[col]])
+    hit[duplicates[[col]]] <- FALSE
+    id <- as.character(df[[col]])
+    first <- hit & present == 0L
+    conflict <- conflict | (hit & present > 0L & id != consensus_dtxsid)
+    consensus_dtxsid[first] <- id[first]
+    consensus_source[first] <- source_column_name(col)
+    present <- present + hit
+
+    # The first WQX source supplies the canonical name for rows without an ID.
+    tier <- df[[source_field_column(col, "source_tier")]]
+    if (is.null(tier)) {
+      next
+    }
+    take <- which(is.na(wqx_source) & is_wqx_tier(tier))
+    if (!length(take)) {
+      next
+    }
+    wqx_source[take] <- source_column_name(col)
+    pref <- df[[source_field_column(col, "preferredName")]]
+    if (!is.null(pref)) consensus_name[take] <- as.character(pref[take])
+  }
+
+  has_wqx <- !is.na(wqx_source)
+  consensus_name[present > 0L] <- NA_character_
+  mixed <- which(has_wqx & present > 0L & !conflict)
+  conflict <- conflict | wqx_evidence_conflicts(df, dtxsid_cols, mixed)
+
+  consensus_status <- rep("disagree", n)
+  consensus_status[present == 0L] <- "error"
+  wqx_only <- present == 0L & has_wqx
+  consensus_status[wqx_only] <- "wqx"
+  consensus_source[wqx_only] <- wqx_source[wqx_only]
+  consensus_status[!conflict & present == 1L] <- "single"
+  agree <- !conflict & present > 1L
+  consensus_status[agree & present == row_k] <- "agree"
+  consensus_status[agree & present < row_k] <- "agree_caveat"
+  consensus_source[agree] <- "consensus"
+
+  # A stripped name alone cannot establish which qualified substance was meant.
+  consensus_status[tie_conflict | qualifier_fallback_holds(df, dtxsid_cols)] <- "disagree"
+  disagree <- consensus_status == "disagree"
+  consensus_dtxsid[disagree] <- NA_character_
+  consensus_source[disagree] <- NA_character_
+
+  qc_tier <- integer(n)
+  for (status in unique(consensus_status)) {
+    idx <- consensus_status == status
+    qc_tier[idx] <- compute_qc_tier(status, present[idx], row_k[idx])
+  }
 
   df$consensus_status <- consensus_status
   df$consensus_dtxsid <- consensus_dtxsid
@@ -305,8 +317,8 @@ classify_consensus <- function(df, dtxsid_cols) {
 #' Adds .pinned column (FALSE), .manual_entry column (FALSE), public
 #' row_flag column (NA_character_), and row_flag_reason column
 #' (NA_character_) if not already present. Also adds
-#' .resolution_method and .resolution_reason columns (NA_character_) for tracking
-#' how each row was resolved (per D-11).
+#' .resolution_method and .resolution_reason to track decisions. The reason
+#' records any hold for a stripped name without confirming CAS evidence.
 #'
 #' Valid .resolution_method values: "auto", "suggested-accept", "bulk-accept", "manual", NA.
 #'
@@ -330,7 +342,9 @@ init_resolution_state <- function(df) {
     df$.resolution_method <- NA_character_
   }
   if (!".resolution_reason" %in% names(df)) {
-    df$.resolution_reason <- NA_character_
+    reason <- rep(NA_character_, nrow(df))
+    reason[qualifier_fallback_holds(df, find_dtxsid_cols(df))] <- QUALIFIER_FALLBACK_HOLD
+    df$.resolution_reason <- reason
   }
   df
 }
@@ -469,6 +483,41 @@ set_row_flags <- function(df, row_indices, flag, reason = NULL) {
 # get_resolution_options
 # ============================================================================
 
+RESOLUTION_STATUSES <- c("disagree", "auto_resolved", "suggested")
+
+resolution_tier_label <- function(tier) {
+  # Source tier human-readable labels
+  tier_labels <- c(
+    "exact" = "Exact match",
+    "exact_tied" = "Exact match (tied)",
+    "qualifier_fallback" = "Qualifier fallback",
+    "cas" = "CAS lookup",
+    "starts_with" = "Starts-with",
+    "miss" = "No match",
+    "cas_no_match" = "No match",
+    "cas_invalid" = "No match",
+    "wqx_exact" = "WQX Exact",
+    "wqx_alias" = "WQX Alias",
+    "wqx_fuzzy" = "WQX Fuzzy"
+  )
+
+  label <- unname(tier_labels[as.character(tier)])
+  label[is.na(label)] <- "Unknown"
+  label
+}
+
+resolution_column <- function(df, col, rows) {
+  field <- function(prefix, default = NA_character_) {
+    key <- source_field_column(col, prefix)
+    if (key %in% names(df)) df[[key]][rows] else rep(default, length(rows))
+  }
+  id <- df[[col]][rows]
+  preferred <- field("preferredName")
+  tier <- field("source_tier")
+  evidence <- is_wqx_evidence_only(id, as.character(tier), as.character(preferred))
+  list(id = id, preferred = preferred, tier = tier, rank = field("rank", NA_real_), evidence = evidence)
+}
+
 #' Get available resolution options for a disagree row
 #'
 #' Returns rich metadata for each option including DTXSID, preferredName, and rank.
@@ -483,48 +532,15 @@ set_row_flags <- function(df, row_indices, flag, reason = NULL) {
 #'         Sorted by rank (best first). Empty list if row is not "disagree".
 #' @export
 get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = NULL) {
-  allowed_statuses <- c("disagree", "auto_resolved", "suggested")
-  if (!df$consensus_status[row_idx] %in% allowed_statuses) {
+  if (!df$consensus_status[row_idx] %in% RESOLUTION_STATUSES) {
     return(list())
   }
 
-  # Source tier human-readable labels
-  tier_labels <- c(
-    "exact" = "Exact match",
-    "exact_tied" = "Exact match (tied)",
-    "cas" = "CAS lookup",
-    "starts_with" = "Starts-with",
-    "miss" = "No match",
-    "cas_no_match" = "No match",
-    "cas_invalid" = "No match",
-    "wqx_exact" = "WQX Exact",
-    "wqx_alias" = "WQX Alias",
-    "wqx_fuzzy" = "WQX Fuzzy"
-  )
-
-  wqx_evidence_cols <- find_wqx_evidence_only_cols(df, dtxsid_cols, row_idx)
-
   options <- list()
   for (col in dtxsid_cols) {
-    val <- df[[col]][row_idx]
-    is_evidence_only <- is.na(val) && col %in% wqx_evidence_cols
-    if (!is.na(val) || is_evidence_only) {
-      # Get corresponding preferredName and rank
-      pref_col <- source_field_column(col, "preferredName")
-      rank_col <- source_field_column(col, "rank")
-      tier_col <- source_field_column(col, "source_tier")
-      pref_name <- if (pref_col %in% names(df)) df[[pref_col]][row_idx] else NA_character_
-      rank_val <- if (rank_col %in% names(df)) df[[rank_col]][row_idx] else NA_real_
-
-      # Source attribution
-      source_column <- source_column_name(col)
-      raw_tier <- if (tier_col %in% names(df)) as.character(df[[tier_col]][row_idx]) else NA_character_
-      source_tier <- if (!is.na(raw_tier) && raw_tier %in% names(tier_labels)) {
-        unname(tier_labels[raw_tier])
-      } else {
-        "Unknown"
-      }
-
+    option <- resolution_column(df, col, row_idx)
+    val <- option$id
+    if (!is.na(val) || option$evidence) {
       # Enrichment metadata from cache
       enrich_casrn <- NA_character_
       enrich_formula <- NA_character_
@@ -540,14 +556,14 @@ get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = 
 
       options[[col]] <- list(
         dtxsid = val,
-        preferredName = pref_name,
-        rank = rank_val,
-        source_column = source_column,
-        source_tier = source_tier,
+        preferredName = option$preferred,
+        rank = option$rank,
+        source_column = source_column_name(col),
+        source_tier = resolution_tier_label(option$tier),
         casrn = enrich_casrn,
         molecular_formula = enrich_formula,
         molecular_weight = enrich_mw,
-        evidence_only = is_evidence_only
+        evidence_only = option$evidence
       )
     }
   }
@@ -576,7 +592,11 @@ get_resolution_options <- function(df, row_idx, dtxsid_cols, enrichment_cache = 
 name_token_similarity <- function(a, b) {
   tokens <- function(x) lapply(strsplit(tolower(x), "[^a-z0-9]+"), function(t) unique(t[nzchar(t)]))
   sim <- as.numeric(mapply(
-    function(x, y) length(intersect(x, y)) / max(length(union(x, y)), 1),
+    function(x, y) {
+      # Each token occurs once, so the shared count also gives the union size.
+      shared <- sum(x %in% y)
+      shared / max(length(x) + length(y) - shared, 1L)
+    },
     tokens(a),
     tokens(b),
     USE.NAMES = FALSE
@@ -603,18 +623,105 @@ score_one_candidate <- function(input_name, preferred_name, synonyms_str, rank) 
   }
 
   syns <- if (!is.na(synonyms_str)) strsplit(synonyms_str, "|", fixed = TRUE)[[1]] else character(0)
-  all_names <- c(preferred_name, syns)
-  all_names <- all_names[!is.na(all_names) & nchar(trimws(all_names)) > 0]
+  score_candidate_names(input_name, list(c(preferred_name, syns)), rank)
+}
 
-  if (length(all_names) == 0) {
-    return(NA_real_)
+# Compare aligned input/alias pairs in one call. Starting a thread pool for
+# every short synonym list costs more than the actual Jaro comparisons.
+score_candidate_names <- function(input, aliases, rank) {
+  scores <- rep(NA_real_, length(input))
+  group <- rep(seq_along(input), lengths(aliases))
+  words <- unlist(aliases, use.names = FALSE)
+  keep <- !is.na(words) & nzchar(trimws(words))
+  if (!any(keep)) {
+    return(scores)
   }
+  group <- group[keep]
+  sims <- 1 - stringdist::stringdist(tolower(input)[group], tolower(words[keep]), method = "jw", nthread = 1L)
+  best <- vapply(split(sims, group), max, numeric(1), na.rm = TRUE)
+  idx <- as.integer(names(best))
+  bonus <- ifelse(!is.na(rank[idx]) & rank[idx] <= 3, 0.05, 0)
+  scores[idx] <- pmin(1, best + bonus)
+  scores
+}
 
-  sims <- 1 - stringdist::stringdist(tolower(input_name), tolower(all_names), method = "jw")
-  base_score <- max(sims, na.rm = TRUE)
+# Keep unresolved ties separate from selectable lookup columns. A semicolon
+# inside a label can break alignment. Fall back to ID-keyed enrichment then.
+tied_candidates <- function(state, col, rows) {
+  ties <- state[[source_field_column(col, "tied_dtxsids")]]
+  if (is.null(ties)) {
+    return(NULL)
+  }
+  idx <- rows[is.na(state[[col]][rows]) & !is.na(ties[rows]) & nzchar(ties[rows])]
+  if (!length(idx)) {
+    return(NULL)
+  }
+  ids <- strsplit(ties[idx], "; *")
+  labels <- strsplit(as.character(identity_col(state, source_field_column(col, "preferredName"))[idx]), "; *")
+  sizes <- lengths(ids)
+  mismatch <- lengths(labels) != sizes
+  labels[mismatch] <- lapply(sizes[mismatch], function(n) rep(NA_character_, n))
+  tibble::tibble(
+    row = rep(idx, sizes),
+    id = unlist(ids, use.names = FALSE),
+    preferred = unlist(labels, use.names = FALSE)
+  )
+}
 
-  bonus <- if (!is.na(rank) && rank <= 3) 0.05 else 0.0
-  min(1.0, base_score + bonus)
+# Keep aliases and ranks attached to each source until the best match for
+# each distinct substance has been computed.
+candidate_scores <- function(state, cache, cols, tags, rows = which(state$consensus_status == "disagree")) {
+  out <- tibble::tibble(best = rep(NA_real_, nrow(state)), column = NA_character_, runner_up = NA_real_)
+  name_cols <- names(tags)[tags == "Name"]
+  if (!length(name_cols) || !length(rows) || !length(cols)) {
+    return(out)
+  }
+  input <- as.character(state[[name_cols[1]]])
+  rows <- rows[!is.na(input[rows]) & nzchar(trimws(input[rows]))]
+  parts <- lapply(cols, function(col) {
+    idx <- rows[!is.na(state[[col]][rows])]
+    candidates <- tibble::tibble(
+      row = idx,
+      id = state[[col]][idx],
+      preferred = as.character(identity_col(state, source_field_column(col, "preferredName"))[idx])
+    )
+    tied <- tied_candidates(state, col, rows)
+    if (!is.null(tied) && "preferredName" %in% names(cache)) {
+      tied$preferred <- dplyr::coalesce(tied$preferred, cache$preferredName[match(tied$id, cache$dtxsid)])
+    }
+    candidates <- dplyr::bind_rows(candidates, tied)
+    candidates$column <- rep(col, nrow(candidates))
+    candidates$rank <- identity_col(state, source_field_column(col, "rank"), NA_real_)[candidates$row]
+    candidates
+  })
+  options <- dplyr::bind_rows(parts)
+  if (!nrow(options)) {
+    return(out)
+  }
+  ids <- unique(options$id)
+  keys <- match(options$id, ids)
+  syns <- vector("list", length(ids))
+  if ("synonyms" %in% names(cache)) {
+    syns <- strsplit(as.character(cache$synonyms[match(ids, cache$dtxsid)]), "|", fixed = TRUE)
+  }
+  score <- rep(NA_real_, nrow(options))
+  idx <- seq_along(score)
+  for (block in split(idx, ceiling(idx / 256L))) {
+    aliases <- Map(c, options$preferred[block], syns[keys[block]])
+    score[block] <- score_candidate_names(input[options$row[block]], aliases, options$rank[block])
+  }
+  options$score <- score
+  ranked <- options[order(options$row, -score), ]
+  ranked <- ranked[!duplicated(ranked[c("row", "id")]), ]
+  winners <- which(!duplicated(ranked$row))
+  best <- ranked$row[winners]
+  out$best[best] <- ranked$score[winners]
+  out$column[best] <- ranked$column[winners]
+  second <- winners[diff(c(winners, nrow(ranked) + 1L)) > 1L] + 1L
+  out$runner_up[ranked$row[second]] <- ranked$score[second]
+  # A third, unscored identity could defeat either apparent leader.
+  out$runner_up[ranked$row[is.na(ranked$score)]] <- NA_real_
+  out
 }
 
 # ============================================================================
@@ -625,7 +732,8 @@ score_one_candidate <- function(input_name, preferred_name, synonyms_str, rank) 
 #'
 #' For each disagree row, scores each candidate DTXSID by comparing the user's
 #' original Name-tagged column value against the candidate's preferredName and
-#' all cached synonyms. Returns the best (max) candidate score per row.
+#' all cached synonyms. Separately stored tied identities contribute to the
+#' comparison. Returns the best (max) candidate score per row.
 #' Non-disagree rows get NA_real_.
 #'
 #' @param resolution_state Data frame with consensus_status, dtxsid_*, preferredName_*, rank_* columns
@@ -635,72 +743,11 @@ score_one_candidate <- function(input_name, preferred_name, synonyms_str, rank) 
 #' @return resolution_state with similarity_score column added
 #' @export
 compute_similarity_scores <- function(resolution_state, enrichment_cache, dtxsid_cols, column_tags) {
-  n <- nrow(resolution_state)
-  scores <- rep(NA_real_, n)
-
-  # Identify the Name-tagged column (per D-07: input is always user's original chemical name)
-  name_cols <- names(column_tags)[column_tags == "Name"]
-  if (length(name_cols) == 0) {
+  if (!any(column_tags == "Name", na.rm = TRUE)) {
     message("[scoring] No Name-tagged column found -- skipping similarity scoring")
-    resolution_state$similarity_score <- scores
-    return(resolution_state)
   }
-  name_col <- name_cols[1] # Use first Name-tagged column
-
-  disagree_idx <- which(resolution_state$consensus_status == "disagree")
-
-  if (length(disagree_idx) == 0) {
-    resolution_state$similarity_score <- scores
-    return(resolution_state)
-  }
-
-  has_synonyms <- !is.null(enrichment_cache) &&
-    nrow(enrichment_cache) > 0 &&
-    "synonyms" %in% names(enrichment_cache)
-
-  # Pre-build dtxsid -> synonyms lookup for O(1) access
-  syn_lookup <- if (has_synonyms) {
-    stats::setNames(enrichment_cache$synonyms, enrichment_cache$dtxsid)
-  } else {
-    character(0)
-  }
-
-  for (i in disagree_idx) {
-    input_name <- as.character(resolution_state[[name_col]][i])
-    if (is.na(input_name) || nchar(trimws(input_name)) == 0) {
-      next
-    }
-
-    candidate_scores <- numeric(0)
-
-    for (col in dtxsid_cols) {
-      dtxsid_val <- resolution_state[[col]][i]
-      if (is.na(dtxsid_val)) {
-        next
-      }
-
-      pref_col <- source_field_column(col, "preferredName")
-      rank_col <- source_field_column(col, "rank")
-      pref_name <- if (pref_col %in% names(resolution_state)) resolution_state[[pref_col]][i] else NA_character_
-      rank_val <- if (rank_col %in% names(resolution_state)) resolution_state[[rank_col]][i] else NA_real_
-
-      # Get synonyms from pre-built lookup
-      synonyms_str <- if (length(syn_lookup) > 0 && dtxsid_val %in% names(syn_lookup)) {
-        syn_lookup[[dtxsid_val]]
-      } else {
-        NA_character_
-      }
-
-      cs <- score_one_candidate(input_name, pref_name, synonyms_str, rank_val)
-      if (!is.na(cs)) candidate_scores <- c(candidate_scores, cs)
-    }
-
-    if (length(candidate_scores) > 0) {
-      scores[i] <- max(candidate_scores)
-    }
-  }
-
-  resolution_state$similarity_score <- scores
+  scores <- candidate_scores(resolution_state, enrichment_cache, dtxsid_cols, column_tags)
+  resolution_state$similarity_score <- scores$best
   resolution_state
 }
 
@@ -751,7 +798,11 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
   df$.pinned[row_idx] <- TRUE
   df$.resolution_method[row_idx] <- "manual"
   # The reviewer overrode the hold; its reason no longer describes the row (#127).
-  if (isTRUE(startsWith(df$.resolution_reason[row_idx], "held:"))) {
+  held <- isTRUE(startsWith(df$.resolution_reason[row_idx], "held:"))
+  if (!is_wqx_evidence && unresolved_identity_conflicts(df)[row_idx]) {
+    df$consensus_status[row_idx] <- "manual"
+  }
+  if (held) {
     df$.resolution_reason[row_idx] <- NA_character_
   }
 
@@ -762,10 +813,33 @@ resolve_row <- function(df, row_idx, chosen_column, dtxsid_cols) {
 # apply_priority_chain
 # ============================================================================
 
+# Re-evaluate old automatic and bulk picks against the underlying lookup
+# evidence. A saved pin may predate both the hold reason and verification.
+unresolved_identity_conflicts <- function(df) {
+  identity_col(df, "verification_status") %in%
+    "conflicting_identity" |
+    identity_col(df, ".resolution_reason") %in%
+      c(
+        EXACT_CAS_HOLD,
+        ISOTOPE_CAS_HOLD,
+        SCOPE_CAS_HOLD,
+        QUALIFIED_CAS_HOLD,
+        QUALIFIER_FALLBACK_HOLD,
+        TIED_HOLD,
+        TIED_CAS_HOLD,
+        VERIFICATION_HOLD,
+        INCOMPLETE_HOLD
+      ) |
+    unresolved_lookup_ties(df, find_dtxsid_cols(df))
+}
+
 # Rows a bulk path (priority chain, accept-all) must leave for a reviewer (#132).
 bulk_blocked_rows <- function(df) {
   scope <- identity_scope_blockers(df)
-  scope$scope | scope$conflict | scope$stale |
+  scope$scope |
+    scope$conflict |
+    scope$stale |
+    unresolved_identity_conflicts(df) |
     identity_col(df, "row_flag") %in% c("BAD", "FOLLOW-UP")
 }
 
@@ -811,6 +885,94 @@ apply_priority_chain <- function(df, priority_order, dtxsid_cols) {
 # classify_auto_resolve
 # ============================================================================
 
+QUALIFIER_FALLBACK_HOLD <- "held: stripped name requires matching CAS evidence"
+
+qualifier_fallback_holds <- function(df, dtxsid_cols) {
+  fallback <- unresolved <- rep(FALSE, nrow(df))
+  cas_id <- fallback_id <- rep(NA_character_, nrow(df))
+  for (col in dtxsid_cols) {
+    tier <- df[[source_field_column(col, "source_tier")]]
+    if (is.null(tier)) {
+      next
+    }
+    stripped <- tier %in% "qualifier_fallback"
+    fallback <- fallback | stripped
+    unresolved <- unresolved | (stripped & is.na(df[[col]]))
+    id <- df[[col]]
+    cas <- tier %in% "cas" & !is.na(id)
+    unresolved <- unresolved |
+      (cas & !is.na(cas_id) & cas_id != id) |
+      (stripped & !is.na(fallback_id) & fallback_id != id)
+    cas_id[cas] <- id[cas]
+    fallback_id[stripped] <- id[stripped]
+  }
+  fallback & (unresolved | is.na(cas_id) | cas_id != fallback_id)
+}
+
+# Consensus fills the lookup ID when the other sources select a tied member.
+# Unsettled ties remain separate from the selected consensus ID, even on replay.
+unresolved_lookup_ties <- function(df, cols) {
+  unresolved <- rep(FALSE, nrow(df))
+  for (col in cols) {
+    tier <- identity_col(df, source_field_column(col, "source_tier"))
+    ties <- identity_col(df, source_field_column(col, "tied_dtxsids"))
+    unresolved <- unresolved | (is.na(df[[col]]) & (tier %in% "exact_tied" | (!is.na(ties) & nzchar(ties))))
+  }
+  unresolved
+}
+
+cas_conflict_reasons <- function(df, dtxsid_cols, column_tags, rows) {
+  reason <- rep(NA_character_, nrow(df))
+  if (!length(rows)) {
+    return(reason)
+  }
+  name_cols <- names(column_tags)[column_tags == "Name"]
+  # Older runs moved isomer labels into formula_extract_* during cleaning.
+  fields <- intersect(c(name_cols, paste0("formula_extract_", name_cols)), names(df))
+  qualified <- scoped <- rep(FALSE, length(rows))
+  for (field in fields) {
+    qualified <- qualified | stringr::str_detect(df[[field]][rows], ISOMER_OR_GRADE_PATTERN) %in% TRUE
+    scoped <- scoped | grepl(REVIEW_SCOPE_PATTERN, df[[field]][rows], perl = TRUE)
+  }
+  cas_cols <- names(column_tags)[column_tags == "CASRN"]
+  first_id <- rep(NA_character_, length(rows))
+  has_cas <- has_exact <- has_isotope <- conflict <- rep(FALSE, length(rows))
+  for (col in dtxsid_cols) {
+    id <- df[[col]][rows]
+    tier <- df[[source_field_column(col, "source_tier")]]
+    source <- tagged_lookup_source(col, column_tags)
+    from_cas <- if (is.null(tier)) source %in% cas_cols else tier[rows] %in% "cas"
+    from_name <- !is.null(tier) && (source %in% name_cols || col == "dtxsid")
+    exact <- if (from_name) tier[rows] %in% "exact" else FALSE
+    # A perfect score against an expanded isotope name can be circular.
+    isotope <- if (from_name) tier[rows] %in% "isotope_match" else FALSE
+    has_isotope <- has_isotope | (isotope & !is.na(id))
+    has_cas <- has_cas | (from_cas & !is.na(id))
+    has_exact <- has_exact | (exact & !is.na(id))
+    # Other fields can disagree even when the exact name and CAS agree.
+    id[!qualified & !scoped & !from_cas & !exact & !isotope] <- NA_character_
+    first_id <- dplyr::coalesce(first_id, id)
+    conflict <- conflict | (!is.na(id) & id != first_id)
+  }
+  unresolved <- unresolved_lookup_ties(df, dtxsid_cols)[rows]
+  reason[rows[unresolved]] <- TIED_HOLD
+  reason[rows[unresolved & has_cas]] <- TIED_CAS_HOLD
+  reason[rows[has_cas & conflict & has_exact]] <- EXACT_CAS_HOLD
+  reason[rows[has_cas & conflict & has_isotope]] <- ISOTOPE_CAS_HOLD
+  reason[rows[has_cas & conflict & scoped]] <- SCOPE_CAS_HOLD
+  reason[rows[has_cas & conflict & qualified]] <- QUALIFIED_CAS_HOLD
+  reason
+}
+
+INCOMPLETE_HOLD <- "held: incomplete comparison of competing identities"
+VERIFICATION_HOLD <- "held: conflicting identity evidence requires review"
+TIED_HOLD <- "held: unresolved tied lookup candidates"
+TIED_CAS_HOLD <- "held: CAS lookup conflicts with tied candidates"
+EXACT_CAS_HOLD <- "held: exact name and CAS lookup identify different substances"
+ISOTOPE_CAS_HOLD <- "held: isotope name and CAS lookup identify different substances"
+SCOPE_CAS_HOLD <- "held: chemical form or scope with conflicting CAS evidence"
+QUALIFIED_CAS_HOLD <- "held: isomer or technical qualifier with conflicting CAS evidence"
+
 #' Classify disagree rows as auto-resolved, suggested, or leave as disagree
 #'
 #' Runs after compute_similarity_scores(). For each disagree row, collects
@@ -819,8 +981,14 @@ apply_priority_chain <- function(df, priority_order, dtxsid_cols) {
 #'   - Suggest: best score >= 0.70 (but not auto-resolve eligible)
 #'   - Leave as disagree: best score < 0.70
 #'
+#' A winning margin requires two distinct scored DTXSIDs and no unscored
+#' competitors. A CAS outside an exact name tie requires manual review.
+#' Unresolved conflicts cannot be automatically accepted.
+#'
 #' Rows are also held as disagree, with the reason in `.resolution_reason`,
-#' when WQX name evidence conflicts with the DTXSID candidates, or when a
+#' when WQX name evidence conflicts with the DTXSID candidates, when a stripped
+#' name lacks CAS confirmation, when a CAS hit conflicts with an exact or pre-resolved isotope name
+#' or another match for a chemical form, family, isomer or technical grade, or when a
 #' would-be suggestion's name has token Jaccard similarity below 0.5 with the input
 #' (or either name is missing)
 #' (see [name_token_similarity()]). Held rows are never bulk-accepted.
@@ -844,6 +1012,29 @@ classify_auto_resolve <- function(
   auto_threshold = 0.95,
   gap_threshold = 0.15,
   suggest_threshold = 0.70
+) {
+  classify_scored_candidates(
+    mark_identity_scope(resolution_state, column_tags, dtxsid_cols),
+    enrichment_cache,
+    dtxsid_cols,
+    column_tags,
+    auto_threshold,
+    gap_threshold,
+    suggest_threshold
+  )
+}
+
+classify_scored_candidates <- function(
+  resolution_state,
+  enrichment_cache,
+  dtxsid_cols,
+  column_tags,
+  auto_threshold = 0.95,
+  gap_threshold = 0.15,
+  suggest_threshold = 0.70,
+  scores = NULL,
+  synonym_queries = NULL,
+  primary = FALSE
 ) {
   resolution_state <- init_resolution_state(resolution_state)
 
@@ -876,17 +1067,6 @@ classify_auto_resolve <- function(
   resolution_state$.resolution_reason[disagree_idx] <- NA_character_
   resolution_state$.suggested_column[disagree_idx] <- NA_character_
 
-  has_synonyms <- !is.null(enrichment_cache) &&
-    nrow(enrichment_cache) > 0 &&
-    "synonyms" %in% names(enrichment_cache)
-
-  # Pre-build dtxsid -> synonyms lookup for O(1) access
-  syn_lookup <- if (has_synonyms) {
-    stats::setNames(enrichment_cache$synonyms, enrichment_cache$dtxsid)
-  } else {
-    character(0)
-  }
-
   # Pre-build column name -> source name map (avoids repeated lookups in loop)
   source_names <- stats::setNames(
     vapply(dtxsid_cols, source_column_name, character(1)),
@@ -895,11 +1075,25 @@ classify_auto_resolve <- function(
 
   # Held rows stay disagree so bulk acceptance can never pick them. Reasons are
   # assigned after the loop: per-row data frame writes dominate its cost.
-  held_reason <- rep(NA_character_, nrow(resolution_state))
-  tier_cols <- intersect(vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier"), names(resolution_state))
-  has_wqx_tier <- Reduce(`|`, lapply(tier_cols, function(col) is_wqx_tier(resolution_state[[col]])), rep(FALSE, nrow(resolution_state)))
+  verification_conflict <- identity_col(resolution_state, "verification_status") %in% "conflicting_identity"
+  # Primary verification provisionally flags every disagreement. Only a
+  # freshly compared, complete win can clear that preliminary flag. A separate
+  # verification reason or a conflict replayed outside this stage still holds.
+  preliminary <- primary & verification_conflict & is.na(identity_col(resolution_state, "verification_reason"))
+  held_reason <- cas_conflict_reasons(resolution_state, dtxsid_cols, column_tags, disagree_idx)
+  fallback <- qualifier_fallback_holds(resolution_state, dtxsid_cols)
+  wqx_conflict <- wqx_evidence_conflicts(resolution_state, dtxsid_cols, disagree_idx)
+
+  if (is.null(scores)) {
+    eligible <- disagree_idx[!fallback[disagree_idx] & !wqx_conflict[disagree_idx] & is.na(held_reason[disagree_idx])]
+    scores <- candidate_scores(resolution_state, enrichment_cache, dtxsid_cols, column_tags, eligible)
+  }
 
   for (i in disagree_idx) {
+    if (fallback[i]) {
+      held_reason[i] <- QUALIFIER_FALLBACK_HOLD
+      next
+    }
     input_name <- as.character(resolution_state[[name_col]][i])
     if (is.na(input_name) || nchar(trimws(input_name)) == 0) {
       next
@@ -907,65 +1101,41 @@ classify_auto_resolve <- function(
 
     # WQX name evidence carries no DTXSID, so it is never scored. Scoring the
     # rest would let a lone CAS hit win with a trivial gap.
-    if (has_wqx_tier[i] && has_wqx_evidence_conflict(resolution_state, dtxsid_cols, i)) {
+    if (wqx_conflict[i]) {
       held_reason[i] <- "held: WQX name evidence conflicts with DTXSID candidates"
       next
     }
 
-    # Collect per-candidate scores as a named numeric vector (name = column name)
-    candidate_scores <- numeric(0)
-
-    for (col in dtxsid_cols) {
-      dtxsid_val <- resolution_state[[col]][i]
-      if (is.na(dtxsid_val)) {
-        next
-      }
-
-      pref_col <- source_field_column(col, "preferredName")
-      rank_col <- source_field_column(col, "rank")
-      pref_name <- if (pref_col %in% names(resolution_state)) {
-        resolution_state[[pref_col]][i]
-      } else {
-        NA_character_
-      }
-      rank_val <- if (rank_col %in% names(resolution_state)) {
-        resolution_state[[rank_col]][i]
-      } else {
-        NA_real_
-      }
-
-      synonyms_str <- if (length(syn_lookup) > 0 && dtxsid_val %in% names(syn_lookup)) {
-        syn_lookup[[dtxsid_val]]
-      } else {
-        NA_character_
-      }
-
-      cs <- score_one_candidate(input_name, pref_name, synonyms_str, rank_val)
-      if (!is.na(cs)) {
-        candidate_scores[col] <- cs
-      }
-    }
-
-    if (length(candidate_scores) == 0) {
+    if (!is.na(held_reason[i])) {
       next
     }
 
-    # Sort descending to get best and second-best
-    candidate_scores <- sort(candidate_scores, decreasing = TRUE)
-    best_score <- candidate_scores[1]
-    best_col <- names(candidate_scores)[1]
-    second_best <- if (length(candidate_scores) >= 2) candidate_scores[2] else 0.0
-    gap <- best_score - second_best
+    best_score <- scores$best[i]
+    best_col <- scores$column[i]
+    if (is.na(best_score) || is.na(scores$runner_up[i]) || is.na(resolution_state[[best_col]][i])) {
+      held_reason[i] <- INCOMPLETE_HOLD
+      next
+    }
+    gap <- best_score - scores$runner_up[i]
     # Jaro rewards a shared prefix ("Phosphorus, total" vs "Phosphorus-31"), so a
     # suggestion must also share most name tokens. NA similarity fails closed.
     drift <- if (best_score >= suggest_threshold) {
       pref_col <- source_field_column(best_col, "preferredName")
-      name_token_similarity(input_name, if (pref_col %in% names(resolution_state)) resolution_state[[pref_col]][i] else NA_character_)
+      name_token_similarity(
+        input_name,
+        if (pref_col %in% names(resolution_state)) resolution_state[[pref_col]][i] else NA_character_
+      )
     } else {
       NA_real_
     }
 
     if (best_score >= auto_threshold && gap >= gap_threshold) {
+      # A review suggestion can still be informative, but similarity alone
+      # cannot certify a winner over unresolved conflicting evidence.
+      if (verification_conflict[i] && !preliminary[i]) {
+        held_reason[i] <- VERIFICATION_HOLD
+        next
+      }
       # Auto-resolve: clear winner with sufficient margin
       resolution_state$consensus_status[i] <- "auto_resolved"
       resolution_state$.pinned[i] <- TRUE
@@ -999,7 +1169,13 @@ classify_auto_resolve <- function(
 
   held <- !is.na(held_reason)
   resolution_state$.resolution_reason[held] <- held_reason[held]
-  resolution_state
+  # A disagree row had no winner when initial identity checks ran.
+  chosen <- disagree_idx[!is.na(resolution_state$.suggested_column[disagree_idx])]
+  resolved <- chosen[preliminary[chosen] & resolution_state$consensus_status[chosen] == "auto_resolved"]
+  if (length(resolved)) {
+    resolution_state$verification_status[resolved] <- NA_character_
+  }
+  recheck_scored_identity(resolution_state, chosen, column_tags, dtxsid_cols, synonym_queries)
 }
 
 # ============================================================================
@@ -1062,6 +1238,8 @@ accept_all_suggestions <- function(df, dtxsid_cols) {
 #'
 #' A row is listed when any of these holds:
 #'   - WQX name evidence conflicts with the DTXSID candidates;
+#'   - a CAS hit conflicts with an exact Name hit or another match for an
+#'     isomer, technical grade, chemical form or family;
 #'   - the accepted candidate's preferred name has token Jaccard similarity below
 #'     0.5 with the input name, or either name is missing
 #'     (see [name_token_similarity()]);
@@ -1090,9 +1268,10 @@ audit_bulk_accepted <- function(df, dtxsid_cols, column_tags) {
   suggested <- identity_col(df, ".suggested_column")
 
   rows <- which(identity_col(df, ".resolution_method") %in% "bulk-accept")
+  fallback <- qualifier_fallback_holds(df, dtxsid_cols)
+  cas_conflict <- cas_conflict_reasons(df, dtxsid_cols, column_tags, rows)
   blocked <- bulk_blocked_rows(df)
-  tier_cols <- intersect(vapply(dtxsid_cols, source_field_column, character(1), prefix = "source_tier"), names(df))
-  has_wqx_tier <- Reduce(`|`, lapply(tier_cols, function(col) is_wqx_tier(df[[col]])), rep(FALSE, nrow(df)))
+  wqx_conflict <- wqx_evidence_conflicts(df, dtxsid_cols, rows)
 
   # The column the reviewer accepted: the recorded suggestion while it still
   # carries the pinned DTXSID, else whichever candidate does.
@@ -1117,8 +1296,12 @@ audit_bulk_accepted <- function(df, dtxsid_cols, column_tags) {
 
   reason <- rep(NA_character_, nrow(df))
   for (i in rows) {
-    reason[i] <- if (has_wqx_tier[i] && has_wqx_evidence_conflict(df, dtxsid_cols, i)) {
+    reason[i] <- if (wqx_conflict[i]) {
       "held: WQX name evidence conflicts with DTXSID candidates"
+    } else if (fallback[i]) {
+      QUALIFIER_FALLBACK_HOLD
+    } else if (!is.na(cas_conflict[i])) {
+      cas_conflict[i]
     } else if (!isTRUE(similarity[i] >= 0.5)) {
       if (is.na(similarity[i])) {
         "held: name token similarity unavailable"

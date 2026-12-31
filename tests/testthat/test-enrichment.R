@@ -734,3 +734,27 @@ test_that("enrich_synonyms handles API failure gracefully", {
   # Failed DTXSIDs reported (only new ones, since 5000006 was already cached)
   expect_true("DTXSID5000007" %in% result$failed_dtxsids)
 })
+
+test_that("postprocessing new IDs in a warm cache fetches their synonyms exactly once", {
+  asked <- character()
+  testthat::local_mocked_bindings(
+    ct_chemical_detail_search_by_dtxsid_bulk = function(query, ...) {
+      tibble::tibble(dtxsid = rev(query), preferredName = paste("Detail", rev(query)))
+    },
+    ct_chemical_synonym_search_by_dtxsid_bulk = function(query, ...) {
+      asked <<- c(asked, query)
+      tibble::tibble(dtxsid = "DTXSID2", valid = "Quartz")
+    },
+    .package = "ComptoxR"
+  )
+  cache <- tibble::tibble(dtxsid = "DTXSID1", preferredName = "Propanone", synonyms = "Acetone")
+  ids <- paste0("DTXSID", 1:3)
+  rows <- tibble::tibble(name = ids, dtxsid = ids, consensus_status = "single", consensus_dtxsid = ids)
+  run <- function(cache) postprocess_curation_candidates(rows, list(name = "Name"), enrichment_cache = cache)
+  first <- run(cache)
+  out <- first$enrichment_cache
+  expect_identical(out$synonyms[match(ids, out$dtxsid)], c("Acetone", "Quartz", NA_character_))
+  expect_identical(out$preferredName[match(ids, out$dtxsid)], c("Propanone", "Detail DTXSID2", "Detail DTXSID3"))
+  expect_identical(run(out)$enrichment_cache, out)
+  expect_identical(sort(asked), ids[2:3])
+})

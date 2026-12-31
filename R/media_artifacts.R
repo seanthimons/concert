@@ -51,6 +51,7 @@ ensure_envharmonizer_tables <- function(root = envharmonizer_cache_root()) {
   if (envharmonizer_cache_valid(dest)) {
     return(invisible(root))
   }
+  require_online()
   archive <- tempfile(fileext = ".tar.gz")
   extracted <- tempfile("envharmonizer-")
   on.exit(unlink(c(archive, extracted), recursive = TRUE), add = TRUE)

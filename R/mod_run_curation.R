@@ -341,7 +341,8 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
                   resolution_state = data_store$resolution_state,
                   column_tags = data_store$column_tags,
                   dtxsid_cols = data_store$dtxsid_cols,
-                  enrichment_cache = data_store$enrichment_cache
+                  enrichment_cache = data_store$enrichment_cache,
+                  synonym_queries = attr(pipeline_result, "synonym_queries")
                 )
 
                 data_store$resolution_state <- postprocess_result$resolution_state

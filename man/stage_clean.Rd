@@ -30,7 +30,7 @@ with \verb{\\\\p\{Pd\}}, not \code{-}. See \code{\link[=apply_value_corrections]
 \item{cleaning_steps}{Optional named list of logicals switching cleaning
 steps on or off: \code{unicode}, \code{whitespace}, \code{cas}, \code{names}, \code{synonyms}, \code{isotopes},
 \code{multi}, \code{chiral}, \code{truncated}, \code{bare_formula}, \code{reference_flags}.
-Omitted names keep their defaults.}
+Omitted names keep their defaults. The \code{unicode} step converts only tagged columns.}
 }
 \value{
 The state with \code{cleaning_result}, \code{merged_tags}, and

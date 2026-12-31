@@ -198,6 +198,34 @@ test_that("pick_synonym_hit ignores loose evidence and conflicting vocabulary hi
   expect_true(is.na(pick_synonym_hit(hit("exact")[0, ])$tier))
 })
 
+test_that("a synonym tie carries its DTXSIDs' names so a settled tie keeps one name (#203)", {
+  hit <- function(tier, dtxsid = NA_character_, pref = NA_character_, tied = NA_character_) {
+    tibble::tibble(dtxsid = dtxsid, preferredName = pref, rank = 1L, source_tier = tier, tied_dtxsids = tied)
+  }
+  # Two exact parts that disagree, and a part that ties between two DTXSIDs.
+  split_hits <- dplyr::bind_rows(hit("exact", "D2", "Beta"), hit("exact", "D1", "Alpha"))
+  pick <- pick_synonym_hit(split_hits)
+  expect_identical(pick$tied, "D2; D1")
+  expect_identical(pick$names, "Beta; Alpha")
+  tie <- pick_synonym_hit(hit("exact_tied", pref = "Acid; Anion", tied = "D1; D3"))
+  expect_identical(tie$tied, "D1; D3")
+  expect_identical(tie$names, "Acid; Anion")
+  # A name that cannot be lined up with its DTXSID leaves the joined names NA.
+  expect_identical(pick_synonym_hit(hit("exact_tied", pref = "Only one", tied = "D1; D3"))$names, NA_character_)
+
+  df <- data.frame(nm = "Mixture", cas = "1-1-1", syn = "Alpha name; Beta name", stringsAsFactors = FALSE)
+  tags <- list(cas = "CASRN", syn = "Synonym")
+  keys <- deduplicate_tagged_columns(df, tags)$dedup_key_map
+  lookup <- syn_lookup(`Alpha name` = "D1", `Beta name` = "D2", `1-1-1` = "D2")
+  lookup$preferredName <- c("Alpha", "Beta", "Beta")
+  lookup$source_tier[3] <- "cas"
+  mapped <- suppressMessages(map_results_to_rows(df, keys, lookup))
+  expect_identical(mapped$preferredName_syn, "Alpha; Beta")
+  settled <- classify_consensus(mapped, find_dtxsid_cols(mapped))
+  expect_identical(settled$dtxsid_syn, "D2")
+  expect_identical(settled$preferredName_syn, "Beta")
+})
+
 test_that("is_synonym_bundle flags names that still hold several parts", {
   expect_equal(
     is_synonym_bundle(c("EDB; Ethylene bromide", "Benzene, 1,2-dichloro-", "Cyclo(a; b)", "(a; b", NA)),

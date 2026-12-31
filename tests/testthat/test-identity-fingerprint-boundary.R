@@ -51,6 +51,31 @@ test_that("scoped registered mixture remains accepted through actual harmonizati
   expect_false("unrelated_plot_label" %in% record$evidence_columns)
 })
 
+test_that("derived structure parents preserve accepted source identities", {
+  local_mocked_bindings(validate_manual_dtxsids = function(dtxsids, ...) {
+    tibble::tibble(dtxsid = dtxsids, is_valid = TRUE)
+  })
+  before <- fingerprint_fixture()
+  reviewed <- apply_identity_decisions(
+    list(resolution_state = before),
+    list(fingerprint_decision(before))
+  )$resolution_state
+  cache <- tibble::tibble(
+    dtxsid = "DTXSID123",
+    workflow = DESALT_WORKFLOWS,
+    parent_dtxsid = c("DTXSID456", "DTXSID789"),
+    parent_name = "Derived parent",
+    parent_casrn = "9-87-6",
+    parent_status = "parent"
+  )
+  with_parents <- add_structure_parents(reviewed, cache)$data
+
+  expect_identical(with_parents$parent_dtxsid_qsar_ready, "DTXSID456")
+  expect_identical(with_parents$parent_dtxsid_ms_ready, "DTXSID789")
+  expect_identical(identity_evidence_fingerprint(with_parents, 1), identity_evidence_fingerprint(reviewed, 1))
+  expect_true(identity_review_state(with_parents)$identity_eligible)
+})
+
 test_that("captured source context and new chemical evidence still invalidate decisions", {
   local_mocked_bindings(validate_manual_dtxsids = function(dtxsids, ...) {
     tibble::tibble(dtxsid = dtxsids, is_valid = TRUE)
@@ -120,4 +145,20 @@ test_that("malformed persisted identity versions fail closed", {
     expect_false(identity_decision_current_rows(df))
     expect_false(identity_review_state(df)$identity_eligible)
   }
+})
+test_that("identity membership can use the exact-ID detail endpoint when equality is unavailable", {
+  validate <- validate_manual_dtxsids
+  id <- "DTXSID123"
+  local_mocked_bindings(validate_manual_dtxsids = function(ids, lookup_fn) {
+    if (missing(lookup_fn)) {
+      lookup_fn <- function(query) stop("HTTP 503")
+    }
+    validate(ids, lookup_fn = lookup_fn)
+  })
+  exact <- function(query) tibble::tibble(dtxsid = query)
+  different <- function(query) tibble::tibble(dtxsid = "DTXSID456")
+  ambiguous <- function(query) tibble::tibble(dtxsid = c(query, query))
+  expect_true(validate_identity_membership(id, exact)$is_valid)
+  expect_identical(validate_identity_membership(id, different)$validation_status, "returned_id_mismatch")
+  expect_identical(validate_identity_membership(id, ambiguous)$validation_status, "ambiguous")
 })

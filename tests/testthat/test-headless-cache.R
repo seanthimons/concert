@@ -45,7 +45,7 @@ cache_enrich <- function(dtxsids, existing_cache = NULL, ...) {
   list(cache = dplyr::bind_rows(existing_cache, fresh), failed_dtxsids = character(0))
 }
 
-cache_postprocess <- function(resolution_state, column_tags, dtxsid_cols = NULL, enrichment_cache = NULL) {
+cache_postprocess <- function(resolution_state, column_tags, dtxsid_cols = NULL, enrichment_cache = NULL, ...) {
   ids <- collect_candidate_dtxsids(resolution_state, dtxsid_cols)
   empty_postprocess_result(resolution_state, cache_enrich(ids, enrichment_cache)$cache, character(0))
 }
@@ -143,7 +143,7 @@ test_that("upstream changes and refresh_cache repeat the search", {
   expect_equal(out$data$result[1], "9")
 })
 
-test_that("a cached search with failed lookups is reused loudly and empty details are not kept", {
+test_that("a cached search with failed lookups is retried with sharing disabled and empty details are not kept", {
   fx <- cache_fixture()
   calls <- 0L
   local_mocked_bindings(
@@ -165,11 +165,11 @@ test_that("a cached search with failed lookups is reused loudly and empty detail
       header_row = 1L, write_files = FALSE, verbose = FALSE, cache_dir = fx$cache_dir,
       postprocess_candidates = TRUE, ...)
   }
-  expect_warning(run(), "^Degraded curation search: cas 2 queries failed\\. Rerun with refresh_cache = TRUE")
-  expect_warning(run(), "^Reusing cached search with failed lookups\\. Degraded curation search: cas 2 queries")
-  expect_equal(calls, 1L)
-  expect_warning(run(refresh_cache = TRUE), "^Degraded")
+  expect_warning(run(), "^Degraded curation search: cas 2 queries failed.*Rerun to retry")
+  expect_warning(run(), "^Degraded curation search: cas 2 queries")
   expect_equal(calls, 2L)
+  expect_warning(run(refresh_cache = TRUE), "^Degraded")
+  expect_equal(calls, 3L)
 
   saved <- readRDS(list.files(fx$cache_dir, "^enrichment\\.rds$", recursive = TRUE, full.names = TRUE))
   expect_equal(saved$dtxsid, "DTXSID8021482")
@@ -188,7 +188,7 @@ test_that("appended rows search only their new values and match a fresh run (#15
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
       queried <<- c(queried, query)
-      known[known$searchValue %in% query, ]
+      dplyr::left_join(tibble::tibble(searchValue = query), known, by = "searchValue")
     },
     .package = "ComptoxR"
   )
@@ -308,7 +308,7 @@ test_that("raw lookups survive a concert upgrade but not a ComptoxR upgrade", {
   local_mocked_bindings(
     ct_chemical_search_equal_bulk = function(query) {
       queried <<- c(queried, query)
-      known[known$searchValue %in% query, ]
+      dplyr::left_join(tibble::tibble(searchValue = query), known, by = "searchValue")
     },
     .package = "ComptoxR"
   )

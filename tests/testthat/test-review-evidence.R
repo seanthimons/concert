@@ -146,3 +146,15 @@ test_that("CTX- and local-DSSTox-confirmed resolver candidates count as valid ev
   expect_identical(outcome(6L), "valid")
   expect_identical(outcome(7L), "valid")
 })
+
+test_that("a structure_match tag leaves the resolver public-membership outcome unchanged (#206)", {
+  df <- data.frame(resolver_dtxsid_candidate = "DTXSID1", resolver_lookup_status = c("public; structure_match",
+    "unverified; structure_match", "not_public; structure_match", "structure_match", "public; structure_match; error"),
+    stringsAsFactors = FALSE)
+  outcome <- function(row) review_observed_validation(df, row, character())$outcome
+  expect_identical(outcome(1L), "valid")
+  expect_identical(outcome(2L), "unavailable")
+  expect_identical(outcome(3L), "unknown")
+  expect_identical(outcome(4L), "unknown")
+  expect_identical(outcome(5L), "unknown")
+})

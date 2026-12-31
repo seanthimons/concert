@@ -568,7 +568,10 @@ server <- function(input, output, session) {
     show_tab_with_pulse("review_results")
 
     # Auto-run post-curation QC
-    qc_results <- concert::perform_unicode_qc(data_store$resolution_state)
+    qc_results <- concert::perform_unicode_qc(
+      data_store$resolution_state,
+      concert:::unicode_qc_skip_columns(data_store)
+    )
     data_store$qc_results <- qc_results
     if (qc_results$rows_with_non_ascii > 0) {
       concert::notify_user(

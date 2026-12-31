@@ -386,25 +386,18 @@ split_embedded_units <- function(values, units, unit_map) {
   num_head <- vapply(m[idx], `[`, character(1), 2L)
   unit_cand <- vapply(m[idx], `[`, character(1), 3L)
 
-  # Numeric head must parse to a real single value.
-  parsed <- suppressWarnings(parse_numeric_results(num_head))
-  num_ok <- vapply(
-    seq_along(num_head),
-    function(i) {
-      p <- parsed[parsed$orig_row_id == i, , drop = FALSE]
-      nrow(p) == 1L && identical(p$parse_flag, "") && !is.na(p$numeric_value)
-    },
-    logical(1)
-  )
-
-  # Trailing token must be a known unit; test only the numerically-valid rows.
-  known <- rep(FALSE, length(unit_cand))
-  if (any(num_ok)) {
-    hu <- harmonize_units(rep(1, sum(num_ok)), unit_cand[num_ok], unit_map = unit_map)
-    known[num_ok] <- unit_harmonization_succeeded(hu$unit_flag)
-  }
-
-  accept <- num_ok & known
+  # Unknown units cannot establish a decimal convention. Check known
+  # numeric heads alongside all plain values from the same column.
+  hu <- harmonize_units(rep(1, length(unit_cand)), unit_cand, unit_map = unit_map)
+  known <- unit_harmonization_succeeded(hu$unit_flag)
+  column <- values
+  column[idx[known]] <- num_head[known]
+  distinct <- unique(column)
+  parsed <- suppressWarnings(parse_numeric_results(distinct))
+  one_row <- tabulate(parsed$orig_row_id, nbins = length(distinct)) == 1L
+  pos <- match(seq_along(distinct), parsed$orig_row_id)
+  valid <- one_row & parsed$parse_flag[pos] == "" & !is.na(parsed$numeric_value[pos])
+  accept <- known & valid[match(num_head, distinct)]
   acc_idx <- idx[accept]
   values[acc_idx] <- num_head[accept]
   units[acc_idx] <- unit_cand[accept]

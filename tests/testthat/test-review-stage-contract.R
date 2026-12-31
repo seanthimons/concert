@@ -75,3 +75,28 @@ test_that("imported flagged state without decision tables reports missing histor
   expect_equal(state$candidate_review$status, "baseline_missing")
   expect_false(state$candidate_review$actionable)
 })
+
+test_that("a failed structure parent lookup warns and is listed with the search failures", {
+  state <- review_stage_fixture()
+  state$resolution_state$consensus_dtxsid <- "DTXSID7020182"
+  state$desalt <- TRUE
+  state$search_failures <- tibble::tibble(
+    lookup = c("cas", "structure_parent"), n = c(2, 9), unit = c("queries", "rows")
+  )
+  local_mocked_bindings(desalt_lookup_structures = function(dtxsids) stop("timeout"))
+  expect_warning(
+    expect_message(
+      reviewed <- stage_review(state, row_flags = review_stage_flags()),
+      "[headless] Structure parent lookup or standardization failed for 1 rows", fixed = TRUE
+    ),
+    "failed for 1 rows"
+  )
+  expect_equal(reviewed$search_failures$lookup, c("cas", "structure_parent"))
+  expect_equal(reviewed$search_failures$n, c(2, 1))
+
+  local_mocked_bindings(desalt_lookup_structures = function(dtxsids) {
+    tibble::tibble(dtxsid = dtxsids, smiles = "CCO", name = "Ethanol", casrn = "64-17-5")
+  })
+  expect_no_warning(recovered <- stage_review(state, row_flags = review_stage_flags()))
+  expect_equal(recovered$search_failures$lookup, "cas")
+})

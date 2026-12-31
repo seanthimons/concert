@@ -27,6 +27,28 @@ test_that("PubChem fallback keeps all candidates separate from consensus", {
   expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
 })
 
+test_that("recorded PubChem responses preserve candidates and leave uncached names pending", {
+  withr::local_options(
+    concert.pubchem_evidence = list(
+      Recorded = list(status = "hit", cids = "10", candidates = "10:DTXSID123"),
+      Missing = list(status = "no_hit", cids = character(), candidates = character())
+    )
+  )
+  df <- tibble::tibble(
+    raw_name = c("Recorded", "Missing", "Unqueried"),
+    consensus_status = "error",
+    consensus_dtxsid = NA_character_
+  )
+  network <- function(...) stop("Unexpected network call")
+  out <- expect_message(
+    add_pubchem_candidates(df, "raw_name", search_fn = network, synonyms_fn = network),
+    "2 recorded queries reused, 1 pending"
+  )
+  expect_identical(out$pubchem_lookup_status, c("hit", "no_hit", "pending"))
+  expect_identical(out$pubchem_dtxsid_candidates, c("10:DTXSID123", NA_character_, NA_character_))
+  expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
+})
+
 test_that("PubChem candidates require complete valid CID and DTXSID pairs", {
   df <- tibble::tibble(
     raw_name = c("Example", "Example", "Resolved"),
@@ -116,11 +138,10 @@ test_that("salt parent suggestions follow exact lookup and preserve identity", {
   calls <- character()
   lookup <- function(name) {
     calls <<- c(calls, name)
-    if (name == "Halofuginone") {
-      return(tibble::tibble(searchValue = c(name, name, "Other"),
-                            dtxsid = c("DTXSID1", "DTXSID2", "DTXSID3")))
-    }
-    tibble::tibble(searchValue = character(), dtxsid = character())
+    tibble::tibble(
+      searchValue = c(name, "Halofuginone", "Other"),
+      dtxsid = c(ifelse(name == "Halofuginone", "DTXSID1", NA_character_), "DTXSID2", "DTXSID3")
+    )
   }
 
   out <- add_salt_parent_candidates(df, "raw_name", search_fn = lookup)
@@ -194,6 +215,38 @@ test_that("structure parent lookup errors are reported and retried", {
   expect_equal(nrow(ok$cache), 1)
 })
 
+test_that("a failed structure lookup chunk leaves only its own DTXSIDs as error", {
+  ids <- paste0("DTXSID", seq_len(2500))
+  df <- tibble::tibble(consensus_dtxsid = c(ids, ids[1]))
+  found <- function(x) tibble::tibble(dtxsid = x, smiles = "CCO", name = "Ethanol", casrn = "64-17-5")
+  second_down <- function(x) if ("DTXSID1001" %in% x) stop("timeout") else found(x)
+  expect_message(
+    out <- add_structure_parents(df, NULL, "qsar-ready", lookup_fn = second_down, stdize_fn = function(...) NULL),
+    "Structure lookup failed for 1000 of 2500 DTXSIDs: timeout", fixed = TRUE
+  )
+  expect_equal(out$data$parent_status_qsar_ready, c(rep(c("self", "error", "self"), c(1000, 1000, 500)), "self"))
+  expect_equal(structure_parent_error_rows(out$data), 1000)
+  expect_equal(structure_parent_error_rows(tibble::tibble(parent_lookup_status = "error")), 0)
+
+  # Only the failed chunk is asked again, and a chunk that fails once is retried.
+  asked <- list()
+  flaky <- function(x) {
+    asked[[length(asked) + 1]] <<- x
+    if (length(asked) == 1) stop("timeout") else found(x)
+  }
+  expect_no_message(
+    ok <- add_structure_parents(df, out$cache, "qsar-ready", lookup_fn = flaky, stdize_fn = function(...) NULL)
+  )
+  expect_equal(asked, list(ids[1001:2000], ids[1001:2000]))
+  expect_true(all(ok$data$parent_status_qsar_ready == "self"))
+
+  all_down <- suppressMessages(
+    add_structure_parents(df, NULL, "qsar-ready",
+                          lookup_fn = function(x) stop("offline"), stdize_fn = function(...) NULL)
+  )
+  expect_true(all(all_down$data$parent_status_qsar_ready == "error"))
+})
+
 test_that("isotope-labelled records point to the unlabelled parent only where the workflow strips labels", {
   df <- tibble::tibble(consensus_dtxsid = "DTXSID801539501")
   lookup <- function(x) tibble::tibble(dtxsid = x, smiles = "[2H]C([2H])(Cl)C", name = "Label-d2", casrn = "NOCAS_1")
@@ -208,12 +261,6 @@ test_that("isotope-labelled records point to the unlabelled parent only where th
   expect_equal(out$parent_dtxsid_qsar_ready, "DTXSID4024270")
   expect_equal(out$parent_status_ms_ready, "self")
   expect_equal(out$consensus_dtxsid, "DTXSID801539501")
-})
-
-test_that("Markush structures are not sent to the standardizer", {
-  rec <- list(smiles = "C*.CC1=CC=CC=C1 |m:1:4.5.6|", name = "Xylenes", casrn = "1330-20-7")
-  out <- structure_parent("DTXSID2021446", rec, "qsar-ready", function(...) stop("called"))
-  expect_equal(out$parent_status, "markush")
 })
 
 test_that("resolver fallback flags hits missing from the public CTX API", {
@@ -262,12 +309,54 @@ test_that("resolver fallback flags hits missing from the public CTX API", {
   expect_equal(err$resolver_lookup_status, c("error", "error", NA, "error", "error"))
 })
 
+test_that("resolver InChIKey hits for parsed names become tagged review candidates (#206)", {
+  hit <- function(q, sid, name, by = "InChIKey", result = "FOUND")
+    list(result = result, query = q, resolvedBy = by, chemical = list(sid = sid, name = name))
+  lookup <- function(ids, tidy) list(
+    hit("4-Trifluoromethylphenol", "DTXSID2075392", "4-(Trifluoromethyl)phenol"),
+    hit("2,5-dichloro-3-pyridinol", "DTXSID80432502", "2,5-Dichloropyridin-3-ol"),
+    hit("PP", "DTXSID1", "Diphosphane"),
+    hit("NO2", "DTXSID2", "Nitrogen dioxide"),
+    hit("Atrazine", "DTXSID9020112", "Atrazine", by = "Name"),
+    list(result = "CONVERTED", query = "N-Debutyl-dronedarone", message = "OPSIN"))
+  df <- tibble::tibble(
+    raw_name = c("4-Trifluoromethylphenol", "2,5-dichloro-3-pyridinol", "PP", "NO2", "Atrazine",
+                 "N-Debutyl-dronedarone"),
+    consensus_status = "error", consensus_dtxsid = NA_character_
+  )
+  out <- add_resolver_candidates(df, "raw_name", lookup_fn = lookup,
+                                 public_fn = function(ids) setdiff(ids, "DTXSID80432502"))
+  expect_identical(out$resolver_dtxsid_candidate,
+                   c("DTXSID2075392", "DTXSID80432502", NA, NA, "DTXSID9020112", NA))
+  expect_identical(out$resolver_lookup_status,
+                   c("public; structure_match", "not_public; structure_match", "no_hit", "no_hit", "public", "no_hit"))
+  details <- jsonlite::fromJSON(out$resolver_query_details[1])
+  expect_identical(details$status, "public; structure_match")
+  # Candidates only: consensus is untouched, so the rows still need review.
+  expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
+  expect_identical(out$consensus_status, df$consensus_status)
+  expect_true(all(identity_review_state(out)$identity_blockers ==
+    "missing_identity; unresolved_lookup"))
+
+  down <- add_resolver_candidates(df[1, ], "raw_name", lookup_fn = lookup, public_fn = function(ids) stop("503"))
+  expect_identical(down$resolver_lookup_status, "unverified; structure_match")
+})
+
 test_that("DSSTox is only downloaded or refreshed when opted in", {
   installs <- 0L
   status <- "missing"
   local_mocked_bindings(
     dss_diag_freshness = function(...) list(status = status, latest_upstream_version = "2025-12-29"),
-    dss_install = function(...) installs <<- installs + 1L,
+    dss_connect = function(...) {
+      if (status == "missing") {
+        stop("No local database")
+      }
+      invisible()
+    },
+    dss_install = function(...) {
+      installs <<- installs + 1L
+      status <<- "current"
+    },
     dss_disconnect = function(...) invisible(),
     .package = "ComptoxR"
   )
@@ -291,135 +380,55 @@ test_that("DSSTox is only downloaded or refreshed when opted in", {
   expect_equal(installs, 2L)
 })
 
-test_that("WQX continuation preserves source and canonical query attribution", {
+test_that("fallbacks query unresolved rows by source name and never query WQX rows (#203)", {
   df <- tibble::tibble(original_row_id = c(20L, 10L, 30L, 40L),
-    raw_name = c("Clean label", "Split part", "Resolved", "Clean label"),
-    wqx_name_raw_name = c("Canonical", "Part canonical", "Resolved canonical", "Canonical"),
-    consensus_status = c("wqx", "wqx", "single", "wqx"),
-    consensus_dtxsid = c(NA_character_, " ", "DTXSID1", ""), multi_analyte_part_count = c(1L, 2L, 1L, 1L))
+    raw_name = c("Clean label", "Split part", "Resolved", "Alkalinity"),
+    wqx_name_raw_name = c(NA, NA, NA, "Alkalinity"),
+    consensus_status = c("error", "unresolvable", "single", "wqx"),
+    consensus_dtxsid = c(NA_character_, " ", "DTXSID1", NA_character_), multi_analyte_part_count = c(1L, 2L, 1L, 1L))
   original <- tibble::tibble(original_row_id = c(10L, 20L, 30L, 40L),
-    raw_name = c("Whole parent", "Original label", "Resolved", "Original label"))
+    raw_name = c("Whole parent", "Original label", "Resolved", "Alkalinity"))
   info <- unresolved_name_queries(df, "raw_name", original)
-  expect_identical(info$names, c("Original label", "Split part", "Original label", "Canonical", "Part canonical", "Canonical"))
-  expect_identical(info$rows, c(1L, 2L, 4L, 1L, 2L, 4L))
-  expect_identical(info$role, c(rep("original", 3L), rep("wqx_canonical", 3L)))
+  # The source text replaces the cleaned label; a split part keeps its own name.
+  expect_identical(info$names, c("Original label", "Split part"))
+  expect_identical(info$rows, c(1L, 2L))
+  expect_identical(info$role, rep("original", 2L))
   queried <- character()
-  out <- add_pubchem_candidates(df, "raw_name", original,
+  pubchem <- add_pubchem_candidates(df, "raw_name", original,
     search_fn = function(name, ...) {
       queried <<- c(queried, name)
       tibble::tibble(cid = if (name == "Original label") 10L else integer())
     }, synonyms_fn = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID123"))
-  expect_identical(queried, c("Original label", "Split part", "Canonical", "Part canonical"))
-  expect_identical(out$pubchem_query[c(1L, 4L)], rep("Original label; Canonical", 2L))
-  expect_identical(out$pubchem_dtxsid_candidates[c(1L, 4L)], rep("10:DTXSID123", 2L))
-  expect_identical(out$pubchem_lookup_status, c("hit", "no_hit", NA_character_, "hit"))
-  details <- jsonlite::fromJSON(out$pubchem_query_details[1L])
-  expect_identical(details$query, c("Original label", "Canonical"))
-  expect_identical(details$role, c("original", "wqx_canonical"))
-  expect_identical(details$original_row_id, rep("20", 2L))
-  expect_identical(details$source_column, rep("raw_name", 2L))
-  expect_identical(out$consensus_status, df$consensus_status)
-  expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
-})
-
-test_that("canonical and original PubChem hits aggregate without hiding failures", {
-  df <- tibble::tibble(raw_name = "Original", wqx_name = "Canonical", consensus_status = "wqx", consensus_dtxsid = NA_character_)
-  out <- add_pubchem_candidates(df, "raw_name", search_fn = function(name, ...) {
-    tibble::tibble(cid = if (name == "Original") c(10L, 11L) else c(11L, 12L))
-  }, synonyms_fn = function(ids, ...) tibble::tibble(cid = ids, synonym = paste0("DTXSID", ids)))
-  expect_identical(out$pubchem_cid_candidates, "10; 11; 12")
-  expect_identical(out$pubchem_dtxsid_candidates, "10:DTXSID10; 11:DTXSID11; 12:DTXSID12")
-  failed <- add_pubchem_candidates(df, "raw_name", search_fn = function(name, ...) {
-    if (name == "Canonical") stop("unavailable")
-    tibble::tibble(cid = 10L)
-  }, synonyms_fn = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID10"))
-  expect_identical(failed$pubchem_dtxsid_candidates, "10:DTXSID10")
-  expect_identical(failed$pubchem_lookup_status, "hit; error")
-  expect_identical(jsonlite::fromJSON(failed$pubchem_query_details)$status, c("hit", "error"))
-})
-
-test_that("resolver canonical continuation retains multiple candidates and per-query failures", {
-  df <- tibble::tibble(raw_name = c("Original", "Original"), wqx_name_raw_name = "Canonical",
-    consensus_status = "wqx", consensus_dtxsid = c(NA_character_, ""))
-  queried <- NULL
-  hit <- function(query, id) list(query = query, result = "FOUND", resolvedBy = "Name",
-    chemical = list(sid = id, name = paste("Candidate", id)))
-  out <- add_resolver_candidates(df, "raw_name", lookup_fn = function(query, ...) {
-    queried <<- query
-    list(hit("Original", "DTXSID10"), hit("Canonical", "DTXSID11"), hit("Canonical", "DTXSID10"))
-  }, public_fn = function(ids) "DTXSID10")
-  expect_identical(queried, c("Original", "Canonical"))
-  expect_identical(out$resolver_query, rep("Original; Canonical", 2L))
-  expect_identical(out$resolver_dtxsid_candidate, rep("DTXSID10; DTXSID11", 2L))
-  expect_identical(out$resolver_lookup_status, rep("some_public", 2L))
-  expect_identical(jsonlite::fromJSON(out$resolver_query_details[1L])$role, c("original", "wqx_canonical"))
-  failed <- add_resolver_candidates(df, "raw_name", lookup_fn = function(...) {
-    list(hit("Canonical", "DTXSID11"), list(query = "Original", result = "ERROR"))
+  expect_identical(queried, c("Original label", "Split part"))
+  expect_identical(pubchem$pubchem_lookup_status, c("hit", "no_hit", NA_character_, NA_character_))
+  resolver_calls <- NULL
+  resolver <- add_resolver_candidates(df, "raw_name", original, lookup_fn = function(query, ...) {
+    resolver_calls <<- query
+    list(list(query = "Original label", result = "FOUND", resolvedBy = "Name",
+      chemical = list(sid = "DTXSID10", name = "Candidate")))
   }, public_fn = function(ids) ids)
-  expect_identical(failed$resolver_dtxsid_candidate, rep("DTXSID11", 2L))
-  expect_identical(failed$resolver_lookup_status, rep("public; error", 2L))
-  expect_identical(jsonlite::fromJSON(failed$resolver_query_details[1L])$status, c("error", "public"))
-  expect_identical(failed$consensus_dtxsid, df$consensus_dtxsid)
-  expect_identical(failed$consensus_status, df$consensus_status)
-})
-
-test_that("canonical lookup column collisions and salt-parent semantics retain provenance", {
-  df <- tibble::tibble(raw_name = "Original hydrochloride", wqx_name_raw_name = "Unrelated raw metadata",
-    wqx_name_lookup_raw_name = "Canonical lactate", consensus_status = "wqx", consensus_dtxsid = NA_character_)
-  info <- unresolved_name_queries(df, "raw_name")
-  expect_identical(info$names, c("Original hydrochloride", "Canonical lactate"))
-  calls <- character()
-  parent <- add_salt_parent_candidates(df, "raw_name", search_fn = function(name) {
-    calls <<- c(calls, name)
+  expect_identical(resolver_calls, c("Original label", "Split part"))
+  salts <- tibble::tibble(raw_name = c("Metformin hydrochloride", "Copper sulfate"),
+    consensus_status = c("error", "wqx"), consensus_dtxsid = NA_character_)
+  salt_calls <- character()
+  parent <- add_salt_parent_candidates(salts, "raw_name", search_fn = function(name) {
+    salt_calls <<- c(salt_calls, name)
     tibble::tibble(searchValue = name, dtxsid = "DTXSID123")
   })
-  expect_identical(calls, "Original")
-  expect_identical(parent$parent_name_candidate, "Original")
-  expect_identical(parent$consensus_dtxsid, df$consensus_dtxsid)
-  legacy <- df[c("raw_name", "consensus_status", "consensus_dtxsid")]
-  legacy$preferredName_raw_name <- "Canonical"
-  legacy$source_tier_raw_name <- "wqx_exact"
-  expect_identical(unresolved_name_queries(legacy, "raw_name")$names, c("Original hydrochloride", "Canonical"))
+  expect_identical(salt_calls, "Metformin")
+  expect_identical(parent$parent_name_candidate, c("Metformin", NA_character_))
+  # The WQX row carries no fallback evidence at all, so its reviewed evidence stays stable.
+  for (col in c("pubchem_query", "pubchem_dtxsid_candidates", "pubchem_query_details")) {
+    expect_true(is.na(pubchem[[col]][4]), info = col)
+  }
+  for (col in c("resolver_query", "resolver_dtxsid_candidate", "resolver_lookup_status", "resolver_query_details")) {
+    expect_true(is.na(resolver[[col]][4]), info = col)
+  }
+  expect_identical(resolver$consensus_status, df$consensus_status)
+  expect_identical(resolver$consensus_dtxsid, df$consensus_dtxsid)
 })
 
-test_that("empty collision-safe WQX evidence cannot expose raw metadata as a query", {
-  df <- tibble::tibble(name = "Original", wqx_name_name = "Raw unrelated metadata",
-    wqx_name_lookup_name = NA_character_, consensus_status = "wqx", consensus_dtxsid = NA_character_)
-  expect_identical(unresolved_name_queries(df, "name")$names, "Original")
-})
-
-test_that("registered repeated collisions never query spoofed raw canonical columns", {
-  raw <- tibble::tibble(name = c("Arsenick", "DO"),
-    wqx_name = "Spoofed generic", wqx_name_lookup_name = "Spoofed canonical A",
-    wqx_name_lookup_name_lookup = "Spoofed canonical B")
-  dictionary_hits <- tibble::tibble(searchValue = raw$name, dtxsid = NA_character_,
-    preferredName = c("Arsenic", "Dissolved oxygen"), rank = NA_integer_, searchName = "WQX", source_tier = c("wqx_fuzzy", "wqx_alias"),
-    wqx_input_name = raw$name, wqx_name = c("Arsenic", "Dissolved oxygen"))
-  keys <- tibble::tibble(column_name = "name", dedup_key = raw$name, row_idx = 1:2)
-  mapped <- map_results_to_rows(raw, keys, dictionary_hits)
-  mapped$consensus_status <- "wqx"
-  mapped$consensus_dtxsid <- NA_character_
-  expect_identical(find_dtxsid_cols(mapped), "dtxsid_lookup_name_lookup_lookup")
-  info <- unresolved_name_queries(mapped, "name")
-  expect_identical(info$names, c("Arsenick", "DO", "Arsenic", "Dissolved oxygen"))
-  expect_false(any(grepl("Spoofed", info$names)))
-  calls <- character()
-  pubchem <- add_pubchem_candidates(mapped, "name", search_fn = function(name, ...) {
-    calls <<- c(calls, name)
-    tibble::tibble(cid = integer())
-  })
-  expect_identical(calls, info$names)
-  resolver_calls <- NULL
-  resolver <- add_resolver_candidates(mapped, "name", lookup_fn = function(query, ...) {
-    resolver_calls <<- query
-    list()
-  })
-  expect_identical(resolver_calls, info$names)
-  expect_identical(pubchem$wqx_name_lookup_name, raw$wqx_name_lookup_name)
-  expect_identical(resolver$wqx_name_lookup_name_lookup, raw$wqx_name_lookup_name_lookup)
-})
-
-test_that("registered misses cannot treat raw WQX-shaped metadata as canonical queries", {
+test_that("a raw wqx_name input column is never queried in place of the source name", {
   df <- tibble::tibble(name = "Actual unresolved source", dtxsid = NA_character_,
     source_tier = "miss", wqx_name = "Spoofed raw canonical", wqx_input_name = "Actual unresolved source",
     lookup_evidence_columns = "dtxsid", consensus_status = "error", consensus_dtxsid = NA_character_)

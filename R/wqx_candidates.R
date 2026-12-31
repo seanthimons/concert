@@ -72,6 +72,15 @@ wqx_dictionary_candidates <- function(matches, lookup_fn = validate_and_lookup_c
       if (any(observed %in% c("unavailable", "error", "failed", "timeout"))) status <- "unavailable"
     }
     evidence$wqx_cas_lookup_status[targets] <- status
+    if (status == "candidate" && "preferredName" %in% names(lookup)) {
+      # The candidate stays, but a DSSTox name unlike the WQX name may mean the dictionary CAS
+      # belongs to another substance, such as an aggregate listed with one member's CAS (#203).
+      found <- normalize_identity_evidence_name(lookup$preferredName[rows][usable])
+      found <- found[!is.na(found)]
+      wqx <- normalize_identity_evidence_name(evidence$wqx_name[targets])
+      differs <- length(found) > 0L & !is.na(wqx) & !wqx %in% found
+      evidence$wqx_cas_lookup_status[targets[differs]] <- "name_differs"
+    }
   }
   evidence
 }

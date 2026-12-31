@@ -304,27 +304,44 @@ safe_extract_num <- function(df, col, n) {
 #' @return Character vector of SHA256 hashes
 #' @keywords internal
 generate_source_hash <- function(result_tibble) {
-  # Exclude source_hash column from hash computation
-  cols_to_hash <- setdiff(names(result_tibble), "source_hash")
+  n <- nrow(result_tibble)
+  if (!n) {
+    return(character())
+  }
 
-  vapply(
-    seq_len(nrow(result_tibble)),
-    function(i) {
-      # Concatenate all values for this row
-      row_values <- vapply(
-        cols_to_hash,
-        function(col) {
-          val <- result_tibble[[col]][i]
-          if (is.na(val)) "NA" else as.character(val)
+  # Format ordinary columns once. Class-specific formatting (notably POSIXct)
+  # can depend on neighboring values, so retain scalar conversion there.
+  fields <- setdiff(names(result_tibble), "source_hash")
+  parts <- lapply(fields, function(field) {
+    values <- result_tibble[[field]]
+    if (is.object(values) || !is.null(dim(values)) || !is.atomic(values)) {
+      return(vapply(
+        seq_len(n),
+        function(i) {
+          value <- values[i]
+          if (is.na(value)) "NA" else as.character(value)
         },
         character(1)
-      )
+      ))
+    }
+    text <- as.character(values)
+    text[is.na(values)] <- "NA"
+    text
+  })
 
-      paste_string <- paste(row_values, collapse = "|")
-      digest::digest(paste_string, algo = "sha256")
-    },
-    character(1)
-  )
+  # Row-wise collapse preserves the stored byte representation for mixed
+  # encodings. Parallel paste(..., sep = "|") can produce a different hash.
+  rows <- do.call(cbind, parts)
+  keys <- vapply(seq_len(n), function(i) paste(rows[i, ], collapse = "|"), character(1))
+  hashes <- character(n)
+  # Equality across encodings need not imply identical serialized strings.
+  for (idx in split(seq_len(n), Encoding(keys))) {
+    values <- keys[idx]
+    distinct <- unique(values)
+    digests <- vapply(distinct, digest::digest, character(1), algo = "sha256", USE.NAMES = FALSE)
+    hashes[idx] <- digests[match(values, distinct)]
+  }
+  hashes
 }
 
 #' Refresh ToxVal identifiers from the current resolution state

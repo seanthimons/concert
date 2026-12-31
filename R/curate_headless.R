@@ -70,7 +70,7 @@
 #' @param desalt Logical. If TRUE, suggests salt parent candidates without
 #'   assigning parent DTXSIDs, and adds structure-based `parent_dtxsid_`,
 #'   `parent_name_`, `parent_casrn_`, and `parent_status_<workflow>` columns for resolved
-#'   rows via the chemi standardizer. Independent of `pubchem`.
+#'   rows via local structure matching and Chemi fallback. Independent of `pubchem`.
 #' @param desalt_workflows Standardizer workflows used when `desalt = TRUE`:
 #'   "qsar-ready", "ms-ready", or both (default).
 #' @param postprocess_candidates Logical. If TRUE, runs the same enrichment,
@@ -83,13 +83,16 @@
 #' @param accept_suggestions Logical. If TRUE, accepts every row scored as
 #'   `"suggested"` after candidate postprocessing (same as the Review Results
 #'   bulk accept).
-#' @param review_picks Optional data frame with `name`, `dtxsid`, and optional
-#'   `casrn` and `note` columns. Rows whose cleaned Name (and CAS, when given)
-#'   match are resolved to that DTXSID after validation against CompTox. A
-#'   `note` is written to the workbook's `review_note` column.
+#' @param review_picks Optional data frame with `name`, one of `dtxsid` or
+#'   `wqx_name` per row, and optional `casrn` and `note` columns. Rows whose
+#'   cleaned Name (and CAS, when given) match are resolved to that DTXSID after
+#'   validation against CompTox, or to that WQX characteristic after a check
+#'   against the WQX dictionary. A `note` is written to the workbook's
+#'   `review_note` column. Any other column named after an input column
+#'   narrows the pick to rows holding that value.
 #' @param row_flags Optional data frame with `name`, `flag`, and optional
 #'   `casrn` and `reason` columns. Matching rows get the row flag (one of
-#'   `valid_row_flags()`).
+#'   `valid_row_flags()`). Input columns narrow it as for `review_picks`.
 #' @param review_decision_evidence Immutable portable decision snapshots and
 #'   scoped acknowledgments from [capture_review_decision()]. Legacy flags never
 #'   acquire a historical baseline implicitly.
@@ -108,7 +111,7 @@
 #' @param cleaning_steps Optional named list of logicals switching cleaning
 #'   steps on or off: `unicode`, `whitespace`, `cas`, `names`, `synonyms`, `isotopes`,
 #'   `multi`, `chiral`, `truncated`, `bare_formula`, `reference_flags`.
-#'   Omitted names keep their defaults.
+#'   Omitted names keep their defaults. The `unicode` step converts only tagged columns.
 #' @param multi_analyte_resolutions Optional data frame/list with `name`,
 #'   optional `casrn`, `action`, and optional `value` and `note` columns. Every
 #'   row whose cleaned Name and CAS match is resolved; a blank `casrn` matches
@@ -122,28 +125,30 @@
 #'   `generate_concert_script()`; reconstructs the effective media map from
 #'   package defaults plus embedded deltas. Mutually exclusive with `media_map`.
 #' @param write_files Logical. If TRUE (default), writes XLSX and optional
-#'   parquet/CSV outputs. If FALSE, runs fully in memory and returns the same
-#'   list without requiring or creating output files.
-#' @param cache_dir Optional directory for on-disk curation state. When set,
-#'   the CompTox/PubChem search result, candidate enrichment, and structure
-#'   parents are stored there and reused by later calls, so a re-run that only
-#'   changes review inputs (`review_picks`, `row_flags`, `review_overrides`,
-#'   `accept_suggestions`, `review_decision_evidence`, `candidate_validation`,
-#'   `identity_decisions`) skips the search. File reading and cleaning always
-#'   re-run, and the search is repeated whenever their output, the tag map, the
-#'   search switches, the WQX dictionary, or the concert or ComptoxR version
-#'   changes. After a concert upgrade the repeated search still reuses the
-#'   stored per-query lookups and enrichment, which are kept per ComptoxR
-#'   version. A progress message says whether the search was reused. The cache
-#'   is a snapshot of the external services: use `refresh_cache` to pick up
-#'   upstream changes. Use one directory per dataset, not shared by concurrent
-#'   runs. Default NULL: nothing is cached.
-#' @param refresh_cache Logical. If TRUE, discards the cached state in
-#'   `cache_dir` and searches afresh.
+#'   parquet/CSV outputs. If FALSE, returns the same list without writing exports.
+#'   Cache settings apply independently.
+#' @param cache_dir Optional directory for one dataset's search snapshots,
+#'   candidate enrichment and structure parents. Use separate directories for
+#'   concurrent runs. Reading and cleaning always run. An unchanged primary
+#'   search can be reused when review inputs change or PubChem is enabled later.
+#'   With NULL (default), no dataset snapshot is saved. Chemical queries and
+#'   answers are still shared across projects and package upgrades under
+#'   `file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")`.
+#'   Set `options(concert.chemical_cache = FALSE)` to disable sharing or set
+#'   that option to a private cache root. Shared entries can contain sensitive
+#'   query text. Source rows and review decisions stay in the dataset.
+#' @param offline Use only cached and local chemical evidence. Unanswered searches remain retryable.
+#' @param strict Block export and completion on failed or unverified searches.
+#'   The resulting `concert_verification_error` carries a `recovery` table.
+#' @param refresh_cache Logical. If TRUE, discard active run caches under
+#'   `cache_dir` and bypass shared answers for this search. Successful responses
+#'   update the user cache without clearing unrelated entries.
 #' @param source_name Optional dataset identifier for ToxVal `source`. Defaults
 #'   to the input filename stem.
 #'
-#' @return Invisibly returns a list:
+#' @return Invisibly returns a list including `recovery`, the outstanding lookups.
+#'   When writing files, outstanding lookups are saved beside the output with
+#'   the suffix `.recovery.csv`. Other elements depend on harmonization.
 #'   \describe{
 #'     \item{When \code{harmonize=FALSE}:}{
 #'       \itemize{
@@ -166,6 +171,9 @@
 #'       }
 #'     }
 #'   }
+#'   Shadow mode also returns `tie_shadow` as described in [run_curation_pipeline()].
+#'   With `options(concert.cas_evidence = "shadow")`, the result includes
+#'   `cas_evidence` and `cas_shadow` in memory as described in [curate_iterate()].
 #'
 #' @export
 #' @importFrom tools file_ext
@@ -213,8 +221,13 @@ curate_headless <- function(
   ignored_identifier_cols = character(),
   toxval_identity_mode = "lookup",
   cache_dir = NULL,
-  refresh_cache = FALSE
+  refresh_cache = FALSE,
+  offline = FALSE,
+  strict = FALSE
 ) {
+  previous <- options(concert.lookup_session = lookup_session(offline, strict))
+  on.exit(options(previous), add = TRUE)
+
   # skip_flags reserved for future use; isotope_match skip is handled internally by run_curation_pipeline()
 
   pipeline <- function() {
@@ -239,6 +252,7 @@ curate_headless <- function(
       site_alias_map = site_alias_map,
       ignored_identifier_cols = ignored_identifier_cols
     )
+    joined_names <- candidate_source_joins(state)
     state <- stage_clean(
       state,
       multi_analyte_resolutions = multi_analyte_resolutions,
@@ -278,7 +292,26 @@ curate_headless <- function(
       media = media,
       source_name = source_name
     )
-    stage_export(state, output_path = output_path, format = format, write_files = write_files)
+    recovery <- recovery_queue(state)
+    verify_search(recovery, if (write_files) paste0(output_path, ".recovery.csv"))
+    result <- stage_export(state, output_path = output_path, format = format, write_files = write_files)
+    result$recovery <- recovery
+    result$tie_shadow <- state$tie_shadow
+    result$cas_evidence <- state$cas_evidence
+    result$cas_shadow <- state$cas_shadow
+    if (identical(getOption("concert.candidate_evidence"), "shadow")) {
+      result$candidate_evidence <- candidate_evidence_report(state, joined_names)
+    }
+    if (identical(getOption("concert.cas_only"), "shadow")) {
+      result$cas_only_shadow <- cas_only_shadow_report(state)
+    }
+    if (identical(getOption("concert.name_ambiguity"), "shadow")) {
+      result$name_ambiguity <- name_ambiguity_report(state)
+    }
+    if (identical(getOption("concert.identity_scope"), "shadow")) {
+      result$scope_shadow <- scope_shadow_report(state)
+    }
+    invisible(result)
   }
 
   # Dispatch based on verbose flag

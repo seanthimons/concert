@@ -21,3 +21,7 @@ NOTE: This function returns status values "agree", "agree_caveat", "single",
 may add additional status values: "manual" (manually-entered DTXSID) and
 "unresolvable" (error persisting after retry).
 }
+\details{
+A qualifier fallback without confirming CAS evidence stays in \code{disagree}
+for manual review even when it is the only candidate.
+}

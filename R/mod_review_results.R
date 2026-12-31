@@ -158,6 +158,7 @@ derive_match_type <- function(df) {
   tier_label_map <- c(
     "exact" = "Exact Match",
     "exact_tied" = "Exact Match (Tied)",
+    "qualifier_fallback" = "Qualifier Fallback",
     "cas" = "CAS Lookup",
     "starts_with" = "Starts-With",
     "wqx_exact" = "WQX Exact",
@@ -184,6 +185,7 @@ review_filter_domain_levels <- function(column_name) {
     column_name,
     match_type = c(
       "Exact Match",
+      "Qualifier Fallback",
       "CAS Lookup",
       "Starts-With",
       "WQX Exact",
@@ -3213,7 +3215,7 @@ mod_review_results_server <- function(id, data_store) {
         incProgress(0.3, detail = "Scanning for non-ASCII characters...")
 
         # Run QC on current resolution state
-        qc_results <- perform_unicode_qc(data_store$resolution_state)
+        qc_results <- perform_unicode_qc(data_store$resolution_state, unicode_qc_skip_columns(data_store))
         data_store$qc_results <- qc_results
 
         incProgress(0.7, detail = "Complete")
@@ -3483,9 +3485,21 @@ mod_review_results_server <- function(id, data_store) {
         # Parents follow the reviewed DTXSIDs; cached lookups only fetch new IDs.
         export_state <- data_store$resolution_state
         if (isTRUE(data_store$desalt)) {
-          parents <- add_structure_parents(export_state, data_store$parent_cache)
+          parents <- add_structure_parents(
+            export_state,
+            data_store$parent_cache,
+            enrichment_cache = data_store$enrichment_cache
+          )
           data_store$parent_cache <- parents$cache
           export_state <- parents$data
+          n_failed <- structure_parent_error_rows(export_state)
+          if (n_failed) {
+            showNotification(
+              sprintf("Structure parent lookup failed for %d rows; export again to retry them.", n_failed),
+              type = "warning",
+              duration = 10
+            )
+          }
         }
 
         # Build export sheets

@@ -188,7 +188,7 @@ mod_clean_data_server <- function(id, data_store, on_cleaning_complete = NULL) {
 
         incProgress(0.1, detail = "Checking cleaning steps...")
         checks <- list(
-          unicode = precheck_unicode_to_ascii(df),
+          unicode = precheck_unicode_to_ascii(df, unicode_tagged_columns(data_store)),
           whitespace = precheck_trim_whitespace(df),
           cas = precheck_normalize_cas(df, tag_map),
           names = precheck_name_cleaning(df, name_cols),
@@ -470,7 +470,9 @@ mod_clean_data_server <- function(id, data_store, on_cleaning_complete = NULL) {
               reference_lists = reference_lists_for_run,
               mask = cleaning_mask,
               use_dedup = TRUE,
-              respect_prechecks = FALSE
+              respect_prechecks = FALSE,
+              # Untagged columns keep the source text, so keys still join to their parent tables.
+              unicode_cols = unicode_tagged_columns(data_store)
             )
 
             df <- pipeline_result$cleaned_data

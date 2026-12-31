@@ -218,10 +218,20 @@ test_that("match_wqx returns zero-row tibble for empty input", {
   result <- match_wqx(character(0), mock_dict)
 
   expect_equal(nrow(result), 0L)
-  expect_named(result, c(
-    "input_name", "wqx_name", "match_tier", "match_distance", "alias_type",
-    "wqx_cas", "wqx_cas_status", "wqx_cas_raw", "wqx_cas_provenance"
-  ))
+  expect_named(
+    result,
+    c(
+      "input_name",
+      "wqx_name",
+      "match_tier",
+      "match_distance",
+      "alias_type",
+      "wqx_cas",
+      "wqx_cas_status",
+      "wqx_cas_raw",
+      "wqx_cas_provenance"
+    )
+  )
   expect_s3_class(result, "tbl_df")
 })
 
@@ -240,10 +250,20 @@ test_that("match_wqx return tibble has the stable additive evidence columns", {
   result <- match_wqx("Arsenic", mock_dict)
 
   expect_s3_class(result, "tbl_df")
-  expect_named(result, c(
-    "input_name", "wqx_name", "match_tier", "match_distance", "alias_type",
-    "wqx_cas", "wqx_cas_status", "wqx_cas_raw", "wqx_cas_provenance"
-  ))
+  expect_named(
+    result,
+    c(
+      "input_name",
+      "wqx_name",
+      "match_tier",
+      "match_distance",
+      "alias_type",
+      "wqx_cas",
+      "wqx_cas_status",
+      "wqx_cas_raw",
+      "wqx_cas_provenance"
+    )
+  )
   expect_equal(ncol(result), 9L)
 })
 
@@ -291,8 +311,7 @@ test_that("WQX CAS evidence comes from canonical rows across match tiers", {
   expect_equal(result$wqx_cas, c("7440-38-2", "7782-44-7", "7440-38-2"))
   expect_equal(result$wqx_cas_status, rep("valid", 3))
   expect_equal(result$wqx_cas_raw, result$wqx_cas)
-  expect_equal(result$wqx_cas_provenance,
-    c("canonical:arsenic", "canonical:dissolved oxygen", "canonical:arsenic"))
+  expect_equal(result$wqx_cas_provenance, c("canonical:arsenic", "canonical:dissolved oxygen", "canonical:arsenic"))
 })
 
 test_that("aliases resolve CAS using normalized canonical keys and priority", {
@@ -471,4 +490,162 @@ test_that("fuzzy_identity_ok compares locant order and multiplicity", {
 test_that("fuzzy_identity_ok tolerates empty and missing input", {
   expect_identical(fuzzy_identity_ok(character(0), character(0)), logical(0))
   expect_false(isTRUE(fuzzy_identity_ok(NA_character_, "Arsenic")))
+})
+
+test_that("fuzzy blocks preserve nearest distances, tie rules and input order", {
+  queries <- c("arsenick", sprintf("label %04d", 1:1025), "arsenick", "zzz")
+  canonical <- c("arsenic", "arsenic", "lead", "mercury")
+  matrix <- stringdist::stringdistmatrix(queries, canonical, method = "jw")
+  best <- apply(matrix, 1L, min)
+  tied <- vapply(
+    seq_along(queries),
+    function(i) {
+      length(unique(canonical[abs(matrix[i, ] - best[i]) <= 1e-12])) > 1L
+    },
+    logical(1)
+  )
+  out <- nearest_wqx_keys(queries, canonical)
+  expect_identical(out$distance, best)
+  expect_identical(out$position, apply(matrix, 1L, which.min))
+  expect_identical(out$tied, tied)
+  expect_false(out$tied[1])
+  expect_true(tail(out$tied, 1))
+})
+
+test_that("cached dictionary keys follow changed canonical evidence", {
+  changed <- mock_dict
+  changed$cas_number[1] <- "7732-18-5"
+  expect_identical(match_wqx("Arsenic", mock_dict)$wqx_cas, "7440-38-2")
+  expect_identical(match_wqx("Arsenic", changed)$wqx_cas, "7732-18-5")
+})
+
+expect_exhaustive_wqx <- function(queries, canonical) {
+  distances <- stringdist::stringdistmatrix(queries, canonical, method = "jw")
+  best <- apply(distances, 1L, min)
+  expected <- vapply(
+    seq_along(queries),
+    function(i) {
+      length(unique(canonical[abs(distances[i, ] - best[i]) <= 1e-12])) > 1L
+    },
+    logical(1)
+  )
+  result <- nearest_wqx_keys(queries, canonical)
+  expect_identical(result$position, apply(distances, 1L, which.min))
+  expect_identical(result$distance, best)
+  expect_identical(result$tied, expected)
+}
+
+test_that("large fuzzy searches retain exhaustive winners, distances and ties", {
+  withr::local_options(concert.chemical_cache = FALSE)
+  withr::local_seed(25)
+  words <- function(n) {
+    alphabet <- c(letters[1:6], " ", "-", "2", "\u03b1", "\u03b2", "\u00e9")
+    replicate(n, paste(sample(alphabet, sample(2:55, 1), replace = TRUE), collapse = ""))
+  }
+  queries <- c(words(513), "arsenick", strrep("a", 180), "zzz", "arsenick", "\u03b1\u03b2")
+  canonical <- c(words(1024), "arsenic", "arsenic", strrep("a", 181), "\u03b2\u03b1")
+  expect_exhaustive_wqx(queries, canonical)
+})
+
+test_that("short ASCII names retain exhaustive distances and ties through the 255-byte limit", {
+  withr::local_options(concert.chemical_cache = FALSE)
+  withr::local_seed(103)
+  words <- function(n) {
+    replicate(n, paste(sample(c("a", "b", "c", "d"), sample(1:80, 1), replace = TRUE), collapse = ""))
+  }
+  queries <- c("!", "a", "ba", "aba", strrep("a", 255), strrep("ab", 127), words(256))
+  canonical <- c("a", "b", "b", "aab", strrep("a", 254), strrep("ba", 127), words(512))
+  expect_exhaustive_wqx(queries, canonical)
+  expect_exhaustive_wqx(c(queries, strrep("a", 256)), canonical)
+})
+
+test_that("native candidate selection keeps ties and rejects unsafe inputs", {
+  shortlist <- function(queries, canonical) .Call(C_wqx_candidates, queries, canonical, 1L)
+  expect_identical(shortlist("a", c("a", "b", "a")), list(c(1L, 3L)))
+  expect_identical(shortlist("!", c("a", "b", "a")), list(1:3))
+  expect_error(shortlist("a", strrep("a", 256)), "255 bytes")
+  expect_error(shortlist("\u03b1", "a"), "ASCII")
+  expect_error(shortlist(rep("a", 129), "a"), "128 names")
+})
+
+test_that("shared WQX distances cover only unchanged keys and never freeze acceptance or CAS evidence", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  distance <- stringdist::stringdist
+  scored <- character()
+  local_mocked_bindings(
+    stringdist = function(a, b, ...) {
+      scored <<- union(scored, a)
+      distance(a, b, ...)
+    },
+    .package = "stringdist"
+  )
+  first <- match_wqx(c("Arsenick", "zzzzz"), mock_dict, threshold = 1)
+  expect_identical(first$match_tier, c("none", "none"))
+  scored <- character()
+  changed <- mock_dict
+  changed$cas_number[1] <- "7732-18-5"
+  mixed <- match_wqx(c("zzzzz", " ARSENICK ", "new-key", "Arsenick"), changed, threshold = 1)
+  expect_identical(scored, "new-key")
+  expect_identical(mixed$match_distance[c(2, 1, 4)], first$match_distance[c(1, 2, 1)])
+  hit <- match_wqx("Arsenick", changed)
+  expect_identical(hit$match_tier, "fuzzy")
+  expect_identical(hit$wqx_cas, "7732-18-5")
+  reordered <- changed[rev(seq_len(nrow(changed))), ]
+  scored <- character()
+  expect_identical(match_wqx("Arsenick", reordered, threshold = 1)$match_distance, first$match_distance[1])
+  expect_identical(scored, "arsenick")
+  withr::local_options(concert.chemical_cache = FALSE)
+  scored <- character()
+  match_wqx("zzzzz", mock_dict, threshold = 1)
+  expect_identical(scored, "zzzzz")
+})
+
+test_that("stage_curate refreshes fuzzy scores only when requested", {
+  withr::local_options(concert.chemical_cache = withr::local_tempdir())
+  local_mocked_bindings(load_wqx_dictionary = function(...) mock_dict)
+  local_mocked_bindings(ct_chemical_search_equal_bulk = bulk_no_hits, .package = "ComptoxR")
+  distance <- stringdist::stringdist
+  scored <- 0L
+  local_mocked_bindings(
+    stringdist = function(a, b, ...) {
+      scored <<- scored + length(a)
+      distance(a, b, ...)
+    },
+    .package = "stringdist"
+  )
+  data <- tibble::tibble(chemical = "zzzzz")
+  state <- list(
+    cleaning_result = list(cleaned_data = data),
+    clean_data = data,
+    merged_chemical_tags = list(chemical = "Other")
+  )
+  first <- stage_curate(state)
+  expect_gt(scored, 0L)
+  scored <- 0L
+  expect_identical(stage_curate(state)$resolution_state, first$resolution_state)
+  expect_equal(scored, 0L)
+  expect_identical(stage_curate(state, refresh_cache = TRUE)$resolution_state, first$resolution_state)
+  expect_gt(scored, 0L)
+})
+
+test_that("mixed WQX batches keep compact names on the shortlist and restore input order", {
+  withr::local_options(concert.chemical_cache = FALSE)
+  canonical <- sprintf("compound%04d", seq_len(320))
+  dictionary <- tibble::tibble(name = canonical, canonical_name = canonical, type = "canonical")
+  plain <- paste0(canonical[1:260], "x")
+  queries <- c("arsen\u00efc", plain[1:127], strrep("b", 256), plain[128:260], plain[1])
+  best <- apply(stringdist::stringdistmatrix(queries, canonical, method = "jw"), 1L, min)
+  distance <- stringdist::stringdist
+  comparisons <- 0L
+  local_mocked_bindings(
+    stringdist = function(a, b, ...) {
+      comparisons <<- comparisons + sum(a %in% plain)
+      distance(a, b, ...)
+    },
+    .package = "stringdist"
+  )
+  out <- match_wqx(queries, dictionary, threshold = 1)
+  expect_identical(out$input_name, queries)
+  expect_identical(out$match_distance, best)
+  expect_equal(comparisons, length(plain))
 })

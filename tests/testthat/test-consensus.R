@@ -1734,6 +1734,21 @@ test_that("tied name hits are broken by other sources or sent to review", {
   expect_equal(result$consensus_dtxsid, c("DTXSID8031865", NA, NA))
 })
 
+test_that("a settled name tie keeps the settled DTXSID's name, not every tied name (#203)", {
+  ties <- "DTXSID40892486; DTXSID8031865"
+  df <- data.frame(
+    dtxsid_Name = NA_character_,
+    tied_dtxsids_Name = ties,
+    preferredName_Name = c("PFOA anion; PFOA", "PFOA anion; PFOA", "PFOA anion; PFOA", "Name; with; semicolons"),
+    dtxsid_CAS = c("DTXSID8031865", "DTXSID7020182", NA, "DTXSID8031865"),
+    stringsAsFactors = FALSE
+  )
+  result <- classify_consensus(df, c("dtxsid_Name", "dtxsid_CAS"))
+  expect_equal(result$dtxsid_Name, c("DTXSID8031865", NA, NA, "DTXSID8031865"))
+  # Unsettled ties keep every name for review; a name that cannot be lined up is dropped, not guessed.
+  expect_equal(result$preferredName_Name, c("PFOA", "PFOA anion; PFOA", "PFOA anion; PFOA", NA))
+})
+
 test_that("find_name_ties keeps only names with several top-rank DTXSIDs", {
   # The API echoes the matched synonym, not the query, as searchValue.
   stub <- function(names) {
@@ -1771,7 +1786,7 @@ test_that("find_name_ties keeps only names with several top-rank DTXSIDs", {
 test_that("find_name_ties binds responses whose other columns differ in type or are missing", {
   .search_failures$rows <- list()
   # An all-NA column arrives logical; the next response has it as character.
-  stub <- function(name) {
+  stub <- fanout_stub(function(name) {
     switch(name,
       PFOA = tibble::tibble(searchValue = "Pfoa", dtxsid = c("DTXSID8031865", "DTXSID40892486"),
         preferredName = c("Perfluorooctanoic acid", "Perfluorooctanoate"), rank = c(15, 15), smiles = c("C", "CC")),
@@ -1780,7 +1795,7 @@ test_that("find_name_ties binds responses whose other columns differ in type or 
       Lead = tibble::tibble(searchValue = "lead", dtxsid = c("DTXSID2024161", "DTXSID0000002"), rank = c(10L, 10L)),
       Nothing = tibble::tibble()
     )
-  }
+  })
   ties <- suppressMessages(find_name_ties(c("PFOA", "Atrazine", "Lead", "Nothing"), get_fn = stub))
   expect_equal(nrow(collected_search_failures()), 0L)
   expect_equal(ties$searchValue, c("Lead", "PFOA"))

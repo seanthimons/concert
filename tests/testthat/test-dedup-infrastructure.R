@@ -187,6 +187,33 @@ test_that("dedup_step handles NA values in dedup columns without errors", {
   }
 })
 
+test_that("dedup_step never groups rows whose values only look alike when joined", {
+  # Pasting the values together gave ("ab", "c") and ("a", "bc"), or NA and the text
+  # "__NA__", one key, so the later row took the first row's cleaned values.
+  # Three copies of each row keep the data repetitive enough for dedup to run.
+  df <- tibble::tibble(
+    a = rep(c("ab", "a", NA, "__NA__"), 3),
+    b = rep(c("c", "bc", "x", "x"), 3),
+    original_row_id = 1:12
+  )
+  step <- function(d, ...) {
+    out <- uppercase_step(d, c("a", "b"))
+    out$cleaned_data$a[is.na(d$a)] <- "missing"
+    out
+  }
+  calls <- 0L
+  counted <- function(d, ...) {
+    calls <<- calls + 1L
+    expect_identical(nrow(d), 4L)
+    step(d)
+  }
+  result <- dedup_step(counted, df, dedup_cols = c("a", "b"))
+  expect_identical(calls, 1L)
+  expect_identical(result$cleaned_data$a, rep(c("AB", "A", "missing", "__NA__"), 3))
+  expect_identical(result$cleaned_data$b, rep(c("C", "BC", "X", "X"), 3))
+  expect_identical(result$cleaned_data, step(df)$cleaned_data)
+})
+
 test_that("dedup_step returns list with cleaned_data and audit_trail (step contract preserved)", {
   df <- tibble::tibble(
     name = rep(c("acetone", "ethanol"), 3L)

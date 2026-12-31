@@ -35,13 +35,26 @@ identity_evidence_columns <- function(df) {
 }
 
 identity_new_chemical_columns <- function(df) {
-  names(df)[grepl(paste0("^(consensus_|dtxsid($|_)|preferredName($|_)|source_tier($|_)|",
-    "match_tier($|_)|tied_dtxsids($|_)|lookup_evidence_columns$|source_id_|",
-    "resolver_|pubchem_|parent_|multi_analyte_|component_|isotope_|wqx_)|",
-    "(^|_)(name|cas|casrn|dtxsid|smiles|inchi|inchikey|formula|chemical|compound|substance)(_|$)"), names(df))]
+  chemical <- grep(
+    paste0(
+      "^(consensus_|dtxsid($|_)|preferredName($|_)|source_tier($|_)|",
+      "match_tier($|_)|tied_dtxsids($|_)|lookup_evidence_columns$|source_id_|",
+      "resolver_|pubchem_|parent_|multi_analyte_|component_|isotope_|wqx_)|",
+      "(^|_)(name|cas|casrn|dtxsid|smiles|inchi|inchikey|formula|chemical|compound|substance)(_|$)"
+    ),
+    names(df),
+    value = TRUE
+  )
+  # Desalting adds these outputs after review. Previously captured fields still contribute through the saved column list.
+  grep("^parent_(dtxsid|name|casrn|status)_(qsar_ready|ms_ready)$", chemical, invert = TRUE, value = TRUE)
 }
 
 identity_fingerprint_values <- function(df, row, cols, version) {
+  paste0("identity-v", version, ":", digest::digest(identity_evidence_values(df, row, cols), algo = "sha256"))
+}
+
+# The evidence a fingerprint hashes: trimmed text per column, blanks dropped.
+identity_evidence_values <- function(df, row, cols) {
   cols <- sort(intersect(cols, names(df)))
   values <- lapply(as.list(df[row, cols, drop = FALSE]), function(x) {
     x <- trimws(as.character(x)); x[is.na(x) | !nzchar(x)] <- NA_character_; x
@@ -53,18 +66,23 @@ identity_fingerprint_values <- function(df, row, cols, version) {
     flag <- sub("^;\\s*", "", flag)
     values$cleaning_flag <- ifelse(is.na(flag) | !nzchar(flag), NA_character_, flag)
   }
-  values <- values[!vapply(values, function(x) all(is.na(x)), logical(1))]
-  paste0("identity-v", version, ":", digest::digest(values, algo = "sha256"))
+  values[!vapply(values, function(x) all(is.na(x)), logical(1))]
 }
 
-identity_fingerprint_v2 <- function(df, row, columns = NULL) {
+identity_v2_columns <- function(df, columns = NULL) {
   eligible <- identity_evidence_columns(df)
   if (is.null(columns)) columns <- eligible
   # Keep the source columns actually reviewed, and detect new semantic chemical
   # evidence. New arbitrary nonchemical output columns cannot stale a decision.
-  columns <- intersect(unique(c(columns, identity_new_chemical_columns(df))), eligible)
-  identity_fingerprint_values(df, row, columns, "2")
+  intersect(unique(c(columns, identity_new_chemical_columns(df))), eligible)
 }
+
+identity_fingerprint_v2 <- function(df, row, columns = NULL) {
+  identity_fingerprint_values(df, row, identity_v2_columns(df, columns), "2")
+}
+
+# Readable form of what identity_evidence_fingerprint() hashes for a row with no applied decision.
+identity_evidence_snapshot <- function(df, row) identity_evidence_values(df, row, identity_v2_columns(df))
 
 identity_fingerprint_v1 <- function(df, row) {
   excluded <- c("row_flag", "row_flag_reason", "review_note", "needs_review", "identity_scope", "identity_conflict",
@@ -103,7 +121,8 @@ identity_decision_current_rows <- function(df) {
 #' reason, evidence_reference and evidence_fingerprint. Acceptance also needs
 #' selected_dtxsid and correspondence=TRUE. Authoritative registry membership
 #' is validated separately; unavailable validation cannot grant acceptance.
-#' Ambiguous selectors and changed evidence fail without applying decisions.
+#' Ambiguous selectors fail without applying decisions. So does changed
+#' evidence, unless `on_drift = "report"`.
 #' @param state Curation state containing resolution_state.
 #' @param identity_decisions List of explicit decision records.
 #' @return State with preserved source evidence and recorded decisions.
@@ -134,11 +153,21 @@ identity_decision_current_rows <- function(df) {
 #' Existing flags and reasons are preserved by this function.
 #' The fingerprint row argument is the current row position, while the selector
 #' uses source lineage and content; these may differ after reordering.
+#' @param on_drift What to do when a decision's `evidence_fingerprint` no
+#'   longer matches the row. `"stop"` (default) fails. `"report"` skips that
+#'   decision, applies the rest, and lists the skipped ones in
+#'   `state$identity_drift` with the recorded and current fingerprints, and
+#'   the evidence columns that changed when the decision carries a snapshot.
+#'   Malformed decisions and ambiguous selectors fail in both modes.
 #' @export
-apply_identity_decisions <- function(state, identity_decisions) {
+apply_identity_decisions <- function(state, identity_decisions, on_drift = c("stop", "report")) {
+  on_drift <- match.arg(on_drift)
   if (!length(identity_decisions)) return(state)
   df <- init_resolution_state(state$resolution_state)
+  drift <- list()
+  validated_ids <- character()
   for (decision in identity_decisions) {
+    prev <- df
     selector <- decision$selector
     if (!is.list(selector) || is.null(names(selector)) || !"original_row_id" %in% names(selector) ||
         length(selector) < 2L || any(!names(selector) %in% names(df)) ||
@@ -164,6 +193,14 @@ apply_identity_decisions <- function(state, identity_decisions) {
         !decision$conflict %in% c("none", "scope", "source_name_cas", "source_identifier")) {
       stop("Invalid identity decision action, scope or conflict.", call. = FALSE)
     }
+    # Shape errors fail before the drift check: a malformed decision is never reported as drift.
+    if (decision$action == "accept") {
+      id <- decision$selected_dtxsid
+      if (!decision$scope %in% c("substance", "registered_mixture") || decision$conflict != "none" ||
+          !isTRUE(decision$correspondence) || length(id) != 1L || is.na(id) || !grepl("^DTXSID[0-9]+$", id)) {
+        stop("Acceptance requires resolved scope/conflict, an ID and explicit source correspondence.", call. = FALSE)
+      }
+    }
     # GUI replay reconstructs only the inspected lookup projection for this
     # exact source row. Source content, candidates and validation cannot change.
     if (!is.null(decision$gui_review_input)) {
@@ -184,15 +221,29 @@ apply_identity_decisions <- function(state, identity_decisions) {
     legacy_match <- startsWith(decision$evidence_fingerprint, "identity-v1:") &&
       identical(identity_fingerprint_v1(df, i), decision$evidence_fingerprint)
     if (!identical(before, decision$evidence_fingerprint) && !legacy_match) {
-      stop("Identity decision evidence changed.", call. = FALSE)
+      if (on_drift == "stop") stop("Identity decision evidence changed.", call. = FALSE)
+      current <- identity_evidence_snapshot(df, i)
+      changed <- if (is.list(decision$evidence)) {
+        keys <- union(names(decision$evidence), names(current))
+        keys[!vapply(keys, function(k) identical(as.character(decision$evidence[[k]]), as.character(current[[k]])),
+          logical(1))]
+      }
+      drift[[length(drift) + 1L]] <- tibble::tibble(
+        original_row_id = as.integer(df$original_row_id[i]),
+        multi_analyte_part_index = as.integer(identity_col(df, "multi_analyte_part_index")[i]),
+        action = decision$action, scope = decision$scope,
+        selected_dtxsid = as.character(decision$selected_dtxsid %||% NA_character_),
+        reason = decision$reason, evidence_reference = decision$evidence_reference,
+        recorded_fingerprint = decision$evidence_fingerprint, current_fingerprint = before,
+        changed_columns = if (!length(changed)) NA_character_ else paste(changed, collapse = "; "),
+        decision = list(decision), current_evidence = list(current)
+      )
+      df <- prev
+      next
     }
     membership <- "not_requested"
     if (decision$action == "accept") {
       id <- decision$selected_dtxsid
-      if (!decision$scope %in% c("substance", "registered_mixture") || decision$conflict != "none" ||
-          !isTRUE(decision$correspondence) || length(id) != 1L || is.na(id) || !grepl("^DTXSID[0-9]+$", id)) {
-        stop("Acceptance requires resolved scope/conflict, an ID and explicit source correspondence.", call. = FALSE)
-      }
       source_candidates <- grep("^source_id_.*_source_candidate_id$", names(df), value = TRUE)
       for (col in source_candidates) {
         candidate <- normalize_source_dtxsid(df[[col]][i])
@@ -203,10 +254,16 @@ apply_identity_decisions <- function(state, identity_decisions) {
           }
         }
       }
-      validation <- validate_manual_dtxsids(id)
-      if (nrow(validation) != 1L || !isTRUE(validation$is_valid[1]) ||
-          !identical(as.character(validation$dtxsid[1]), id)) {
-        stop("Authoritative membership invalid or unavailable; identity remains provisional.", call. = FALSE)
+      if (!id %in% validated_ids) {
+        validation <- validate_identity_membership(id)
+        if (
+          nrow(validation) != 1L ||
+            !isTRUE(validation$is_valid[1]) ||
+            !identical(as.character(validation$dtxsid[1]), id)
+        ) {
+          stop("Authoritative membership invalid or unavailable; identity remains provisional.", call. = FALSE)
+        }
+        validated_ids <- c(validated_ids, id)
       }
       membership <- "valid"
       df$consensus_dtxsid[i] <- id
@@ -224,13 +281,31 @@ apply_identity_decisions <- function(state, identity_decisions) {
     df$identity_scope_reviewed[i] <- TRUE
     evidence_columns <- identity_evidence_columns(df)
     applied <- identity_fingerprint_v2(df, i, evidence_columns)
-    record <- c(decision, list(version = "2", evidence_columns = evidence_columns,
+    record <- c(strip_ledger_fields(list(decision))[[1]], list(version = "2", evidence_columns = evidence_columns,
                               membership = membership, applied_fingerprint = applied))
     df$identity_decision_fingerprint[i] <- applied
     df$identity_decision_record[i] <- as.character(jsonlite::toJSON(record, auto_unbox = TRUE, null = "null"))
   }
   df$identity_decision_current <- identity_decision_current_rows(df)
   state$resolution_state <- df
-  state$identity_decisions <- identity_decisions
+  state$identity_decisions <- strip_ledger_fields(identity_decisions)
+  if (on_drift == "report") state$identity_drift <- dplyr::bind_rows(drift)
   state
+}
+
+validate_identity_membership <- function(id, detail = ComptoxR::ct_chemical_detail_search_by_dtxsid) {
+  validation <- validate_manual_dtxsids(id)
+  if (
+    nrow(validation) == 1L &&
+      any(validation[["validation_status"]] %in% c("unavailable", "not_found"))
+  ) {
+    validation <- validate_manual_dtxsids(id, lookup_fn = function(query) {
+      result <- detail(query)
+      if (is.data.frame(result)) {
+        result$searchValue <- rep(query, nrow(result))
+      }
+      result
+    })
+  }
+  validation
 }

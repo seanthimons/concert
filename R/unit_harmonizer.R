@@ -235,6 +235,7 @@ fetch_molecular_weight <- function(dtxsids) {
 
   tryCatch(
     {
+      require_online()
       raw <- suppressMessages(ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(dtxsids))
       if (!is.data.frame(raw) || nrow(raw) == 0) {
         return(empty_result())

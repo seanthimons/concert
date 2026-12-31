@@ -73,6 +73,16 @@ test_that("EC identifiers cannot be reinterpreted as checksum-valid CAS numbers"
   expect_true(all(is.na(result$cleaned_data$cas)))
 })
 
+test_that("E-prefixed SRS identifiers cannot become checksum-valid CAS numbers", {
+  srs <- c("E1790676", "E1833916", "E701177", " e701235 ", "SRS: E1615210", "E1790676")
+  result <- normalize_cas_fields(tibble::tibble(cas = srs), list(cas = "CASRN"))
+  expect_true(all(is.na(result$cleaned_data$cas)))
+  expect_identical(result$audit_trail$original_value, srs)
+  expect_true(all(is.na(as_cas(srs))))
+  expect_identical(extract_cas("E1790676; CAS: 67-64-1"), list("67-64-1"))
+  expect_identical(as_cas(c("1790676", "Ethanol 64-17-5")), c("1790-67-6", "64-17-5"))
+})
+
 test_that("normalize_cas_fields sets invalid checksum CAS to NA (CAS-02)", {
   df <- tibble::tibble(cas = c("67-64-2", "108-88-4"))  # Invalid checksums
   tag_map <- list(cas = "CASRN")

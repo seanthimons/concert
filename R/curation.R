@@ -8,6 +8,32 @@
 # deduplicate_tagged_columns
 # ============================================================================
 
+source_prefix_pattern <- "(?i)^\\s*(?:NFIDB|part\\s+[A-Z])\\s*:\\s*"
+
+# These are whole disclosure fields, not stop words or substring filters.
+# Keep Na (sodium) distinct from the literal missing name NA.
+is_disclosure_name <- function(x) {
+  body <- trimws(sub(source_prefix_pattern, "", x, perl = TRUE))
+  placeholder <- paste0(
+    "^(?:listed below(?: the green line)?|(?:MSDS and )?non-MSDS ingredients? (?:are )?listed below(?: the green line)?",
+    "|(?:no |non[- ]?)hazardous(?: ingredients?| components?)?|other components below reportable levels",
+    "|(?:proprietary|confidential|trade secret)(?: (?:chemical|ingredient|component))?",
+    "|not (?:disclosed|available|applicable|listed|reported|provided|supplied)|unavailable|unknown|undisclosed",
+    "|tradesecret|propietary|confidential business information|miscelanious|miscellaneous|inerts|base fluid",
+    "|other ingredients?|no reportable ingredients?|unspecified|part [a-z]|n/a)\\.?$"
+  )
+  body %in%
+    c("", "NA") |
+    grepl(placeholder, body, ignore.case = TRUE, perl = TRUE) |
+    grepl(paste0("^", product_code_pattern, "$"), body, perl = TRUE) |
+    (grepl(source_prefix_pattern, x, perl = TRUE) & grepl("^[A-Z]{2,5}[- ][A-Z-]*[0-9]+(?:-[0-9]+)*$", body))
+}
+
+searchable_name <- function(x) {
+  x[is_disclosure_name(x)] <- NA_character_
+  x
+}
+
 #' Deduplicate tagged column values before API calls
 #'
 #' @param df Data frame with chemical data
@@ -27,7 +53,7 @@ deduplicate_tagged_columns <- function(df, tag_map, skip_flags = NULL, skip_rows
   other_cols <- names(tag_map)[tag_map == "Other"]
   synonym_cols <- names(tag_map)[tag_map == "Synonym"]
 
-  # Identify rows to skip from API search (e.g., isotope_match)
+  # Identify rows to skip from API search.
   skipped_rows <- integer(0)
   if (!is.null(skip_rows)) {
     skipped_rows <- sort(unique(as.integer(skip_rows)))
@@ -93,7 +119,7 @@ deduplicate_tagged_columns <- function(df, tag_map, skip_flags = NULL, skip_rows
     all_names <- unlist(lapply(searchable_cols, function(col) search_df[[col]]))
     keep <- if (length(skipped_rows) > 0) -skipped_rows else seq_len(n_rows)
     searched_parts <- unlist(lapply(synonym_cols, function(col) synonym_parts[[col]][keep]), use.names = FALSE)
-    all_names <- c(all_names, searched_parts)
+    all_names <- searchable_name(c(all_names, searched_parts))
     unique_names <- unique(all_names[!is.na(all_names) & all_names != ""])
   }
 
@@ -114,9 +140,9 @@ deduplicate_tagged_columns <- function(df, tag_map, skip_flags = NULL, skip_rows
 #' Identify isotope rows that are already pre-resolved to DTXSID
 #'
 #' Isotope normalization can canonicalize WQX radiochemical names without a
-#' CompTox DTXSID. Only rows that actually have an isotope DTXSID should skip
-#' the normal curation search pool; unresolved isotope matches must continue to
-#' WQX matching.
+#' CompTox DTXSID. An isotope ID can replace a search for the matching name
+#' alone. CAS numbers and other tagged cells remain independent. Unresolved
+#' isotope names remain eligible for WQX matching.
 #'
 #' @param clean_data Cleaned data frame containing cleaning_flag and isotope_dtxsid
 #' @return Integer row indices for pre-resolved isotope rows
@@ -132,6 +158,52 @@ get_pre_resolved_isotope_rows <- function(clean_data) {
       !is.na(clean_data$isotope_dtxsid) &
       nzchar(clean_data$isotope_dtxsid)
   )
+}
+
+# The cleaning hint belongs to a name, never to a whole row. Mask only that
+# cell during search so CAS, synonyms and other evidence still get checked.
+curation_search_keys <- function(clean_data, column_tags) {
+  blocked <- get_blocked_cleaning_rows(clean_data)
+  rows <- setdiff(get_pre_resolved_isotope_rows(clean_data), blocked)
+  name_cols <- names(column_tags)[column_tags == "Name"]
+  if (!length(rows) || !length(name_cols)) {
+    return(deduplicate_tagged_columns(clean_data, column_tags, skip_rows = blocked))
+  }
+
+  # Cleaning records a single ID per row. With multiple names, verify the
+  # canonical name/ID pair and search normally if attribution is ambiguous.
+  if (length(name_cols) == 1L) {
+    matched <- lapply(clean_data[name_cols], function(x) !is_blank_text(x[rows]))
+  } else {
+    lookup <- load_isotope_lookup(resolve_curation_reference_cache_dir())$lookup
+    canonical <- lookup$canonical[match(clean_data$isotope_dtxsid[rows], lookup$dtxsid)]
+    matched <- lapply(clean_data[name_cols], function(x) (x[rows] == canonical) %in% TRUE)
+  }
+  unique_match <- Reduce(`+`, matched) == 1L
+  column <- rep(NA_character_, length(rows))
+  for (col in name_cols) {
+    take <- unique_match & matched[[col]]
+    clean_data[[col]][rows[take]] <- NA_character_
+    column[take] <- col
+  }
+  rows <- rows[unique_match]
+  column <- column[unique_match]
+  result <- deduplicate_tagged_columns(clean_data, column_tags, skip_rows = blocked)
+  keys <- result$dedup_key_map
+  loc <- match(keys$row_idx, rows)
+  result$dedup_key_map$isotope <- !is.na(loc) & keys$column_name == column[loc]
+  result$pre_resolved <- tibble::tibble(
+    row_idx = rows,
+    column_name = column,
+    dtxsid = clean_data$isotope_dtxsid[rows],
+    source_tier = "isotope_match"
+  )
+  result
+}
+
+# A pre-resolved name has no search key but still contributes evidence.
+active_lookup_keys <- function(keys) {
+  (!is.na(keys$dedup_key) & nzchar(keys$dedup_key)) | (keys[["isotope"]] %||% FALSE)
 }
 
 get_blocked_cleaning_rows <- function(clean_data) {
@@ -183,7 +255,7 @@ search_exact <- function(unique_names) {
 
   message(sprintf("Exact search: %d unique names...", length(unique_names)))
 
-  raw <- cached_lookup("search_equal_bulk", unique_names, ComptoxR::ct_chemical_search_equal_bulk, "exact_name")
+  raw <- ctx_cached_names(unique_names, "exact_name")
 
   if (is.null(raw) || nrow(raw) == 0) {
     return(empty_result)
@@ -202,7 +274,7 @@ search_exact <- function(unique_names) {
     searchValue = if (length(col_map$searchValue) > 0) raw[[col_map$searchValue[1]]] else NA_character_,
     dtxsid = if (length(col_map$dtxsid) > 0) raw[[col_map$dtxsid[1]]] else NA_character_,
     preferredName = if (length(col_map$preferredName) > 0) raw[[col_map$preferredName[1]]] else NA_character_,
-    searchName = if (length(col_map$searchName) > 0) raw[[col_map$searchName[1]]] else NA_character_,
+    searchName = if (length(col_map$searchName) > 0) as.character(raw[[col_map$searchName[1]]]) else NA_character_,
     rank = if (length(col_map$rank) > 0) as.integer(raw[[col_map$rank[1]]]) else NA_integer_
   )
 
@@ -227,16 +299,88 @@ search_exact <- function(unique_names) {
   result
 }
 
-# One single-name GET per query, for cached_lookup(). The GET echoes the matched synonym as
-# searchValue ("AMMONIA" comes back as "Ammonia"), so each response is keyed back to the name
-# that was asked. Only the columns read by the callers are kept, in fixed types: the raw responses
-# do not row-bind (an all-NA column such as smiles arrives logical in one response and character
-# in the next).
-# The endpoint answers HTTP 400 ("Found 0 results") for a name with no exact match, which ComptoxR
-# reports like a dropped request; that is a miss, not a failure. Queries whose request really
-# failed are returned in the "failed" attribute, so one bad name costs only itself.
+# The single-name GET, for cached_lookup(). The whole query vector goes to ComptoxR in one call,
+# which sends the requests in parallel (up to 16 at a time from ComptoxR 4.0.8) and drops the ones
+# that fail, naming them in its "failed" attribute. The endpoint answers HTTP 400 ("Found 0
+# results") for a name with no exact match; that is a miss, not a failure. Queries whose request
+# really failed are returned in the "failed" attribute, so one bad name costs only itself.
+# Rows carry the API's echo of the matched synonym as searchValue ("AMMONIA" comes back as
+# "Ammonia"), so each row is keyed back to the asked name, ignoring case. Only the columns read by
+# the callers are kept, in fixed types.
 # ponytail: any HTTP 400 counts as a miss; ComptoxR does not pass the response body on.
+# ponytail: the echo can also differ by a space for a hyphen ("Morphine 6-glucuronide" comes back as
+# "Morphine-6-glucuronide"). Names that collide that way are asked one at a time; a name whose rows
+# all echo differently is asked again on its own. Rows lost or misfiled through any other rewrite are
+# the ceiling: key on the asked name once ComptoxR returns it on array responses (ComptoxR#401).
 search_equal_each <- function(queries, get_fn = ComptoxR::ct_chemical_search_equal) {
+  # Names differing only in case get the same answer, so each is asked once.
+  asked <- queries[!duplicated(tolower(queries))]
+  loose <- gsub("[-[:space:]]", "", tolower(asked))
+  alone <- asked[loose %in% loose[duplicated(loose)]]
+  together <- queries[!tolower(queries) %in% tolower(alone)]
+  asked <- setdiff(asked, alone)
+  hit <- if (length(asked)) {
+    tryCatch(
+      withCallingHandlers(get_fn(asked), warning = muffle_equal_miss),
+      error = function(e) {
+        if (inherits(e, "httr2_failure") || isTRUE(e$status %in% c(429, 500, 502, 503, 504))) {
+          service_response("search_equal_by_query", TRUE)
+          warning("API request to CTX failed: ", conditionMessage(e), call. = FALSE)
+          return(structure(tibble::tibble(), failed = stats::setNames(rep("unavailable", length(queries)), queries)))
+        }
+        message("Exact search: asking one name at a time after: ", conditionMessage(e))
+        NULL
+      }
+    )
+  }
+  # Avoid expanding a service outage into one request per name.
+  if (is.null(hit)) {
+    return(search_equal_singly(queries, get_fn))
+  }
+  dropped <- attr(hit, "failed") %||% character()
+  if (length(asked) && !length(dropped)) {
+    service_response("search_equal_by_query", FALSE)
+  }
+  rows <- equal_rows(hit, if ("searchValue" %in% names(hit)) as.character(hit$searchValue) else NA_character_)
+  keys <- tibble::tibble(.key = tolower(together), .asked = together)
+  rows <- dplyr::inner_join(dplyr::mutate(rows, .key = tolower(searchValue)), keys, by = ".key",
+    relationship = "many-to-many")
+  rows$searchValue <- rows$.asked
+  rows <- rows[c("searchValue", "dtxsid", "rank", "preferredName")]
+  # Neither answered nor dropped: an empty answer, or rows whose echo matched no asked name.
+  unmatched <- together[!tolower(together) %in% tolower(c(names(dropped), rows$searchValue))]
+  again <- search_equal_singly(c(queries[tolower(queries) %in% tolower(alone)], unmatched), get_fn)
+  out <- dplyr::bind_rows(rows, again)
+  out <- out[order(match(out$searchValue, queries)), , drop = FALSE]
+  failed <- names(dropped)[!startsWith(unname(dropped), "HTTP 400 ")]
+  attr(out, "failed") <- unique(c(together[tolower(together) %in% tolower(failed)], attr(again, "failed")))
+  out
+}
+
+# A dropped request answered HTTP 400 is a miss, not a failure: silence its warning.
+muffle_equal_miss <- function(w) {
+  if (is_dropped_chunk_warning(w) && grepl("failed: HTTP 400 ", conditionMessage(w), fixed = TRUE)) {
+    invokeRestart("muffleWarning")
+  }
+}
+
+# Callers' columns of a search-equal response, in fixed types: an all-NA column such as smiles
+# arrives logical in one response and character in the next.
+equal_rows <- function(hit, search_value) {
+  if (!NROW(hit)) {
+    return(tibble::tibble(searchValue = character(), dtxsid = character(), rank = integer(), preferredName = character()))
+  }
+  col <- function(name, as) if (name %in% names(hit)) as(hit[[name]]) else as(rep(NA, NROW(hit)))
+  tibble::tibble(
+    searchValue = search_value,
+    dtxsid = col("dtxsid", as.character),
+    rank = col("rank", as.integer),
+    preferredName = col("preferredName", as.character)
+  )
+}
+
+# One GET per query, each keyed to the asked name; every error costs only its own name.
+search_equal_singly <- function(queries, get_fn) {
   failed <- character()
   rows <- lapply(queries, function(query) {
     hit <- withCallingHandlers(
@@ -248,33 +392,20 @@ search_equal_each <- function(queries, get_fn = ComptoxR::ct_chemical_search_equ
         if (!is_dropped_chunk_warning(w)) {
           return()
         }
-        if (grepl("failed: HTTP 400 ", conditionMessage(w), fixed = TRUE)) {
-          invokeRestart("muffleWarning")
-        }
+        muffle_equal_miss(w)
         failed <<- c(failed, query)
       }
     )
-    if (!NROW(hit)) {
-      return(NULL)
-    }
-    col <- function(name, as) if (name %in% names(hit)) as(hit[[name]]) else as(rep(NA, NROW(hit)))
-    tibble::tibble(
-      searchValue = query,
-      dtxsid = col("dtxsid", as.character),
-      rank = col("rank", as.integer),
-      preferredName = col("preferredName", as.character)
-    )
+    if (NROW(hit)) equal_rows(hit, query)
   })
   out <- dplyr::bind_rows(rows)
   attr(out, "failed") <- unique(failed)
   out
 }
 
-# Names whose top rank holds more than one DTXSID, via the single-name GET,
-# which (unlike the bulk POST) returns every tied hit.
-# ponytail: one GET per name (840 names took ~50 s in UAT); batch in parallel if that hurts.
-find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
-  empty <- tibble::tibble(searchValue = character(), tied_dtxsids = character(), tied_names = character())
+# Keep all GET ranks for shadow comparisons before selecting the best hits.
+individual_name_hits <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
+  empty <- equal_rows(NULL, character())
   names <- unique(names[!is.na(names)])
   if (length(names) == 0) {
     return(empty)
@@ -296,13 +427,26 @@ find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
   if (is.null(hits) || nrow(hits) == 0) {
     return(empty)
   }
+  hits
+}
+
+top_name_hits <- function(hits) {
+  hits <- dplyr::filter(hits, !is.na(dtxsid), !is.na(rank))
+  if (!nrow(hits)) {
+    return(hits)
+  }
   hits |>
-    dplyr::filter(!is.na(dtxsid), !is.na(rank)) |>
     dplyr::group_by(searchValue) |>
     dplyr::filter(rank == min(rank)) |>
     dplyr::distinct(searchValue, dtxsid, .keep_all = TRUE) |>
-    dplyr::filter(dplyr::n() > 1) |>
     dplyr::arrange(dtxsid, .by_group = TRUE) |>
+    dplyr::ungroup()
+}
+
+find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
+  top_name_hits(individual_name_hits(names, get_fn)) |>
+    dplyr::group_by(searchValue) |>
+    dplyr::filter(dplyr::n() > 1) |>
     dplyr::summarise(
       tied_dtxsids = paste(dtxsid, collapse = "; "),
       tied_names = paste(preferredName, collapse = "; ")
@@ -318,7 +462,7 @@ find_name_ties <- function(names, get_fn = ComptoxR::ct_chemical_search_equal) {
 
 # Per-query store of raw search responses, so a run that adds rows only
 # searches the values no earlier run searched (#151). stage_curate() loads it
-# from cache_dir and enables it; when disabled every lookup goes to the API.
+# from cache_dir. The user cache can also supply answers without a run directory.
 .lookup_cache <- new.env(parent = emptyenv())
 .lookup_cache$enabled <- FALSE
 .lookup_cache$lookups <- list()
@@ -342,6 +486,17 @@ bind_lookup_rows <- function(...) {
   dplyr::bind_rows(lapply(list(...), untyped))
 }
 
+lookup_store <- function(lookup, values, path = chemical_cache_path(lookup)) {
+  store <- if (isTRUE(.lookup_cache$enabled)) .lookup_cache$lookups[[lookup]]
+  store <- store %||% list(rows = NULL, queried = character())
+  shared <- read_chemical_cache(path, setdiff(values, store$queried))
+  if (length(shared$queried)) {
+    store$queried <- c(store$queried, shared$queried)
+    if (NROW(shared$rows)) store$rows <- bind_lookup_rows(store$rows, shared$rows)
+  }
+  store
+}
+
 #' Search values through the per-query cache
 #'
 #' Fetches only the values not already stored and returns the stored rows for
@@ -350,14 +505,18 @@ bind_lookup_rows <- function(...) {
 #' chunk left unanswered are asked once more; a value is stored as a miss only
 #' when no chunk of its last request was dropped.
 #' @noRd
-cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
+cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require_echo = FALSE) {
   failure <- NULL
   fetch_logged <- function(v) {
     failure <<- NULL
-    withCallingHandlers(
+    raw <- withCallingHandlers(
       fetch(v),
       warning = function(w) if (is_dropped_chunk_warning(w)) failure <<- failure %||% conditionMessage(w)
     )
+    if (require_echo && length(setdiff(v, answered(raw, v)))) {
+      failure <<- failure %||% "missing or invalid exact search answer"
+    }
+    raw
   }
   # Values the response answered; NULL when its shape gives no way to tell.
   answered <- function(raw, v) {
@@ -373,6 +532,14 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
   }
   # ponytail: one immediate retry, no backoff; add a delay if the API needs time to recover.
   fetch_retry <- function(v) {
+    if (length(v) && lookup_paused(lookup)) {
+      failure <<- if (offline_search()) "offline" else "temporarily unavailable"
+      queue_retry(failure_label, v)
+      if (!failure_label %in% c("desalt", "wqx_cas")) {
+        record_search_failure(failure_label, length(v), failure)
+      }
+      return(structure(tibble::tibble(), failed = v))
+    }
     raw <- fetch_logged(v)
     if (is.null(failure)) {
       return(raw)
@@ -381,7 +548,8 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
     got <- answered(raw, v)
     # A fetch that names its failed values (the "failed" attribute) is retried for those alone.
     named <- attr(raw, "failed")
-    if (!is.null(got)) {
+    deferred <- isTRUE(attr(raw, "defer_retry"))
+    if (!is.null(got) && !deferred) {
       failure <<- NULL
       unanswered <- named %||% setdiff(v, got)
       again <- if (length(unanswered)) {
@@ -407,17 +575,29 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
       # ponytail: counts misses from the surviving chunks too; bulk results carry no per-chunk failure list.
       n_failed <- if (is.null(attr(raw, "failed"))) length(v) - length(got) else length(attr(raw, "failed"))
       message(sprintf(
-        "[lookup] %s: lookup failed for %d of %d queries after one retry: %s",
-        failure_label, n_failed, length(v), failure
+        "[lookup] %s: lookup failed for %d of %d queries %s: %s",
+        failure_label,
+        n_failed,
+        length(v),
+        if (deferred) "with retry deferred" else "after one retry",
+        failure
       ))
-      record_search_failure(failure_label, n_failed, failure)
+      queue_retry(failure_label, attr(raw, "failed") %||% setdiff(v, got))
+      # Salt failures are already counted by parent_lookup_status.
+      if (!failure_label %in% c("desalt", "wqx_cas")) record_search_failure(failure_label, n_failed, failure)
     }
     raw
   }
-  if (!isTRUE(.lookup_cache$enabled) || !length(values)) {
+  path <- chemical_cache_path(lookup)
+  local <- isTRUE(.lookup_cache$enabled)
+  if ((!local && is.null(path)) || !length(values)) {
     return(fetch_retry(values))
   }
-  store <- .lookup_cache$lookups[[lookup]] %||% list(rows = NULL, queried = character())
+  store <- lookup_store(lookup, values, path)
+  if (require_echo) {
+    # Earlier exact searches could store unacknowledged queries as misses.
+    store$queried <- intersect(store$queried, store$rows$.query)
+  }
   todo <- setdiff(values, store$queried)
   if (length(todo)) {
     raw <- fetch_retry(todo)
@@ -431,15 +611,24 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup) {
     }
     # Misses are stored unless a failure leaves them in doubt; a fetch that names its failed values removes the doubt.
     known <- if (is.null(attr(raw, "failed"))) returned else setdiff(todo, attr(raw, "failed"))
-    store$queried <- c(store$queried, if (is.null(failure)) todo else known)
+    answered_values <- if (is.null(failure)) todo else known
+    store$queried <- c(store$queried, answered_values)
+    checkpoint_chemicals(path, answered_values, if (NROW(raw)) raw)
+  }
+  if (local) {
     .lookup_cache$lookups[[lookup]] <- store
   }
-  message(sprintf("[lookup cache] %s: %d cached, %d searched", lookup, length(values) - length(todo), length(todo)))
+  message(sprintf("[lookup cache] %s: %d cached, %d requested", lookup, length(values) - length(todo), length(todo)))
   rows <- store$rows
-  if (is.null(rows)) return(tibble::tibble())
+  if (is.null(rows)) {
+    rows <- tibble::tibble(.query = character())
+  }
   rows <- rows[rows$.query %in% values, , drop = FALSE]
   rows <- rows[order(match(rows$.query, values)), , drop = FALSE]
   rows$.query <- NULL
+  if (!is.null(failure)) {
+    attr(rows, "failed") <- setdiff(values, store$queried)
+  }
   rows
 }
 
@@ -515,6 +704,7 @@ search_starts_with <- function(missed_names) {
       cache_key <- tolower(name)
       tryCatch(
         {
+          require_online()
           raw <- ComptoxR::ct_chemical_search_start_with(name)
           if (!is.null(raw) && nrow(raw) > 0) {
             col_map <- list(
@@ -548,6 +738,7 @@ search_starts_with <- function(missed_names) {
         },
         error = function(e) {
           message(sprintf("  Warning: starts-with failed for '%s': %s", name, e$message))
+          queue_retry("starts_with", name)
           record_search_failure("starts_with", 1L, e$message)
           # Do NOT cache - allow retry on later runs
         }
@@ -618,8 +809,15 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
     tryCatch(
       {
         message(sprintf("Looking up DTXSID for %d valid CAS numbers...", length(valid_cas_values)))
-        cas_lookup <- cached_lookup("search_equal_bulk", valid_cas_values, ComptoxR::ct_chemical_search_equal_bulk,
-          failure_label)
+        cas_lookup <- cached_lookup(
+          "search_equal_bulk",
+          valid_cas_values,
+          ComptoxR::ct_chemical_search_equal_bulk,
+          if (preserve_candidates) "wqx_cas" else failure_label
+        )
+        if (preserve_candidates && !is.null(attr(cas_lookup, "failed"))) {
+          result$lookup_status[result$validated_cas %in% attr(cas_lookup, "failed")] <- "unavailable"
+        }
         if (preserve_candidates && (!is.data.frame(cas_lookup) ||
           !any(grepl("^search.?value$", names(cas_lookup), ignore.case = TRUE)) ||
           !any(grepl("^dtxsid$", names(cas_lookup), ignore.case = TRUE)))) {
@@ -666,8 +864,12 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
       },
       error = function(e) {
         if (preserve_candidates) {
+          queue_retry("wqx_cas", valid_cas_values)
+        }
+        if (preserve_candidates) {
           result$lookup_status[result$is_valid %in% TRUE] <<- "unavailable"
         } else {
+          queue_retry(failure_label, valid_cas_values)
           record_search_failure(failure_label, length(valid_cas_values), e$message)
         }
         message(sprintf("  Warning: CAS DTXSID lookup failed: %s", e$message))
@@ -682,8 +884,99 @@ validate_and_lookup_cas <- function(unique_cas, preserve_candidates = FALSE, fai
 # run_tiered_search
 # ============================================================================
 
-exact_tier <- function(exact_results) {
-  ifelse(is.na(exact_results[["tied_dtxsids"]] %||% NA), "exact", "exact_tied")
+# A second query never changes the cleaned name or strips nested nomenclature.
+descriptor_suffix <- r"((?i)\s+(?:substrate|coating|carrier)$)"
+
+is_descriptor_query <- function(x) {
+  grepl(descriptor_suffix, x, perl = TRUE) & !grepl(source_prefix_pattern, x, perl = TRUE)
+}
+
+qualifier_lookup_name <- function(x) {
+  suffix <- stringr::str_extract(x, r"((?:\([^()\[\]]*\)|\[[^()\[\]]*\])\s*$)")
+  base <- stringr::str_remove(x, paste0("(?:,\\s*|\\s+)", TECHNICAL_QUALIFIER_PATTERN, "\\s*$"))
+  enclosed <- stringr::str_detect(suffix, ISOMER_OR_GRADE_PATTERN) %in% TRUE
+  base[enclosed] <- substr(x[enclosed], 1L, nchar(x[enclosed]) - nchar(suffix[enclosed]))
+  composition <- has_composition(x)
+  base[composition] <- strip_composition(x[composition])
+  descriptor <- grepl(descriptor_suffix, x, perl = TRUE)
+  base[descriptor] <- sub(descriptor_suffix, "", x[descriptor], perl = TRUE)
+  # A source label takes priority over a terminal qualifier. Make just
+  # one fallback from the original query, retaining the chemical suffix.
+  prefixed <- grepl(source_prefix_pattern, x, perl = TRUE)
+  base[prefixed] <- sub(source_prefix_pattern, "", x[prefixed], perl = TRUE)
+  base[prefixed & !grepl("[[:alpha:]]", base)] <- NA_character_
+  base[base == x] <- NA_character_
+  base <- trimws(base)
+  base[!nzchar(base)] <- NA_character_
+  base
+}
+
+search_name_candidates <- function(dedup, local = NULL) {
+  exact <- qualified_exact(dedup, local)
+  retried <- retry_name_skeletons(exact$hits, dedup)
+  hits <- retried$hits
+  tied <- !is.na(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
+  hits$source_tier <- dplyr::if_else(tied, "exact_tied", "exact")
+  missed <- setdiff(dedup$unique_names, c(hits$searchValue[!is.na(hits$dtxsid) | tied], names(retried$queries)))
+  failed <- getOption("concert.lookup_session")$retry$exact_name
+  blocked <- c(failed[has_composition(failed)], names(exact$queries)[exact$queries %in% failed])
+  missed <- setdiff(missed, blocked)
+  retried$queries <- c(retried$queries, exact$queries)
+  retried$tie_shadow <- dplyr::bind_rows(retried$tie_shadow, exact$tie_shadow)
+  keys <- dedup$dedup_key_map
+  eligible <- keys$tag_type == "Name" & !keys$row_idx %in% dedup$skipped_rows
+  qualified <- intersect(missed, keys$dedup_key[eligible])
+  # Preserve existing grade and prefix evidence on degraded service. Only
+  # the additional product-role comparison requires a completed miss.
+  qualified <- qualified[!is_descriptor_query(qualified) | !qualified %in% failed]
+  query <- searchable_name(qualifier_lookup_name(qualified))
+  qualified <- qualified[!is.na(query)]
+  query <- query[!is.na(query)]
+  if (!length(query)) {
+    retried$hits <- hits
+    retried$missed <- missed
+    return(retried)
+  }
+  extra <- alternate_exact(query, hits, dedup$unique_names)
+  candidates <- extra$hits
+  found <- !candidates$searchName %in% "InChIKey Skeleton" &
+    (!is.na(candidates$dtxsid) | !is.na(candidates[["tied_dtxsids"]] %||% NA))
+  # Removing a product role can identify a family, not a particular form.
+  # Preserve this as comparison evidence, never a second consensus vote.
+  descriptor <- which(is_descriptor_query(qualified))
+  if (length(descriptor)) {
+    role <- stringr::str_extract(qualified[descriptor], descriptor_suffix)
+    details <- paste(
+      qualified[descriptor],
+      "descriptor",
+      trimws(role),
+      query[descriptor],
+      candidates$dtxsid[descriptor],
+      candidates$preferredName[descriptor],
+      sep = " | "
+    )
+    retried$audit <- c(retried$audit, stats::setNames(details, qualified[descriptor]))
+    supported <- descriptor[found[descriptor] & !is.na(candidates$dtxsid[descriptor])]
+    retried$descriptor <- stats::setNames(candidates$dtxsid[supported], qualified[supported])
+    found[descriptor] <- FALSE
+  }
+  if (any(found)) {
+    fallback <- candidates[found, ]
+    fallback$searchName <- query[found]
+    fallback$searchValue <- qualified[found]
+    fallback$source_tier <- "qualifier_fallback"
+    hits <- dplyr::bind_rows(hits[!hits$searchValue %in% qualified[found], ], fallback)
+    shared <- keys$dedup_key[keys$tag_type %in% c("Other", "Synonym")]
+    missed <- setdiff(missed, setdiff(qualified[found], shared))
+  }
+  list(
+    hits = hits,
+    missed = missed,
+    tie_shadow = dplyr::bind_rows(extra$tie_shadow, retried$tie_shadow),
+    queries = c(stats::setNames(query, qualified), retried$queries),
+    audit = retried$audit,
+    descriptor = retried$descriptor
+  )
 }
 
 #' Run tiered search: exact -> CAS -> starts-with (3-char min)
@@ -693,18 +986,14 @@ exact_tier <- function(exact_results) {
 run_tiered_search <- function(dedup_result) {
   all_results <- list()
 
-  # Tier 1: Exact match on names
+  # Resolve unambiguous exact matches locally before querying CompTox.
+  local <- cichem_matches(dedup_result)
   if (length(dedup_result$unique_names) > 0) {
-    exact_results <- search_exact(dedup_result$unique_names)
-
-    if (nrow(exact_results) > 0) {
-      exact_results$source_tier <- exact_tier(exact_results)
-      all_results[[length(all_results) + 1]] <- exact_results
+    candidates <- search_name_candidates(dedup_result, local$names)
+    missed_names <- candidates$missed
+    if (nrow(candidates$hits) > 0) {
+      all_results[[length(all_results) + 1]] <- candidates$hits
     }
-
-    # Identify misses
-    matched_names <- exact_results$searchValue[!is.na(exact_results$dtxsid) | !is.na(exact_results[["tied_dtxsids"]] %||% NA)]
-    missed_names <- setdiff(dedup_result$unique_names, matched_names)
 
     # Tier 2: CAS validation on exact misses
     if (length(missed_names) > 0) {
@@ -765,24 +1054,7 @@ run_tiered_search <- function(dedup_result) {
 
   # Tier 4: CAS validation for CASRN-tagged columns (separate path)
   if (length(dedup_result$unique_cas) > 0) {
-    cas_results <- validate_and_lookup_cas(dedup_result$unique_cas)
-
-    if (nrow(cas_results) > 0) {
-      # Convert CAS results to common format
-      cas_common <- tibble::tibble(
-        searchValue = cas_results$original_cas,
-        dtxsid = cas_results$dtxsid,
-        preferredName = cas_results$preferredName,
-        searchName = dplyr::if_else(!is.na(cas_results$dtxsid), "CAS-RN", NA_character_),
-        rank = cas_results$rank,
-        source_tier = dplyr::case_when(
-          !is.na(cas_results$dtxsid) ~ "cas",
-          cas_results$is_valid ~ "cas_no_match",
-          TRUE ~ "cas_invalid"
-        )
-      )
-      all_results[[length(all_results) + 1]] <- cas_common
-    }
+    all_results[[length(all_results) + 1]] <- search_cas_columns(dedup_result$unique_cas, local$cas)
   }
 
   if (length(all_results) == 0) {
@@ -827,7 +1099,8 @@ run_tiered_search <- function(dedup_result) {
 #     resolves against the other sources (an unresolved tie goes to review);
 #   - otherwise starts-with, then WQX exact/alias hits when they agree;
 #   - otherwise nothing.
-# Returns list(pos = row of `hits` or NA, tied = "a; b" or NA, tier = "miss" or NA).
+# Returns list(pos = row of `hits` or NA, tied = "a; b" or NA, tier = "miss" or NA). A tie also
+# returns `names`, the tied DTXSIDs' names joined in the same order (see synonym_tie_names()).
 pick_synonym_hit <- function(hits) {
   none <- list(pos = NA_integer_, tied = NA_character_, tier = if (nrow(hits) > 0L) "miss" else NA_character_)
   if (nrow(hits) == 0L) {
@@ -853,7 +1126,8 @@ pick_synonym_hit <- function(hits) {
       pos <- best(definite[hits$dtxsid[definite] == candidates])
       return(list(pos = pos, tied = NA_character_, tier = NA_character_))
     }
-    return(list(pos = NA_integer_, tied = paste(candidates, collapse = "; "), tier = "exact_tied"))
+    return(list(pos = NA_integer_, tied = paste(candidates, collapse = "; "), tier = "exact_tied",
+      names = synonym_tie_names(hits, candidates)))
   }
 
   loose <- which(!is.na(hits$dtxsid) & tier == "starts_with")
@@ -868,26 +1142,70 @@ pick_synonym_hit <- function(hits) {
   none
 }
 
+# Names for a synonym tie's DTXSIDs, joined in the same order as the DTXSIDs, like search_exact's
+# tied names, so a tie that consensus settles keeps the settled DTXSID's name (#203). Names come
+# from the definite hits and from each tied hit's own joined names. NA unless every DTXSID has one.
+synonym_tie_names <- function(hits, ids) {
+  known <- character()
+  tied_col <- as.character(hits[["tied_dtxsids"]] %||% rep(NA_character_, nrow(hits)))
+  for (r in seq_len(nrow(hits))) {
+    name <- as.character(hits$preferredName[r])
+    if (is.na(name)) next
+    if (!is.na(hits$dtxsid[r])) {
+      known[hits$dtxsid[r]] <- name
+    } else if (!is.na(tied_col[r])) {
+      tied_ids <- strsplit(tied_col[r], "; ", fixed = TRUE)[[1]]
+      tied_names <- strsplit(name, "; ", fixed = TRUE)[[1]]
+      if (length(tied_names) == length(tied_ids)) known[tied_ids] <- tied_names
+    }
+  }
+  found <- unname(known[ids])
+  if (anyNA(found)) NA_character_ else paste(found, collapse = "; ")
+}
+
 # ============================================================================
 # map_results_to_rows
 # ============================================================================
+
+lookup_suffixes <- function(tag_cols, input_names) {
+  base_cols <- tag_cols[!startsWith(as.character(tag_cols), "cas_extract_")]
+  # Reserve the entire owned WQX namespace even when this run has no WQX
+  # matches. Otherwise raw input fields could share the generated ID suffix
+  # and be mistaken for attributed vocabulary evidence by downstream readers.
+  reserved_fields <- c("dtxsid", "name_lookup_audit", wqx_candidate_fields())
+
+  vapply(
+    tag_cols,
+    function(col) {
+      suffix <- if (identical(base_cols, col) || length(tag_cols) == 1L) "" else paste0("_", col)
+      if (any(paste0(reserved_fields, suffix) %in% input_names)) {
+        suffix <- paste0("_lookup_", col)
+        while (any(paste0(reserved_fields, suffix) %in% input_names)) {
+          suffix <- paste0(suffix, "_lookup")
+        }
+      }
+      suffix
+    },
+    character(1)
+  )
+}
 
 #' Map lookup results back to all original rows
 #'
 #' @param df Original data frame
 #' @param dedup_key_map Dedup key map from deduplicate_tagged_columns
 #' @param lookup_results Lookup results from run_tiered_search
-#' @param pre_resolved Optional tibble with columns (row_idx, dtxsid, preferredName, source_tier)
-#'   for rows that were resolved without API search (e.g. isotope_match). These are injected
-#'   directly into the result vectors, overriding any API results for those row indices.
+#' @param pre_resolved Optional tibble with row_idx, column_name, dtxsid,
+#'   preferredName and source_tier for pre-resolved name cells. Only the
+#'   matching name cell receives this evidence.
 #' @return Original df with lookup columns joined back
 map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved = NULL) {
   input_rows <- nrow(df)
   wqx_fields <- intersect(wqx_candidate_fields(), names(lookup_results))
-  # Reserve the entire owned WQX namespace even when this run has no WQX
-  # matches. Otherwise raw input fields could share the generated ID suffix
-  # and be mistaken for attributed vocabulary evidence by downstream readers.
-  reserved_fields <- c("dtxsid", wqx_candidate_fields())
+  # A name and a synonym can share a key. Only Name cells use the stripped query.
+  fallback <- lookup_results$source_tier %in% "qualifier_fallback"
+  fallback_hits <- lookup_results[fallback, , drop = FALSE]
+  lookup_results <- lookup_results[!fallback, , drop = FALSE]
 
   # Build a fast lookup table: searchValue -> best result
   # Prefer resolved rows (non-NA dtxsid or preferredName) over unresolved, then lowest rank
@@ -900,6 +1218,12 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
 
   # Named list for O(1) lookup by searchValue
   lookup_idx <- stats::setNames(seq_len(nrow(lookup_deduped)), lookup_deduped$searchValue)
+  name_idx <- lookup_idx
+  if (nrow(fallback_hits)) {
+    blocked <- get_blocked_cleaning_rows(df)
+    name_idx[fallback_hits$searchValue] <- nrow(lookup_deduped) + seq_len(nrow(fallback_hits))
+    lookup_deduped <- dplyr::bind_rows(lookup_deduped, fallback_hits)
+  }
 
   message(sprintf(
     "[map_results_to_rows] Input: %d rows, %d lookup results (%d unique searchValues)",
@@ -908,26 +1232,24 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
     nrow(lookup_deduped)
   ))
 
-  # Filter out NA/empty dedup keys
-  dedup_key_map <- dedup_key_map |>
-    dplyr::filter(!is.na(dedup_key) & dedup_key != "")
+  dedup_key_map <- dedup_key_map[active_lookup_keys(dedup_key_map), , drop = FALSE]
 
   tag_cols <- unique(dedup_key_map$column_name)
+  if (NROW(pre_resolved) > 0L && !"column_name" %in% names(pre_resolved)) {
+    # Legacy callers supplied row indices only.
+    name_cols <- unique(dedup_key_map$column_name[dedup_key_map$tag_type == "Name"])
+    if (length(name_cols) == 1L) pre_resolved$column_name <- name_cols
+  }
   base_cols <- tag_cols[!startsWith(as.character(tag_cols), "cas_extract_")]
-  input_names <- names(df)
+  suffixes <- lookup_suffixes(tag_cols, names(df))
+  synonym_queries <- list()
   registry <- character(input_rows)
   df$lookup_evidence_columns <- registry
 
   for (col in tag_cols) {
     col_keys <- dedup_key_map |>
       dplyr::filter(column_name == col)
-    suffix <- if (identical(base_cols, col) || length(tag_cols) == 1L) "" else paste0("_", col)
-    if (any(paste0(reserved_fields, suffix) %in% input_names)) {
-      suffix <- paste0("_lookup_", col)
-      while (any(paste0(reserved_fields, suffix) %in% input_names)) {
-        suffix <- paste0(suffix, "_lookup")
-      }
-    }
+    suffix <- suffixes[[col]]
     # Base tags always count. An extracted CAS counts only where the input supplied one.
     rows <- if (col %in% base_cols) seq_len(input_rows) else unique(col_keys$row_idx)
     lookup_col <- paste0("dtxsid", suffix)
@@ -941,12 +1263,19 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
     tier_vec <- rep(NA_character_, input_rows)
     wqx_conf_vec <- rep(NA_real_, input_rows)
     tied_vec <- rep(NA_character_, input_rows)
+    synonym <- nrow(col_keys) > 0L && "tag_type" %in% names(col_keys) && all(col_keys$tag_type == "Synonym")
+    if (synonym) {
+      selected_query <- rep(NA_character_, input_rows)
+    }
     wqx_vectors <- lapply(wqx_fields, function(field) {
       if (is.numeric(lookup_deduped[[field]])) rep(NA_real_, input_rows) else rep(NA_character_, input_rows)
     })
     names(wqx_vectors) <- wqx_fields
 
     assign_hit <- function(ridx, match_pos) {
+      if (synonym) {
+        selected_query[ridx] <<- lookup_deduped$searchValue[match_pos]
+      }
       dtxsid_vec[ridx] <<- lookup_deduped$dtxsid[match_pos]
       pref_vec[ridx] <<- lookup_deduped$preferredName[match_pos]
       search_vec[ridx] <<- lookup_deduped$searchName[match_pos]
@@ -961,7 +1290,7 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       }
     }
 
-    if ("tag_type" %in% names(col_keys) && nrow(col_keys) > 0L && all(col_keys$tag_type == "Synonym")) {
+    if (synonym) {
       # Several parts per row: pick one piece of evidence, never overwrite in turn.
       pairs <- dplyr::distinct(tibble::tibble(row = col_keys$row_idx, pos = unname(lookup_idx[col_keys$dedup_key])))
       pairs <- pairs[!is.na(pairs$pos), , drop = FALSE]
@@ -990,20 +1319,39 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
         } else if (!is.na(pick$tied)) {
           tier_vec[ridx] <- pick$tier
           tied_vec[ridx] <- pick$tied
+          pref_vec[ridx] <- pick$names
         } else if (!is.na(pick$tier)) {
           tier_vec[ridx] <- pick$tier
         }
       }
     } else {
       # Fill in results by direct index lookup
-      for (i in seq_len(nrow(col_keys))) {
-        match_pos <- lookup_idx[col_keys$dedup_key[i]]
-        if (!is.na(match_pos)) assign_hit(col_keys$row_idx[i], match_pos)
+      pos <- lookup_idx[col_keys$dedup_key]
+      if (nrow(fallback_hits) && all(col_keys[["tag_type"]] == "Name")) {
+        eligible <- !col_keys$row_idx %in% blocked
+        pos[eligible] <- name_idx[col_keys$dedup_key[eligible]]
+      }
+      # Preserve key order so the last matched key still wins for repeated rows.
+      matched <- which(!is.na(pos))
+      if (length(matched)) {
+        assign_hit(col_keys$row_idx[matched], pos[matched])
+      }
+      if ("fallback_query" %in% names(col_keys)) {
+        attempted <- which(!is.na(col_keys$fallback_query) & is.na(search_vec[col_keys$row_idx]))
+        search_vec[col_keys$row_idx[attempted]] <- col_keys$fallback_query[attempted]
       }
     }
 
-    if (NROW(pre_resolved) > 0L) {
-      picks <- if (col %in% base_cols) pre_resolved else pre_resolved[pre_resolved$row_idx %in% rows, , drop = FALSE]
+    if ("lookup_audit" %in% names(col_keys) && any(!is.na(col_keys$lookup_audit))) {
+      audit <- rep(NA_character_, input_rows)
+      details <- col_keys |>
+        dplyr::filter(!is.na(lookup_audit)) |>
+        dplyr::summarise(detail = paste(lookup_audit, collapse = "; "), .by = row_idx)
+      audit[details$row_idx] <- details$detail
+      df[[paste0("name_lookup_audit", suffix)]] <- audit
+    }
+    if (NROW(pre_resolved) > 0L && col %in% pre_resolved[["column_name"]]) {
+      picks <- pre_resolved[pre_resolved$column_name == col, , drop = FALSE]
       idx <- picks$row_idx
       dtxsid_vec[idx] <- picks$dtxsid
       pref_vec[idx] <- picks$preferredName
@@ -1012,6 +1360,9 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
       tier_vec[idx] <- picks$source_tier
     }
 
+    if (synonym) {
+      synonym_queries[[col]] <- selected_query
+    }
     for (field in wqx_fields) {
       df[[paste0(field, suffix)]] <- wqx_vectors[[field]]
     }
@@ -1027,6 +1378,9 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
   }
 
   df$lookup_evidence_columns <- registry
+  if (length(synonym_queries)) {
+    attr(df, "synonym_queries") <- synonym_queries
+  }
 
   message(sprintf("[map_results_to_rows] Output: %d rows (no joins used)", nrow(df)))
   df
@@ -1046,6 +1400,51 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results, pre_resolved 
 record_search_failure <- function(lookup, n_queries, message) {
   .search_failures$rows[[length(.search_failures$rows) + 1L]] <-
     tibble::tibble(lookup = lookup, n_queries = as.integer(n_queries), message = message)
+}
+
+# DSSTox names for pre-resolved isotope DTXSIDs. These rows skip the name search that would
+# otherwise supply the name (#203). A failed lookup leaves the names NA; the DTXSIDs still stand.
+isotope_preferred_names <- function(ids, lookup_fn) {
+  wanted <- unique(ids[!is.na(ids)])
+  preferred <- function(details, keys) {
+    if (!is.data.frame(details) || !all(c("dtxsid", "preferredName") %in% names(details))) {
+      return(rep(NA_character_, length(keys)))
+    }
+    values <- searchable_name(as.character(details$preferredName))
+    valid <- !is.na(values) & nzchar(trimws(values))
+    values[valid][match(keys, as.character(details$dtxsid[valid]))]
+  }
+
+  # Read only complete names. An isotope name alone cannot populate a full
+  # enrichment record or establish that synonyms have already been fetched.
+  result <- preferred(.lookup_cache$enrichment, wanted)
+  missing <- which(is.na(result))
+  if (length(missing)) {
+    shared <- read_chemical_cache(chemical_cache_path("enrichment"), wanted[missing])$rows
+    result[missing] <- preferred(shared, wanted[missing])
+  }
+  missing <- which(is.na(result))
+  if (length(missing)) {
+    details <- tryCatch(
+      {
+        require_online()
+        lookup_fn(wanted[missing])
+      },
+      error = function(e) e
+    )
+    result[missing] <- preferred(details, wanted[missing])
+    if (anyNA(result)) {
+      reason <- if (inherits(details, "error")) {
+        conditionMessage(details)
+      } else {
+        "Missing dtxsid or preferredName in the response"
+      }
+      message("[pipeline] Isotope name lookup failed, leaving names blank: ", reason)
+      queue_retry("isotope_names", wanted[is.na(result)])
+      record_search_failure("isotope_names", sum(is.na(result)), reason)
+    }
+  }
+  result[match(ids, wanted)]
 }
 
 collected_search_failures <- function() {
@@ -1080,7 +1479,7 @@ search_failure_summary <- function(pipeline_result) {
     lookup = c("wqx_cas", "pubchem", "desalt", "resolver", "source_identifier"),
     n = c(
       failed_rows(wqx_review_columns(rs, "wqx_cas_lookup_status"), "unavailable"),
-      failed_rows("pubchem_lookup_status", c("error", "synonyms_error")),
+      failed_rows("pubchem_lookup_status", c("error", "synonyms_error", "pending")),
       failed_rows("parent_lookup_status", "error"),
       failed_rows("resolver_lookup_status", c("error", "unverified")),
       sum(pipeline_result$source_identifier_evidence$validation_status %in% "unavailable")
@@ -1109,6 +1508,52 @@ search_failure_message <- function(summary, hint) {
 
 #' Orchestrate the full curation pipeline: dedup -> search -> map -> consensus -> resolution
 #'
+#' When a local CICHEM database is available, scytale looks up names and
+#' validated CAS numbers first. Only a single matching chemical with one active
+#' DTXSID can supply a local hit. Ambiguous and missing matches go to CompTox.
+#' CONCERT cross-checks local hits against CompTox and retains conflicting
+#' identities as tied candidates, even on the first search.
+#' Set `options(concert.cichem_path = FALSE)` to disable local search, or set
+#' it to an extracted CICHEM DuckDB file to select a specific snapshot.
+#'
+#' A conflict between an exact Name hit and a CAS hit requires manual review.
+#' Whole-field disclosures such as `Listed Below` stay in the review data
+#' without generating a name query. Independent CAS and DTXSID evidence
+#' remains available.
+#'
+#' A missed Name with a source prefix (`NFIDB:` or a component label such
+#' as `Part A:`) gets a second exact lookup without the prefix. Otherwise,
+#' a trailing isomer or technical qualifier can be omitted for that lookup.
+#' The original name stays intact and the fallback query is recorded in
+#' the source's `searchName` field. A `qualifier_fallback` hit needs a
+#' matching CAS hit or an explicit reviewer pick.
+#'
+#' Exact queries, resolver responses and PubChem evidence are shared across
+#' projects for the current OS user. See [curate_headless()] for cache controls.
+#' Set `options(concert.chemical_cache = FALSE)` to opt out.
+#'
+#' **Shadow mode**
+#' Set `options(concert.local_name_ties = "shadow")` to evaluate the local
+#' DSSTox shortcut while keeping normal individual CompTox checks and cache
+#' reuse. The default (`FALSE`) runs those checks without the comparison.
+#' `TRUE` enables the shortcut. These settings do not add a consensus vote.
+#'
+#' In `tie_shadow`, `eligible` predicts which names qualify on a cold run.
+#' `would_skip` excludes names with a cached GET answer. Counts refer to
+#' result rows for each name. `extra_dtxsids` lists IDs returned only by GET,
+#' including lower-ranked hits. `missed_conflict` flags an eligible name with
+#' a best-ranked GET alternative, even when replaying saved evidence. It is
+#' `NA` for ineligible names or when no ranked GET result was available
+#' (`get_verified = FALSE`). A matching result measures agreement with the
+#' full search and does not establish the correct chemical identity.
+#'
+#' Each normalized CAS number and DTXSID pair counts once per row in
+#' consensus and QC, even when supplied, extracted or found through a name.
+#' A class or form that disagrees with the lookup evidence requires a scoped
+#' identity decision before a candidate can become an accepted identity.
+#' All mapped lookup fields remain available for audit. A separate name
+#' match still corroborates a CAS hit and conflicting DTXSIDs still disagree.
+#'
 #' @param clean_data The cleaned data frame (data_store$clean)
 #' @param column_tags Named list (col_name -> "Name"|"CASRN"|"Other"|"Synonym").
 #'   A "Synonym" column holds `;`-separated extra names for the row's own
@@ -1127,7 +1572,8 @@ search_failure_message <- function(summary, hint) {
 #'   unresolved salt names without assigning them. Independent of `pubchem`.
 #' @param original_data Optional input rows used for the original name lookup.
 #' @param ignored_identifier_cols Deliberately unused identifier metadata columns.
-#' @param source_lookup_fn Injectable authoritative source DTXSID details lookup.
+#' @param source_lookup_fn Injectable authoritative DTXSID details lookup, used for source DTXSID
+#'   columns and for the names of isotope rows resolved during cleaning.
 #' @param wqx_cas_lookup_fn Injectable CAS lookup for canonical WQX dictionary
 #'   evidence. Receives deduplicated valid CAS values and returns original_cas
 #'   (or validated_cas), dtxsid, preferredName, and optional lookup_status. All
@@ -1138,7 +1584,9 @@ search_failure_message <- function(summary, hint) {
 #'   fingerprints; the matcher's `match_distance` remains numeric.
 #' @return List with results, dedup_summary, search_summary, consensus_summary,
 #'   synonym_diagnostics (columns that look comma-delimited), and
-#'   search_failures (lookups whose API call failed; see [search_failure_summary()])
+#'   search_failures (lookups whose API call failed; see [search_failure_summary()]).
+#'   In shadow mode a full run also returns `tie_shadow`, one row per distinct
+#'   CICHEM name selected for an individual CompTox tie check.
 #' @export
 run_curation_pipeline <- function(
   clean_data,
@@ -1154,8 +1602,18 @@ run_curation_pipeline <- function(
   source_lookup_fn = source_identifier_lookup,
   wqx_cas_lookup_fn = validate_and_lookup_cas
 ) {
+  last <- proc.time()[["elapsed"]]
+  elapsed <- function(stage) {
+    now <- proc.time()[["elapsed"]]
+    message(sprintf("[timing] %s %.2fs", stage, now - last))
+    last <<- now
+  }
   validate_source_identifier_config(clean_data, column_tags, ignored_identifier_cols)
   .search_failures$rows <- list()
+  if (is.null(getOption("concert.lookup_session"))) {
+    old <- options(concert.lookup_session = lookup_session(FALSE, FALSE))
+    on.exit(options(old), add = TRUE)
+  }
   source_tags <- column_tags
   identifier_diagnostics <- unused_source_identifier_diagnostics(clean_data, column_tags, ignored_identifier_cols)
   if (nrow(identifier_diagnostics)) warning("Unused source identifier columns: ",
@@ -1164,28 +1622,9 @@ run_curation_pipeline <- function(
   synonym_diagnostics <- synonym_delimiter_diagnostics(clean_data, column_tags)
   warn_synonym_delimiter(synonym_diagnostics)
   column_tags <- column_tags[unlist(column_tags) %in% c("Name", "CASRN", "Other", "Synonym")]
-  # Build pre-resolved tibble for isotope-matched rows with known DTXSIDs.
-  # Isotope matches without DTXSID must remain searchable so WQX can resolve
-  # radiochemical canonical names such as Potassium-40, Lead-212, and Thallium-208.
-  pre_resolved <- NULL
-  isotope_skip_rows <- get_pre_resolved_isotope_rows(clean_data)
-  blocked_skip_rows <- get_blocked_cleaning_rows(clean_data)
-  if (length(isotope_skip_rows) > 0) {
-    pre_resolved <- tibble::tibble(
-      row_idx = isotope_skip_rows,
-      dtxsid = clean_data$isotope_dtxsid[isotope_skip_rows],
-      preferredName = NA_character_,
-      source_tier = "isotope_match"
-    )
-    message(sprintf("[pipeline] %d isotope-matched rows with DTXSID will skip API search", length(isotope_skip_rows)))
-  }
-  if (length(blocked_skip_rows) > 0) {
-    message(sprintf("[pipeline] %d BLOCK-flagged rows will skip API search", length(blocked_skip_rows)))
-  }
-
-  # Stage 1: Deduplication (skip pre-resolved isotopes and hard BLOCK rows)
-  search_skip_rows <- sort(unique(c(isotope_skip_rows, blocked_skip_rows)))
-  dedup_result <- deduplicate_tagged_columns(clean_data, column_tags, skip_rows = search_skip_rows)
+  dedup_result <- curation_search_keys(clean_data, column_tags)
+  search_skip_rows <- dedup_result$skipped_rows
+  pre_resolved <- dedup_result$pre_resolved
 
   n_other <- sum(column_tags %in% c("Other", "Synonym"))
   dedup_msg <- sprintf(
@@ -1209,6 +1648,12 @@ run_curation_pipeline <- function(
     ))
   }
 
+  # Look up names for pre-resolved cells only after the count-only preview.
+  if (NROW(pre_resolved) > 0L) {
+    pre_resolved$preferredName <- isotope_preferred_names(pre_resolved$dtxsid, source_lookup_fn)
+  }
+
+  elapsed("prepare")
   # Stage 2: Tiered search (inline orchestration for progress callbacks)
   all_results <- list()
   n_exact <- 0
@@ -1218,19 +1663,45 @@ run_curation_pipeline <- function(
   n_miss <- 0
   n_wqx <- 0L
 
-  # Tier 1: Exact match on names
+  # Resolve unambiguous exact matches locally before querying CompTox.
+  path <- cichem_path()
+  local <- cichem_matches(dedup_result, path)
+  if (!is.null(path)) {
+    elapsed("CICHEM")
+  }
   if (length(dedup_result$unique_names) > 0) {
-    exact_results <- search_exact(dedup_result$unique_names)
-
-    if (nrow(exact_results) > 0) {
-      exact_results$source_tier <- exact_tier(exact_results)
-      all_results[[length(all_results) + 1]] <- exact_results
-      n_exact <- sum(!is.na(exact_results$dtxsid))
+    candidates <- search_name_candidates(dedup_result, local$names)
+    # Keep attempts, including unanswered requests, on the original Name
+    # key. These are alternative queries for one source, never extra votes.
+    if (length(candidates$queries)) {
+      keys <- dedup_result$dedup_key_map
+      eligible <- keys$tag_type == "Name" & !keys$row_idx %in% search_skip_rows
+      keys$fallback_query <- NA_character_
+      keys$fallback_query[eligible] <- candidates$queries[keys$dedup_key[eligible]]
+      if (length(candidates$descriptor)) {
+        keys$descriptor_id <- NA_character_
+        keys$descriptor_id[eligible] <- candidates$descriptor[keys$dedup_key[eligible]]
+      }
+      if (length(candidates$audit)) {
+        retry <- eligible |
+          (keys$tag_type == "Synonym" &
+            !keys$row_idx %in% search_skip_rows &
+            !grepl(descriptor_suffix, keys$dedup_key, perl = TRUE))
+        keys$lookup_audit <- NA_character_
+        keys$lookup_audit[retry] <- candidates$audit[keys$dedup_key[retry]]
+        keys$fallback_query[retry] <- candidates$queries[keys$dedup_key[retry]]
+      }
+      dedup_result$dedup_key_map <- keys
     }
-
-    # Tied names are matched too; consensus decides between their candidates.
-    matched_names <- exact_results$searchValue[!is.na(exact_results$dtxsid) | !is.na(exact_results[["tied_dtxsids"]] %||% NA)]
-    missed_names <- setdiff(dedup_result$unique_names, matched_names)
+    if (NROW(candidates$tie_shadow)) {
+      local$tie_shadow <- dplyr::bind_rows(local$tie_shadow, candidates$tie_shadow)
+    }
+    elapsed("exact names and ties")
+    missed_names <- candidates$missed
+    if (nrow(candidates$hits) > 0) {
+      all_results[[length(all_results) + 1]] <- candidates$hits
+      n_exact <- sum(candidates$hits$source_tier == "exact" & !is.na(candidates$hits$dtxsid))
+    }
 
     if (!is.null(progress_callback)) {
       progress_callback(
@@ -1266,6 +1737,7 @@ run_curation_pipeline <- function(
         all_results[[length(all_results) + 1]] <- cas_name_common
       }
 
+      elapsed("CAS from names")
       cas_matched <- cas_from_names$original_cas[!is.na(cas_from_names$dtxsid)]
       still_missed <- setdiff(missed_names, cas_matched)
 
@@ -1278,9 +1750,12 @@ run_curation_pipeline <- function(
         cache_dir <- resolve_curation_reference_cache_dir()
         wqx_dict <- load_wqx_dictionary(cache_dir)
         wqx_raw <- match_wqx(still_missed, wqx_dict, threshold = wqx_threshold, verbose = FALSE)
+        elapsed("WQX dictionary and matching")
         # A name that still holds several ';'-separated parts is a synonym bundle,
         # not one substance, so a fuzzy hit on the whole string is meaningless (#139).
-        wqx_raw$match_tier[is_synonym_bundle(wqx_raw$input_name) & wqx_raw$match_tier == "fuzzy"] <- "none"
+        possible <- which(wqx_raw$match_tier == "fuzzy" & grepl(";", wqx_raw$input_name, fixed = TRUE))
+        bundles <- possible[is_synonym_bundle(wqx_raw$input_name[possible])]
+        wqx_raw$match_tier[bundles] <- "none"
 
         wqx_resolved <- wqx_raw[wqx_raw$match_tier != "none", ]
         n_wqx <- nrow(wqx_resolved)
@@ -1303,6 +1778,7 @@ run_curation_pipeline <- function(
           all_results[[length(all_results) + 1]] <- wqx_rows
         }
 
+        elapsed("WQX candidate evidence")
         wqx_matched_names <- wqx_resolved$input_name
         final_missed <- setdiff(still_missed, wqx_matched_names)
 
@@ -1347,26 +1823,9 @@ run_curation_pipeline <- function(
 
   # Tier 4: CAS validation for CASRN-tagged columns (separate path)
   if (length(dedup_result$unique_cas) > 0) {
-    cas_results <- validate_and_lookup_cas(dedup_result$unique_cas)
-
-    if (nrow(cas_results) > 0) {
-      n_cas_from_columns <- sum(!is.na(cas_results$dtxsid))
-
-      # Convert to common format
-      cas_common <- tibble::tibble(
-        searchValue = cas_results$original_cas,
-        dtxsid = cas_results$dtxsid,
-        preferredName = cas_results$preferredName,
-        searchName = dplyr::if_else(!is.na(cas_results$dtxsid), "CAS-RN", NA_character_),
-        rank = cas_results$rank,
-        source_tier = dplyr::case_when(
-          !is.na(cas_results$dtxsid) ~ "cas",
-          cas_results$is_valid ~ "cas_no_match",
-          TRUE ~ "cas_invalid"
-        )
-      )
-      all_results[[length(all_results) + 1]] <- cas_common
-    }
+    cas_results <- search_cas_columns(dedup_result$unique_cas, local$cas)
+    n_cas_from_columns <- sum(!is.na(cas_results$dtxsid))
+    all_results[[length(all_results) + 1]] <- cas_results
 
     if (!is.null(progress_callback)) {
       progress_callback(
@@ -1380,6 +1839,7 @@ run_curation_pipeline <- function(
     }
   }
 
+  elapsed("remaining names and CAS columns")
   # Combine all search results
   if (length(all_results) == 0) {
     combined_results <- tibble::tibble(
@@ -1419,7 +1879,15 @@ run_curation_pipeline <- function(
 
   # Stage 4: Consensus classification
   dtxsid_cols <- find_dtxsid_cols(mapped_df)
-  classified_df <- classify_consensus(mapped_df, dtxsid_cols)
+  synonym_queries <- attr(mapped_df, "synonym_queries")
+  attr(mapped_df, "synonym_queries") <- NULL
+  inputs <- list(
+    cleaning_result = list(cleaned_data = clean_data),
+    merged_chemical_tags = column_tags,
+    clean_data = original_data %||% clean_data,
+    synonym_queries = synonym_queries
+  )
+  classified_df <- classify_lookup_consensus(mapped_df, dtxsid_cols, inputs)
 
   # Compute consensus summary
   n_agree <- sum(classified_df$consensus_status == "agree", na.rm = TRUE)
@@ -1441,17 +1909,33 @@ run_curation_pipeline <- function(
   }
 
   # Stage 5: Initialize resolution state
-  resolved_df <- init_resolution_state(classified_df)
+  resolved_df <- mark_identity_scope(init_resolution_state(classified_df), column_tags, dtxsid_cols)
+  conflicts <- cas_conflict_reasons(
+    resolved_df,
+    dtxsid_cols,
+    column_tags,
+    which(resolved_df$consensus_status == "disagree")
+  )
+  held <- !is.na(conflicts)
+  resolved_df$.resolution_reason[held] <- conflicts[held]
+  keys <- dedup_result$dedup_key_map
+  used <- unique(keys$column_name[active_lookup_keys(keys)])
+  suffixes <- lookup_suffixes(used, names(clean_data))
+  resolved_df <- assess_identity_quality(
+    resolved_df,
+    column_tags,
+    suffixes,
+    synonym_queries
+  )
+  resolved_df <- primary_verification(resolved_df, dedup_result, suffixes)
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
-  if (isTRUE(pubchem)) {
-    name_cols <- names(column_tags)[column_tags == "Name"]
-    resolved_df <- add_pubchem_candidates(resolved_df, name_cols, original_data)
-  }
+  elapsed("mapping and consensus")
   if (isTRUE(desalt)) {
     name_cols <- names(column_tags)[column_tags == "Name"]
     resolved_df <- add_salt_parent_candidates(resolved_df, name_cols, original_data)
   }
+  elapsed("salt parents")
   # Always on: only unresolved rows are queried and failures are recorded, not raised.
   resolved_df <- add_resolver_candidates(
     resolved_df,
@@ -1460,8 +1944,12 @@ run_curation_pipeline <- function(
     cas_cols = names(column_tags)[column_tags == "CASRN"]
   )
 
+  elapsed("resolver")
+  if (isTRUE(pubchem)) {
+    resolved_df <- pubchem_pass(resolved_df, column_tags, original_data, desalt)
+  }
   # Return full pipeline result
-  list(
+  result <- list(
     results = resolved_df,
     source_identifier_evidence = source_result$evidence,
     identifier_diagnostics = identifier_diagnostics,
@@ -1486,11 +1974,20 @@ run_curation_pipeline <- function(
       n_error = n_error
     )
   )
+  if (shadow_name_ties()) {
+    result$tie_shadow <- local$tie_shadow %||% tie_shadow_report()
+  }
+  if (length(synonym_queries)) {
+    attr(result, "synonym_queries") <- synonym_queries
+  }
+  result
 }
 
 # ============================================================================
 # enrich_candidates
 # ============================================================================
+
+structure_fields <- c("smiles", "qsarReadySmiles", "msReadySmiles")
 
 empty_candidate_detail_cache <- function() {
   tibble::tibble(
@@ -1500,6 +1997,9 @@ empty_candidate_detail_cache <- function() {
     molecular_formula = character(0),
     molecular_weight = numeric(0),
     rank = integer(0),
+    smiles = character(),
+    qsarReadySmiles = character(),
+    msReadySmiles = character(),
     isMarkush = logical(0)
   )
 }
@@ -1549,6 +2049,9 @@ normalize_candidate_detail_cache <- function(cache) {
   cache$molecular_formula <- as.character(cache$molecular_formula)
   cache$molecular_weight <- suppressWarnings(as.numeric(cache$molecular_weight))
   cache$rank <- suppressWarnings(as.integer(cache$rank))
+  for (field in structure_fields) {
+    cache[[field]] <- as.character(cache[[field]] %||% rep(NA_character_, nrow(cache)))
+  }
   cache$isMarkush <- normalize_markush_value(cache$isMarkush)
   cache
 }
@@ -1569,7 +2072,8 @@ normalize_candidate_detail_cache <- function(cache) {
 #'   `chemicaldetailstandard`, the narrowest tested projection that includes
 #'   identifiers, preferred name, formula, mass, and `isMarkush`.
 #' @return Named list with:
-#'   - cache: normalized chemical details including `isMarkush`
+#'   - cache: normalized chemical details including `isMarkush`, `smiles`,
+#'     `qsarReadySmiles` and `msReadySmiles` when supplied by CompTox
 #'   - failed_dtxsids: character vector of DTXSIDs that could not be fetched
 #' @export
 enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chemicaldetailstandard") {
@@ -1603,21 +2107,12 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
 
   message(sprintf("[enrich] Fetching details for %d unique DTXSIDs...", length(dtxsids_to_fetch)))
 
-  api_error <- NULL
-  raw <- tryCatch(
-    suppressMessages(ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(
-      dtxsids_to_fetch,
-      projection = projection
-    )),
-    error = function(e) {
-      message(sprintf("[enrich] API call failed: %s", conditionMessage(e)))
-      api_error <<- conditionMessage(e)
-      NULL
-    }
+  response <- enrichment_response(
+    dtxsids_to_fetch,
+    ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(dtxsids_to_fetch, projection = projection)
   )
-
-  # Handle API call failure (error thrown, not just empty result)
-  if (!is.null(api_error)) {
+  raw <- response$rows
+  if (inherits(raw, "error")) {
     combined <- existing_cache %||% empty_cache
     return(list(cache = combined, failed_dtxsids = dtxsids_to_fetch))
   }
@@ -1634,8 +2129,8 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
       rank = NA_integer_,
       isMarkush = NA
     )
-    combined <- dplyr::bind_rows(existing_cache, missing_rows)
-    return(list(cache = combined, failed_dtxsids = character(0)))
+    combined <- dplyr::bind_rows(existing_cache, empty_cache, missing_rows)
+    return(list(cache = combined, failed_dtxsids = response$failed))
   }
 
   message(sprintf("[enrich] Got %d rows, %d columns: %s", nrow(raw), ncol(raw), paste(names(raw), collapse = ", ")))
@@ -1662,6 +2157,10 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
     isMarkush = if (length(markush_col) > 0) normalize_markush_value(raw[[markush_col[1]]]) else NA
   )
 
+  for (field in structure_fields) {
+    new_cache[[field]] <- as.character(raw[[field]] %||% rep(NA_character_, nrow(raw)))
+  }
+
   # Handle partial response: add NA rows for DTXSIDs not in API result
   returned_dtxsids <- new_cache$dtxsid[!is.na(new_cache$dtxsid)]
   missing_dtxsids <- setdiff(dtxsids_to_fetch, returned_dtxsids)
@@ -1685,7 +2184,7 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
 
   list(
     cache = combined,
-    failed_dtxsids = character(0)
+    failed_dtxsids = response$failed
   )
 }
 
@@ -1794,8 +2293,12 @@ find_related_parent_candidates <- function(df, row_idx, dtxsid_cols, relationshi
   }
 
   raw_related <- tryCatch(
-    suppressMessages(ComptoxR::ct_related(candidate_dtxsids)),
+    {
+      require_online()
+      suppressMessages(ComptoxR::ct_related(candidate_dtxsids))
+    },
     error = function(e) {
+      queue_retry("related", candidate_dtxsids)
       message(sprintf("[related] Related-substance lookup failed: %s", conditionMessage(e)))
       NULL
     }
@@ -1956,18 +2459,12 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
 
   message(sprintf("[synonyms] Fetching synonyms for %d DTXSIDs...", length(dtxsids_to_fetch)))
 
-  api_error <- NULL
-  raw <- tryCatch(
-    suppressMessages(ComptoxR::ct_chemical_synonym_search_by_dtxsid_bulk(dtxsids_to_fetch)),
-    error = function(e) {
-      message(sprintf("[synonyms] API call failed: %s", conditionMessage(e)))
-      api_error <<- conditionMessage(e)
-      NULL
-    }
+  response <- enrichment_response(
+    dtxsids_to_fetch,
+    ComptoxR::ct_chemical_synonym_search_by_dtxsid_bulk(dtxsids_to_fetch)
   )
-
-  # Handle API call failure
-  if (!is.null(api_error)) {
+  raw <- response$rows
+  if (inherits(raw, "error")) {
     combined <- existing_cache %||% empty_cache
     if (!"synonyms" %in% names(combined)) {
       combined$synonyms <- NA_character_
@@ -2024,7 +2521,7 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
 
   list(
     cache = combined,
-    failed_dtxsids = character(0)
+    failed_dtxsids = response$failed
   )
 }
 
@@ -2039,11 +2536,7 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
 #' @return List with n_names and n_cas
 #' @export
 get_dedup_preview <- function(clean_data, column_tags) {
-  search_skip_rows <- sort(unique(c(
-    get_pre_resolved_isotope_rows(clean_data),
-    get_blocked_cleaning_rows(clean_data)
-  )))
-  dedup_result <- deduplicate_tagged_columns(clean_data, column_tags, skip_rows = search_skip_rows)
+  dedup_result <- curation_search_keys(clean_data, column_tags)
 
   list(
     n_names = length(dedup_result$unique_names),
@@ -2077,7 +2570,13 @@ validate_manual_dtxsids <- function(dtxsids, batch_size = 20, delay_sec = 1,
   batches <- split(eligible, ceiling(seq_along(eligible) / batch_size))
   for (batch_idx in seq_along(batches)) {
     rows <- batches[[batch_idx]]
-    raw <- tryCatch(lookup_fn(ids[rows]), error = function(e) e)
+    raw <- tryCatch(
+      {
+        require_online()
+        lookup_fn(ids[rows])
+      },
+      error = function(e) e
+    )
     if (inherits(raw, "error") || is.null(raw) || !is.data.frame(raw)) {
       result$validation_status[rows] <- "unavailable"
     } else if (nrow(raw) == 0L) {

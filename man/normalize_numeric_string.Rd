@@ -4,13 +4,10 @@
 \alias{normalize_numeric_string}
 \title{Normalize a raw numeric string}
 \usage{
-normalize_numeric_string(x, fortran = TRUE)
+normalize_numeric_string(x)
 }
 \arguments{
 \item{x}{Character vector of raw result strings}
-
-\item{fortran}{Apply the Fortran exponent step (c). Set FALSE for the
-pre-range-detection form, where "5-10" must stay a range separator.}
 }
 \value{
 Character vector of normalized strings
@@ -25,9 +22,7 @@ Normalization order:
 "2.5x10^3", "6 x 10-4", "7x106" -> "2.5e3", "6e-4", "7e6"
 (b2) Word multiplier: "7 million" -> "7e6"
 (b3) Spaced E notation (whole-string match only): "5.0 E - 9" -> "5.0e-9"
-(c) Detect Fortran exponents: digits followed by +/- digits at end of string (no e/E)
-(d) Strip commas between digits
-(e) Squish whitespace (collapse internal, trim edges)
+(c) Squish whitespace (collapse internal, trim edges)
 }
 \details{
 Rules (a2)-(b3) were derived from string variants observed in the EPA SSWQS

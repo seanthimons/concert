@@ -12,7 +12,8 @@ stage_review(
   row_flags = NULL,
   review_decision_evidence = NULL,
   candidate_validation = NULL,
-  identity_decisions = NULL
+  identity_decisions = NULL,
+  on_identity_drift = "stop"
 )
 }
 \arguments{
@@ -27,14 +28,17 @@ replay Review Results edits.}
 \code{"suggested"} after candidate postprocessing (same as the Review Results
 bulk accept).}
 
-\item{review_picks}{Optional data frame with \code{name}, \code{dtxsid}, and optional
-\code{casrn} and \code{note} columns. Rows whose cleaned Name (and CAS, when given)
-match are resolved to that DTXSID after validation against CompTox. A
-\code{note} is written to the workbook's \code{review_note} column.}
+\item{review_picks}{Optional data frame with \code{name}, one of \code{dtxsid} or
+\code{wqx_name} per row, and optional \code{casrn} and \code{note} columns. Rows whose
+cleaned Name (and CAS, when given) match are resolved to that DTXSID after
+validation against CompTox, or to that WQX characteristic after a check
+against the WQX dictionary. A \code{note} is written to the workbook's
+\code{review_note} column. Any other column named after an input column
+narrows the pick to rows holding that value.}
 
 \item{row_flags}{Optional data frame with \code{name}, \code{flag}, and optional
 \code{casrn} and \code{reason} columns. Matching rows get the row flag (one of
-\code{valid_row_flags()}).}
+\code{valid_row_flags()}). Input columns narrow it as for \code{review_picks}.}
 
 \item{review_decision_evidence}{Immutable portable decision snapshots and
 scoped acknowledgments from \code{\link[=capture_review_decision]{capture_review_decision()}}. Legacy flags never
@@ -45,11 +49,16 @@ acquire a historical baseline implicitly.}
 
 \item{identity_decisions}{Explicit source-scoped decisions passed to
 \code{\link[=apply_identity_decisions]{apply_identity_decisions()}}. Name-wide selectors cannot grant scope acceptance.}
+
+\item{on_identity_drift}{Passed to \code{\link[=apply_identity_decisions]{apply_identity_decisions()}} as
+\code{on_drift}: \code{"stop"} (default) or \code{"report"}.}
 }
 \value{
 The state with \code{resolution_state} and \code{consensus_summary} updated,
 plus \code{unmatched_decisions}: a character vector naming any \code{review_picks}
-or \code{row_flags} entries that matched no row.
+or \code{row_flags} entries that matched no row. If the state includes
+\code{cas_evidence}, \code{cas_shadow} compares the proposed and current identities
+as described in \code{\link[=curate_iterate]{curate_iterate()}}.
 }
 \description{
 Stage 4: apply Review Results edits

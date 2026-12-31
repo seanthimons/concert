@@ -4,12 +4,15 @@
 \alias{review_decision_key}
 \title{Construct a stable content-selector decision ID}
 \usage{
-review_decision_key(name, casrn = NA_character_)
+review_decision_key(name, casrn = NA_character_, scope = NULL)
 }
 \arguments{
 \item{name}{Reviewed source name.}
 
 \item{casrn}{Optional reviewed CAS selector.}
+
+\item{scope}{Optional named list of input-column values the decision is
+narrowed to; \code{NULL} keeps the unscoped key.}
 }
 \value{
 Stable decision identifier for capture_review_decision().
