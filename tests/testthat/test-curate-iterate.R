@@ -415,7 +415,8 @@ test_that("captured candidate work reopens iteration and exact acknowledgments s
   cat("\nreview_decision_evidence <- ", script_literal(evidence), "\n", file = decisions, append = TRUE)
   discovered <- TRUE
   unlink(list.files(file.path(fx$dir, "cache"), pattern = "^curation_", recursive = TRUE, full.names = TRUE))
-  second <- curate_iterate(decisions, verbose = FALSE)
+  degraded <- "^Degraded curation search: resolver 1 rows? failed"
+  expect_warning(second <- curate_iterate(decisions, verbose = FALSE), degraded)
   expect_false(second$done)
   expect_equal(second$pending$pending_type, "candidate_validation")
   expect_true(file.exists(file.path(fx$dir, "candidate_review.csv")))
@@ -437,17 +438,23 @@ test_that("captured candidate work reopens iteration and exact acknowledgments s
   )
   ack <- acknowledge_review_evidence(evidence, review_decision_key("Lead"), 1L, scope, current)
   cat("\nreview_decision_evidence <- ", script_literal(ack), "\n", file = decisions, append = TRUE)
-  third <- curate_iterate(decisions, verbose = FALSE)
+  expect_warning(
+    third <- curate_iterate(decisions, verbose = FALSE),
+    "^Reusing cached search with failed lookups.*resolver 1 rows? failed"
+  )
   expect_true(third$done)
   expect_true(third$reconciliation_complete)
   expect_false(third$identity_review_complete)
   expect_equal(third$state$resolution_state$row_flag[3], "FOLLOW-UP")
   env <- new.env(parent = globalenv())
   replay_result <- NULL
-  suppressMessages(
-    for (expr in parse(file.path(fx$dir, "replay.R"))) {
-      replay_result <- eval(expr, env)
-    }
+  expect_warning(
+    suppressMessages({
+      for (expr in parse(file.path(fx$dir, "replay.R"))) {
+        replay_result <- eval(expr, env)
+      }
+    }),
+    degraded
   )
   expect_identical(env$review_decision_evidence, ack)
   expect_equal(replay_result$data$row_flag[3], "FOLLOW-UP")

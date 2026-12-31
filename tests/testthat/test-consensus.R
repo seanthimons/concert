@@ -770,8 +770,10 @@ test_that("merge_retry_results: pin preservation", {
     stringsAsFactors = FALSE
   )
 
-  # Include row 2 in selected indices, but it should be skipped
-  result <- merge_retry_results(original, retry, c(1, 2), tags_changed = FALSE)
+  expect_warning(
+    result <- merge_retry_results(original, retry, c(1, 2), tags_changed = FALSE),
+    "Skipping 1 pinned row.*: 2$"
+  )
 
   # Row 1: should be updated
   expect_equal(result$consensus_status[1], "agree")

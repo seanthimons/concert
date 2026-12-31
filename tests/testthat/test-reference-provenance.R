@@ -118,7 +118,7 @@ test_that("load_all_reference_lists returns named list with all three tibbles", 
   withr::with_tempdir({
     cache_dir <- "test_cache"
 
-    result <- load_all_reference_lists(cache_dir)
+    result <- load_fallback_references(cache_dir)
 
     # Check structure
     expect_type(result, "list")

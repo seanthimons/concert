@@ -1059,6 +1059,10 @@ curate_iterate <- function(
     stop(sprintf("decisions file not found: %s. Run curate_decisions_template() first.", decisions_path), call. = FALSE)
   }
   d <- read_decisions(decisions_path)
+  project <- getOption("concert.local_project")
+  if (!is.null(project)) {
+    check_project_inputs(d)
+  }
   lock_path <- file.path(out_dir, "run_lock.json")
   # Hashed before the run, so a file that changes while it runs makes the lock stale, not wrong.
   lock <- run_lock(decisions_path, d)
@@ -1072,6 +1076,9 @@ curate_iterate <- function(
     lock$versions$group_review <- TRUE
   }
   if (check_lock) {
+    if (!is.null(project)) {
+      lock$versions$project <- project$stamp()
+    }
     old <- if (file.exists(lock_path)) jsonlite::fromJSON(lock_path) else list()
     flat <- function(x) unlist(x[c("versions", "files")])
     keys <- union(names(flat(old)), names(flat(lock)))
@@ -1089,6 +1096,17 @@ curate_iterate <- function(
     return(invisible(list(current = !length(changed), done = isTRUE(old$done), changed = changed)))
   }
   fs::dir_create(out_dir, recurse = TRUE)
+  if (!is.null(project)) {
+    if (file.exists(file.path(out_dir, "cache", "identity_state.rds"))) {
+      stop("Keep the ledger workspace intact. Use a separate output directory for the project.", call. = FALSE)
+    }
+    # Reports, workbooks and RDS checkpoints are outside SQLite.
+    writer <- file.path(out_dir, ".concert-writing")
+    if (!dir.create(writer, mode = "0700", showWarnings = FALSE)) {
+      stop("Project output directory is busy. Use a separate output directory.", call. = FALSE)
+    }
+    on.exit(unlink(writer, recursive = TRUE, expand = FALSE), add = TRUE)
+  }
   if (!is.null(output_path)) {
     d$output_path <- output_path
   }
@@ -1103,7 +1121,9 @@ curate_iterate <- function(
     readr::write_csv(tie_shadow_report(), file.path(out_dir, "tie_shadow.csv"))
   }
   identity_state_path <- file.path(cache_dir, "identity_state.rds")
-  unlink(identity_state_path)
+  if (is.null(project)) {
+    unlink(identity_state_path)
+  }
 
   wait_for_parents <- isTRUE(defer_parents) && d$desalt
   review <- function(state) {
@@ -1111,7 +1131,7 @@ curate_iterate <- function(
     if (wait_for_parents) {
       state$desalt <- FALSE
     }
-    stage_review(
+    session_review(
       state,
       accept_suggestions = d$accept_suggestions,
       review_picks = d$review_picks,
@@ -1197,7 +1217,7 @@ curate_iterate <- function(
       reviewed <- finish_pubchem()
     }
     state <- reviewed
-    stage_harmonize(
+    session_harmonize(
       state,
       harmonize = d$harmonize,
       toxval_identity_mode = d$toxval_identity_mode,
@@ -1216,6 +1236,16 @@ curate_iterate <- function(
       stop(e)
     }
   )
+
+  if (!is.null(project)) {
+    view <- state$project_view
+    lock$versions$project <- project$stamp(view)
+    d$identity_decisions <- state$identity_decisions
+    d$review_decision_evidence <- view$fields$review_decision_evidence
+    d$candidate_validation <- view$fields$candidate_validation
+    d$corrections <- view$fields$corrections %||% d$corrections
+    d$review_overrides <- project_replay_overrides(view)
+  }
 
   if (!is.null(published) && can_reuse_review(published$inputs, state)) {
     if (verbose) {
@@ -1258,20 +1288,23 @@ curate_iterate <- function(
   write_iteration_tables(state, tables, out_dir)
   # What the ledger recorder fingerprints against, valid only for these exact inputs.
   fs::dir_create(cache_dir)
-  saveRDS(
-    list(
-      resolution_state = state$identity_decision_input,
-      tags = state$merged_chemical_tags,
-      drift = state$identity_drift,
-      stamp = ledger_run_stamp(decisions_path, d$input_path)
-    ),
-    identity_state_path
-  )
+  if (is.null(project)) {
+    saveRDS(
+      list(
+        resolution_state = state$identity_decision_input,
+        tags = state$merged_chemical_tags,
+        drift = state$identity_drift,
+        stamp = ledger_run_stamp(decisions_path, d$input_path)
+      ),
+      identity_state_path
+    )
+  }
 
   replay <- generate_concert_script(
     input_path = d$input_path,
     output_path = d$output_path %||% file.path(out_dir, "curated.xlsx"),
     tag_map = d$tag_map,
+    review_overrides = d$review_overrides,
     header_row = d$header_row %||% state$detection$header_row,
     wqx_threshold = d$wqx_threshold,
     starts_with = d$starts_with,
@@ -1323,6 +1356,9 @@ curate_iterate <- function(
       suppressMessages(stage_export(state, output_path = output_path, format = d$format, write_files = TRUE))
     }
     readr::write_csv(mapping_table(state), file.path(out_dir, "mapping.csv"), na = "")
+  }
+  if (!is.null(project)) {
+    project$stamp(state$project_view)
   }
   # Last, so a lock exists only for a run whose outputs were all written.
   jsonlite::write_json(c(lock, list(done = done)), lock_path, auto_unbox = TRUE, pretty = TRUE)

@@ -373,6 +373,9 @@ split_embedded_units <- function(values, units, unit_map) {
 
   # Only rows without an existing unit are eligible.
   eligible <- is.na(units) | !nzchar(trimws(units))
+  if (!any(eligible)) {
+    return(list(values = values, units = units, extracted = extracted))
+  }
 
   # <optional qualifier><number> <whitespace> <unit token>
   re <- "^\\s*((?:[<>]=?|~)?\\s*[+-]?\\d[0-9.,]*(?:[eE][+-]?\\d+)?)\\s+(\\S.*?)\\s*$"

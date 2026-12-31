@@ -254,6 +254,11 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
             prior_baseline <- data_store$script_baseline_state
             prior_state <- data_store$resolution_state
             prior_decisions <- data_store$identity_decisions %||% list()
+            if (!is.null(data_store$project)) {
+              # Replay one authoritative history on the new automated baseline.
+              prior_baseline <- prior_state <- data_store$project_view <- NULL
+              prior_decisions <- list()
+            }
             prior_flags <- list()
             if (!is.null(prior_state) && !is.null(prior_baseline) && "original_row_id" %in% names(prior_state)) {
               flagged <- which(
@@ -525,6 +530,8 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
                 notify_user(message, type = "warning", duration = NULL)
               }
             }
+
+            restore_project_review(data_store)
 
             # Show tier breakdown notification
             notification_msg <- sprintf(

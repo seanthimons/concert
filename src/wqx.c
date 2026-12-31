@@ -113,7 +113,10 @@ static SEXP wqx_candidates(SEXP queries, SEXP dictionary, SEXP workers) {
     return out;
 }
 
+SEXP column_profile(SEXP x, SEXP clean);
+
 static const R_CallMethodDef methods[] = {
+    {"column_profile", (DL_FUNC) &column_profile, 2},
     {"wqx_candidates", (DL_FUNC) &wqx_candidates, 3},
     {NULL, NULL, 0}
 };

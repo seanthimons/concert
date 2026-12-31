@@ -1,5 +1,11 @@
 # Source identifiers are candidates for review, never independent lookup votes.
-normalize_source_dtxsid <- function(x) toupper(trimws(as.character(x)))
+normalize_source_dtxsid <- function(x) {
+  mapped <- map_repeated_text(x, normalize_source_dtxsid)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
+  toupper(trimws(as.character(x)))
+}
 
 validate_source_identifier_config <- function(df, tags, ignored_identifier_cols = character()) {
   missing <- setdiff(c(names(tags), ignored_identifier_cols), names(df))

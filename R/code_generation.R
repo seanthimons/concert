@@ -1128,6 +1128,28 @@ apply_review_overrides <- function(resolution_state, review_overrides = NULL) {
     return(resolution_state)
   }
 
+  updated <- replay_review_overrides(resolution_state, review_overrides)
+  if (!all(c("consensus_status", "wqx_override_name") %in% names(updated))) {
+    return(updated)
+  }
+
+  # Replay scripts carry the WQX pick separately. Leave existing names alone
+  # when the replay only edits another field or another row.
+  changed <- changed_cell_mask(resolution_state, updated, "wqx_override_name") |
+    changed_cell_mask(resolution_state, updated, "consensus_status")
+  pick <- updated$wqx_override_name
+  rows <- which(changed & updated$consensus_status %in% "wqx" & !is.na(pick))
+  rows <- rows[nzchar(trimws(pick[rows]))]
+  if (length(rows)) {
+    if (!"consensus_name" %in% names(updated)) {
+      updated$consensus_name <- NA_character_
+    }
+    updated$consensus_name[rows] <- pick[rows]
+  }
+  updated
+}
+
+replay_review_overrides <- function(resolution_state, review_overrides) {
   if (is.function(review_overrides)) {
     return(apply_review_override_function(resolution_state, review_overrides))
   }

@@ -270,7 +270,7 @@ curate_headless <- function(
       cache_dir = cache_dir,
       refresh_cache = refresh_cache
     )
-    state <- stage_review(
+    state <- session_review(
       state,
       review_overrides = review_overrides,
       accept_suggestions = accept_suggestions,
@@ -280,7 +280,7 @@ curate_headless <- function(
       candidate_validation = candidate_validation,
       identity_decisions = identity_decisions
     )
-    state <- stage_harmonize(
+    state <- session_harmonize(
       state,
       harmonize = harmonize,
       toxval_identity_mode = toxval_identity_mode,
@@ -294,6 +294,10 @@ curate_headless <- function(
     )
     recovery <- recovery_queue(state)
     verify_search(recovery, if (write_files) paste0(output_path, ".recovery.csv"))
+    project <- getOption("concert.local_project")
+    if (!is.null(project)) {
+      project$stamp(state$project_view)
+    }
     result <- stage_export(state, output_path = output_path, format = format, write_files = write_files)
     result$recovery <- recovery
     result$tie_shadow <- state$tie_shadow

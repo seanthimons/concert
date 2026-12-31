@@ -152,6 +152,13 @@ is_nomenclature <- function(base, content) {
 #' @importFrom magrittr %>%
 #' @export
 clean_text_field <- function(x) {
+  if (length(x) >= 1000L && is.character(x) && is.null(attributes(x)) && .Call(C_column_profile, x, TRUE) >= 0L) {
+    return(x)
+  }
+  mapped <- map_repeated_text(x, clean_text_field)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
   x %>%
     stringr::str_trim() %>%
     stringr::str_squish() %>%
@@ -434,10 +441,11 @@ precheck_trim_whitespace <- function(df) {
   for (col in char_cols) {
     vals <- df[[col]]
     cleaned <- clean_text_field(vals)
-    diff_count <- sum(
-      !is.na(vals) & !mapply(identical, vals, cleaned, USE.NAMES = FALSE),
-      na.rm = TRUE
-    )
+    if (is.null(attributes(vals))) {
+      diff_count <- sum(!is.na(vals) & (is.na(cleaned) | vals != cleaned), na.rm = TRUE)
+    } else {
+      diff_count <- sum(!is.na(vals) & !mapply(identical, vals, cleaned, USE.NAMES = FALSE), na.rm = TRUE)
+    }
     est_changes <- est_changes + as.integer(diff_count)
   }
   list(should_run = est_changes > 0L, est_changes = est_changes)
@@ -610,10 +618,13 @@ multi_analyte_separator_pattern <- function() {
 # Conservative extra detection for three or more unspaced chemical-name parts.
 # It only proposes review; units, ratios and parenthetical/chiral syntax stay intact.
 credible_unspaced_component_list <- function(x) {
-  vapply(
-    as.character(x),
+  x <- as.character(x)
+  candidates <- grepl("/", x, fixed = TRUE)
+  result <- rep(FALSE, length(x))
+  result[candidates] <- vapply(
+    x[candidates],
     function(value) {
-      if (is.na(value) || grepl("[()]", value) || !grepl("/", value, fixed = TRUE)) {
+      if (grepl("[()]", value)) {
         return(FALSE)
       }
       parts <- trimws(strsplit(value, "/", fixed = TRUE)[[1]])
@@ -626,6 +637,7 @@ credible_unspaced_component_list <- function(x) {
     logical(1),
     USE.NAMES = FALSE
   )
+  result
 }
 
 has_multi_analyte_separator <- function(x) {
@@ -2625,39 +2637,41 @@ perform_unicode_qc <- function(df, skip_cols = NULL) {
   # Track rows with non-ASCII
   rows_with_issues <- integer()
   all_non_ascii_chars <- list()
+  non_ascii_pattern <- "[^\x01-\x7F]"
 
-  # Scan each character column
+  # Scan each character column. grepl() is FALSE for NA cells.
   for (col_name in char_cols) {
     col_data <- df[[col_name]]
+    if (length(col_data) >= 1000L && .Call(C_column_profile, col_data, FALSE) >= 0L) {
+      next
+    }
+    hit_rows <- unname(grep(non_ascii_pattern, col_data))
+    if (length(hit_rows) == 0) {
+      next
+    }
+    rows_with_issues <- union(rows_with_issues, hit_rows)
 
-    # Find rows with non-ASCII in this column
-    for (row_idx in seq_along(col_data)) {
-      val <- col_data[row_idx]
+    # Split only the hit cells, keeping cell order and in-cell order
+    chars <- unlist(strsplit(col_data[hit_rows], ""), use.names = FALSE)
+    chars <- chars[grepl(non_ascii_pattern, chars)]
+    uchars <- unique(chars)
+    ucodes <- sprintf("U+%04X", vapply(uchars, utf8ToInt, integer(1), USE.NAMES = FALSE))
+    codepoints <- ucodes[match(chars, uchars)]
 
-      # Skip NA
-      if (is.na(val)) {
-        next
-      }
-
-      # Check for non-ASCII
-      if (grepl("[^\x01-\x7F]", val)) {
-        # Record row index (if not already recorded)
-        if (!(row_idx %in% rows_with_issues)) {
-          rows_with_issues <- c(rows_with_issues, row_idx)
-        }
-
-        # Extract non-ASCII characters from this value
-        non_ascii_found <- detect_non_ascii_chars(val)
-
-        # Merge into all_non_ascii_chars (accumulating counts)
-        for (codepoint in names(non_ascii_found)) {
-          if (codepoint %in% names(all_non_ascii_chars)) {
-            all_non_ascii_chars[[codepoint]]$count <- all_non_ascii_chars[[codepoint]]$count +
-              non_ascii_found[[codepoint]]$count
-          } else {
-            all_non_ascii_chars[[codepoint]] <- non_ascii_found[[codepoint]]
-          }
-        }
+    # Merge into all_non_ascii_chars in first-occurrence order (accumulating counts)
+    keys <- unique(codepoints)
+    counts <- as.numeric(tabulate(match(codepoints, keys), length(keys)))
+    first_pos <- match(keys, codepoints)
+    for (i in seq_along(keys)) {
+      key <- keys[i]
+      if (key %in% names(all_non_ascii_chars)) {
+        all_non_ascii_chars[[key]]$count <- all_non_ascii_chars[[key]]$count + counts[i]
+      } else {
+        all_non_ascii_chars[[key]] <- list(
+          char = chars[first_pos[i]],
+          codepoint = key,
+          count = counts[i]
+        )
       }
     }
   }
@@ -4494,6 +4508,10 @@ apply_multi_analyte_resolutions <- function(df, name_cols, resolutions = NULL, c
 }
 
 is_blank_text <- function(x) {
+  mapped <- map_repeated_text(x, is_blank_text)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
   is.na(x) | !nzchar(trimws(as.character(x)))
 }
 

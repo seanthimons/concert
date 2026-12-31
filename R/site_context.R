@@ -248,7 +248,7 @@ site_context_score_site_name <- function(name, values) {
 
 site_context_score_latitude <- function(name, values) {
   header <- site_context_header(name)
-  ratio <- site_context_coordinate_ratio(values, -90, 90)
+  ratio <- function() site_context_coordinate_ratio(values, -90, 90)
   exact <- c(
     "latitude",
     "lat",
@@ -259,12 +259,12 @@ site_context_score_latitude <- function(name, values) {
   )
 
   if (header %in% exact) {
-    return(90 + as.integer(ratio >= 0.8) * 10)
+    return(90 + as.integer(ratio() >= 0.8) * 10)
   }
-  if (header %in% c("y", "y_coord", "y_coordinate") && ratio >= 0.8) {
+  if (header %in% c("y", "y_coord", "y_coordinate") && ratio() >= 0.8) {
     return(55)
   }
-  if (grepl("(^|_)lat(itude)?($|_)", header) && ratio >= 0.5) {
+  if (grepl("(^|_)lat(itude)?($|_)", header) && ratio() >= 0.5) {
     return(80)
   }
   0
@@ -272,7 +272,7 @@ site_context_score_latitude <- function(name, values) {
 
 site_context_score_longitude <- function(name, values) {
   header <- site_context_header(name)
-  ratio <- site_context_coordinate_ratio(values, -180, 180)
+  ratio <- function() site_context_coordinate_ratio(values, -180, 180)
   exact <- c(
     "longitude",
     "long",
@@ -286,12 +286,12 @@ site_context_score_longitude <- function(name, values) {
   )
 
   if (header %in% exact) {
-    return(90 + as.integer(ratio >= 0.8) * 10)
+    return(90 + as.integer(ratio() >= 0.8) * 10)
   }
-  if (header %in% c("x", "x_coord", "x_coordinate") && ratio >= 0.8) {
+  if (header %in% c("x", "x_coord", "x_coordinate") && ratio() >= 0.8) {
     return(55)
   }
-  if (grepl("(^|_)(lon|long|lng)(itude)?($|_)", header) && ratio >= 0.5) {
+  if (grepl("(^|_)(lon|long|lng)(itude)?($|_)", header) && ratio() >= 0.5) {
     return(80)
   }
   0

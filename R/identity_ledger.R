@@ -23,11 +23,15 @@ read_identity_ledger <- function(path) {
     return(list())
   }
   lines <- readLines(path, encoding = "UTF-8", warn = FALSE)
+  live_identity_decisions(parse_identity_records(lines, basename(path)))
+}
+
+parse_identity_records <- function(lines, label = "project") {
   lines <- lines[nzchar(trimws(lines))]
-  decisions <- lapply(seq_along(lines), function(n) {
-    d <- tryCatch(jsonlite::fromJSON(lines[n], simplifyVector = TRUE), error = function(e) NULL)
+  lapply(seq_along(lines), function(n) {
+    d <- tryCatch(jsonlite::parse_json(lines[n], simplifyVector = TRUE), error = function(e) NULL)
     if (!is.list(d) || !is.list(d$selector)) {
-      stop(sprintf("%s line %d is not a decision record.", basename(path), n), call. = FALSE)
+      stop(sprintf("%s line %d is not a decision record.", label, n), call. = FALSE)
     }
     # JSON null is a missing value here, never an absent field.
     d$selector <- lapply(d$selector, function(v) v %||% NA)
@@ -47,6 +51,9 @@ read_identity_ledger <- function(path) {
     }
     d
   })
+}
+
+live_identity_decisions <- function(decisions) {
   keys <- vapply(decisions, function(d) ledger_key(d$selector), character(1))
   decisions <- decisions[!duplicated(keys, fromLast = TRUE)]
   decisions[!vapply(decisions, function(d) identical(d$action, "withdraw"), logical(1))]

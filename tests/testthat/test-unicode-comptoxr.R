@@ -53,7 +53,13 @@ test_that("headless and app cleaning fold Unicode only in tagged columns", {
   tags <- list(name = "Name", cas = "CASRN", unit = "Unit", species = "Species", media = "Media")
   mask <- lapply(default_cleaning_step_mask(), function(x) FALSE)
   mask$unicode <- TRUE
-  state <- list(clean_data = df, tag_map = tags, reference_lists = list())
+  refs <- list(
+    functional_categories = empty_reference_list_tbl(),
+    stop_words = empty_reference_list_tbl(),
+    block_patterns = empty_reference_list_tbl(),
+    strip_terms = empty_reference_list_tbl()
+  )
+  state <- list(clean_data = df, tag_map = tags, reference_lists = refs)
   headless <- suppressMessages(stage_clean(state, cleaning_steps = mask))$cleaning_result$cleaned_data
   expect_identical(headless$name, "alpha-tocopherol")
   expect_identical(headless$unit, "ug/L")
@@ -90,15 +96,15 @@ test_that("headless and app cleaning fold Unicode only in tagged columns", {
     numeric_tags = list(unit = "Unit"),
     metadata_tags = list(species = "Species"),
     study_type_tags = list(media = "Media"),
-    reference_lists = list(),
+    reference_lists = refs,
     harmonize_run_nonce = 0L
   )
-  app <- shiny::isolate(run_app_cleaning(store))
+  expect_no_warning(app <- shiny::isolate(run_app_cleaning(store)))
   expect_identical(app[names(df)], headless[names(df)])
 
   # With nothing tagged, every text column is converted.
-  untagged <- shiny::reactiveValues(clean = df, reference_lists = list(), harmonize_run_nonce = 0L)
-  everything <- shiny::isolate(run_app_cleaning(untagged))
+  untagged <- shiny::reactiveValues(clean = df, reference_lists = refs, harmonize_run_nonce = 0L)
+  expect_no_warning(everything <- shiny::isolate(run_app_cleaning(untagged)))
   expect_identical(everything$source_label, "Site u-3")
   expect_identical(everything$name, "alpha-tocopherol")
 })

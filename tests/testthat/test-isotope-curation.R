@@ -237,13 +237,22 @@ test_that("pre-resolved isotope rows carry the DSSTox name, and a failed name lo
     asked <<- c(asked, list(ids))
     tibble::tibble(dtxsid = c("DTXSID1015568", "DTXSID8021241"), preferredName = c("Cesium-137", "Radium-226"))
   }
-  result <- suppressMessages(run_curation_pipeline(clean_data, list(Chemical = "Name"), source_lookup_fn = details))
+  run_isotopes <- function(lookup, dedup_only = FALSE) {
+    expect_warning(
+      result <- suppressMessages(
+        run_curation_pipeline(clean_data, list(Chemical = "Name"), dedup_only = dedup_only, source_lookup_fn = lookup)
+      ),
+      "^Unused source identifier columns: isotope_dtxsid[.]"
+    )
+    result
+  }
+  result <- run_isotopes(details)
   expect_identical(asked, list(c("DTXSID8021241", "DTXSID1015568")))
   expect_identical(result$results$preferredName, c("Radium-226", "Radium-226", "Cesium-137"))
   expect_identical(result$results$dtxsid, clean_data$isotope_dtxsid)
 
   outage <- function(ids) stop("mock outage")
-  failed <- suppressMessages(run_curation_pipeline(clean_data, list(Chemical = "Name"), source_lookup_fn = outage))
+  failed <- run_isotopes(outage)
   expect_true(all(is.na(failed$results$preferredName)))
   expect_identical(failed$results$dtxsid, clean_data$isotope_dtxsid)
   summary <- search_failure_summary(failed)
@@ -251,11 +260,6 @@ test_that("pre-resolved isotope rows carry the DSSTox name, and a failed name lo
   expect_false("isotope_names" %in% search_failure_summary(result)$lookup)
   expect_identical(isotope_preferred_names("DTXSID1", function(ids) tibble::tibble(dtxsid = ids)), NA_character_)
   # The count-only preview never looks names up.
-  preview <- run_curation_pipeline(
-    clean_data,
-    list(Chemical = "Name"),
-    dedup_only = TRUE,
-    source_lookup_fn = function(ids) stop("the preview must not look up names")
-  )
+  preview <- run_isotopes(function(ids) stop("the preview must not look up names"), dedup_only = TRUE)
   expect_identical(preview$dedup_summary$n_names, 0L)
 })

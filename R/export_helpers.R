@@ -392,7 +392,8 @@ write_curation_output <- function(path, format = c("xlsx", "csv", "parquet"), sh
       # leaves any existing workbook untouched.
       staged <- tempfile("concert-", tmpdir = dirname(path), fileext = ".xlsx")
       on.exit(unlink(staged), add = TRUE)
-      writexl::write_xlsx(sheets, staged)
+      writer <- getOption("concert.xlsx_writer", writexl::write_xlsx)
+      writer(sheets, staged)
       check_xlsx_readable(staged, path)
       if (!file.rename(staged, path)) stop(sprintf("Could not move the written workbook to %s.", path), call. = FALSE)
     },

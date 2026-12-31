@@ -15,6 +15,10 @@
 #' @return Character vector of normalized unit strings
 #' @keywords internal
 normalize_unit_string <- function(x) {
+  mapped <- map_repeated_text(x, normalize_unit_string)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
   # (a) Trim whitespace
 
   x <- trimws(x)

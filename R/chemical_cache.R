@@ -16,6 +16,10 @@ chemical_cache_path <- function(source, context = NULL) {
 }
 
 read_chemical_cache <- function(path, queries = NULL, refresh = .lookup_cache$refresh) {
+  store <- getOption("concert.lookup_store")
+  if (!is.null(store)) {
+    return(store$read_chemical_cache(path, queries, refresh))
+  }
   empty <- list(queried = character(), rows = NULL)
   if (is.null(path) || (!is.null(queries) && !length(queries)) || !file.exists(path)) {
     return(empty)
@@ -39,6 +43,10 @@ read_chemical_cache <- function(path, queries = NULL, refresh = .lookup_cache$re
 # Merge just this response under a short writer lock. A busy or read-only
 # cache must never prevent a search. Readers see only completed checkpoints.
 checkpoint_chemicals <- function(path, queried, rows, invalidate = character()) {
+  store <- getOption("concert.lookup_store")
+  if (!is.null(store)) {
+    return(store$checkpoint_chemicals(path, queried, rows, invalidate))
+  }
   if (is.null(path) || (!length(queried) && !length(invalidate))) {
     return(invisible(NULL))
   }

@@ -537,8 +537,13 @@ test_that("literal NA stays for review without name queries or losing an indepen
     },
     .package = "ComptoxR"
   )
-  x <- tibble::tibble(name = c("NA", "Na", " NA ", "NA", "NAD"), cas = c(NA, NA, NA, "67-64-1", NA))
+  x <- tibble::tibble(
+    original_row_id = c(11L, 3L, 24L, 8L, 15L),
+    name = c("NA", "Na", " NA ", "NA", "NAD"),
+    cas = c(NA, NA, NA, "67-64-1", NA)
+  )
   out <- run_curation_pipeline(x, list(name = "Name", cas = "CASRN"))$results
+  expect_identical(out$original_row_id, x$original_row_id)
   expect_identical(out$name, x$name)
   expect_setequal(asked, c("Na", "NAD", "67-64-1"))
   expect_setequal(resolved, c("Na", "NAD"))

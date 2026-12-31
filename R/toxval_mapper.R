@@ -81,7 +81,14 @@ map_to_toxval_schema <- function(
     stop("map_to_toxval_schema: harmonized_data$orig_row_id contains invalid row indexes.")
   }
 
-  row_data <- curated_data[row_idx, , drop = FALSE]
+  row_data <- if (
+    identical(row_idx, seq_len(nrow(curated_data))) &&
+      (identical(class(curated_data), "data.frame") || identical(class(curated_data), c("tbl_df", "tbl", "data.frame")))
+  ) {
+    curated_data
+  } else {
+    curated_data[row_idx, , drop = FALSE]
+  }
 
   pick_char <- function(primary, fallback = NULL) {
     if (primary %in% names(row_data)) {
@@ -314,9 +321,27 @@ generate_source_hash <- function(result_tibble) {
     return(character())
   }
 
+  fields <- setdiff(names(result_tibble), "source_hash")
+  # Group only within this export. Every original field, including constants,
+  # still goes through the ordinary formatter and digest on the first such row.
+  if (n >= 1000L && length(fields) && !anyDuplicated(names(result_tibble))) {
+    kind <- vapply(result_tibble[fields], function(x) .Call(C_column_profile, x, FALSE), integer(1))
+    if (all(kind >= 0L)) {
+      varying <- fields[kind > 0L]
+      if (!length(varying)) {
+        return(rep(generate_source_hash(result_tibble[1L, , drop = FALSE]), n))
+      }
+      group <- vctrs::vec_group_id(result_tibble[varying])
+      if (attr(group, "n") * 2 < n) {
+        idx <- as.integer(group)
+        first <- result_tibble[!duplicated(idx), , drop = FALSE]
+        return(generate_source_hash(first)[idx])
+      }
+    }
+  }
+
   # Format ordinary columns once. Class-specific formatting (notably POSIXct)
   # can depend on neighboring values, so retain scalar conversion there.
-  fields <- setdiff(names(result_tibble), "source_hash")
   parts <- lapply(fields, function(field) {
     values <- result_tibble[[field]]
     if (is.object(values) || !is.null(dim(values)) || !is.atomic(values)) {

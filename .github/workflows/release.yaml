@@ -5,8 +5,9 @@ name: Release
 # Contents read/write on this repo, owned by an account allowed to push to main.
 
 on:
-  # Merges to main cut a patch release unless they only touch docs, site, CI,
-  # tests or tooling.
+  # Merges to main cut a patch release only when a non-merge commit since the last
+  # v* tag is feat, fix, perf, refactor or build (see the gate job). paths-ignore is
+  # a cheap first filter.
   # The workflow's own bump/NEWS commits carry [skip ci], so they do not retrigger it.
   push:
     branches: [main]
@@ -33,15 +34,75 @@ on:
         options: [none, patch, minor, major]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-main
   cancel-in-progress: false
 
 jobs:
-  release:
+  gate:
+    name: Decide release
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      revision: ${{ steps.decide.outputs.revision }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Decide whether to release
+        id: decide
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # Evaluate one revision even if main advances between jobs.
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # An explicit workflow_dispatch bump always releases.
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            echo release=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Measure from the last tag, not from github.event.before, so commits
+          # from a skipped push still count toward the next release.
+          last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD || true)
+          if [ -z "$last" ]; then
+            echo "::error::No v* tag is reachable from main; cut the first release by hand"
+            exit 1
+          fi
+          release=false
+          type_re='^([a-z]+)(\([^)]*\))?(!)?: '
+          while read -r subject; do
+            if [[ $subject =~ $type_re ]]; then
+              case ${BASH_REMATCH[1]} in
+                feat | fix | perf | refactor | build) release=true ;;
+              esac
+            else
+              echo "::warning::Ignoring non-conventional subject: $subject"
+            fi
+          done < <(git log --no-merges --format=%s "$last..HEAD")
+          if [ "$release" = true ]; then
+            echo "Releasable commits since $last; cutting a patch release"
+          else
+            echo "::notice::No releasable commits since $last; no release cut"
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     env:
       GITHUB_PAT: ${{ github.token }}
@@ -51,26 +112,26 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.gate.outputs.revision }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up R
-        uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+        uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
           use-public-rspm: true
 
       - name: Set up pandoc
-        uses: r-lib/actions/setup-pandoc@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+        uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
 
       - name: Set up Quarto
         # autonewsmd renders NEWS.md via Quarto; required on PATH for write().
         uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2
 
       - name: Install package dependencies
-        uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+        uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
         with:
           extra-packages: |
             any::desc
@@ -159,14 +220,15 @@ jobs:
           R CMD build .
           test -f "${PACKAGE}_${VERSION}.tar.gz"
 
-      # One atomic push: main and the tag update together or not at all.
+      # The pinned checkout is detached. If main advanced, the atomic push
+      # rejects both the non-fast-forward update and the tag.
       - name: Push commits and tag
         env:
           VERSION: ${{ steps.metadata.outputs.version }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_PAT || secrets.GITHUB_TOKEN }}
         run: |
           git remote set-url origin "https://x-access-token:${RELEASE_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git push --atomic origin main "v${VERSION}"
+          git push --atomic origin HEAD:refs/heads/main "v${VERSION}"
 
       - name: Create GitHub release
         env:

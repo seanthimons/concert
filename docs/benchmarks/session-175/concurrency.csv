@@ -1,0 +1,4 @@
+trial,won,stale,durable,cache_keys,restored,lock_failures,lock_ms,median_ms,p95_ms,wal_bytes
+1,1,1,102,399,TRUE,2,391,3,7.05,1404952
+2,1,1,102,399,TRUE,2,395,5,12,1404952
+3,1,1,102,399,TRUE,2,392,3,6,1404952

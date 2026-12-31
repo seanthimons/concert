@@ -89,7 +89,7 @@ test_that("load_all_reference_lists returns expected structure", {
   withr::with_tempdir({
     cache_dir <- "test_cache"
 
-    result <- load_all_reference_lists(cache_dir)
+    result <- load_fallback_references(cache_dir)
 
     # Check structure - function now returns 7 keys:
     # stop_words, block_patterns, functional_categories added Phase 13;
@@ -296,7 +296,7 @@ test_that("load_all_reference_lists merges sidecar rows after defaults and sidec
       file.path(cache_dir, "user_reference_lists.rds")
     )
 
-    result <- load_all_reference_lists(cache_dir)
+    result <- load_fallback_references(cache_dir)
     unknown_rows <- result$stop_words[result$stop_words$term == "unknown", ]
 
     expect_equal(nrow(unknown_rows), 1)
@@ -703,7 +703,7 @@ test_that("environmental overrides resolve legacy blank-target ECOTOX units", {
 test_that("load_all_reference_lists includes unit_map", {
   withr::with_tempdir({
     cache_dir <- "test_cache"
-    result <- load_all_reference_lists(cache_dir)
+    result <- load_fallback_references(cache_dir)
 
     expect_true("unit_map" %in% names(result))
   })
@@ -773,7 +773,7 @@ test_that("load_toxval_schema uses typed NA values", {
 test_that("load_all_reference_lists includes toxval_schema", {
   withr::with_tempdir({
     cache_dir <- "test_cache"
-    result <- load_all_reference_lists(cache_dir)
+    result <- load_fallback_references(cache_dir)
 
     expect_true("toxval_schema" %in% names(result))
   })

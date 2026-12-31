@@ -372,6 +372,7 @@ server <- function(input, output, session) {
     data_store$consensus_summary <- NULL
     data_store$resolution_state <- NULL
     data_store$script_baseline_state <- NULL
+    data_store$project_view <- NULL
     data_store$qc_results <- NULL
     data_store$dtxsid_cols <- NULL
     data_store$priority_order <- NULL
@@ -429,6 +430,7 @@ server <- function(input, output, session) {
     data_store$consensus_summary <- NULL
     data_store$resolution_state <- NULL
     data_store$script_baseline_state <- NULL
+    data_store$project_view <- NULL
     data_store$qc_results <- NULL
     data_store$detection_results <- NULL
     data_store$toxval_output <- NULL

@@ -30,6 +30,10 @@ product_code_pattern <- paste0(
 #' is_cas("not-a-casrn")
 #' is_cas(c("50-00-0", "50-00-1", NA, "7732-18-5"))
 is_cas <- function(x) {
+  mapped <- map_repeated_text(x, is_cas)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
   x <- as.character(x)
   out <- !is.na(x) & grepl("^\\d{2,7}-\\d{2}-\\d$", x)
   ok <- which(out)
@@ -84,6 +88,10 @@ is_cas <- function(x) {
 #' as_cas("50-00-1") # Invalid check digit
 #' as_cas("not-a-casrn")
 as_cas <- function(x) {
+  mapped <- map_repeated_text(x, as_cas)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
   x <- as.character(x)
   # Source identifiers such as NOCAS_1355346 are not CAS numbers, even if
   # their digits happen to satisfy the CAS checksum after reformatting.
@@ -152,6 +160,10 @@ as_cas <- function(x) {
 #' # [[5]]
 #' # character(0)
 extract_cas <- function(x) {
+  mapped <- map_repeated_text(x, extract_cas)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
   x <- gsub(product_code_pattern, " ", x, perl = TRUE)
   x <- gsub(
     "\\b(?:EC|EINECS|ELINCS)(?:[\\h\\p{Pd}]*(?:No\\.?|Nr\\.?|numbers?))?\\h*[:#]?\\h*[0-9-]+\\b",
@@ -191,6 +203,10 @@ extract_cas <- function(x) {
 #'   not flagged or not recoverable), one row per element of `x`.
 #' @keywords internal
 repair_cas_date_coercion <- function(x) {
+  mapped <- map_repeated_text(x, repair_cas_date_coercion)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
   x <- trimws(as.character(x))
   repair <- rep(NA_character_, length(x))
   valid <- function(cas) !is.na(cas) & unname(is_cas(cas)) %in% TRUE

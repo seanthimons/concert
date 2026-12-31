@@ -251,6 +251,7 @@ mod_harmonize_server <- function(id, data_store) {
 
     run_harmonization_pipeline <- function(mask = NULL) {
       req(data_store$clean)
+      check_project_review(data_store)
       h_mask <- normalize_harmonize_step_mask(mask)
 
       # Allow run when either numeric or study-type tags are present
@@ -976,13 +977,13 @@ mod_harmonize_server <- function(id, data_store) {
             tbl$source %in% c("user", "user_passthrough")
         )
         if (length(idx) > 0) {
-          data_store$unit_map_working <- tbl[-idx[1], ]
+          if (!save_working_map(data_store, "unit_map", tbl[-idx[1], ])) return()
         }
       } else if (msg$type == "corrections") {
         tbl <- data_store$corrections_working
         idx <- which(tbl$pattern == msg$term)
         if (length(idx) > 0) {
-          data_store$corrections_working <- tbl[-idx[1], ]
+          if (!save_working_map(data_store, "corrections", tbl[-idx[1], ])) return()
         }
       }
     })
@@ -1077,7 +1078,9 @@ mod_harmonize_server <- function(id, data_store) {
         }
       }
 
-      data_store$unit_map_working <- dplyr::bind_rows(tbl, new_row)
+      if (!save_working_map(data_store, "unit_map", dplyr::bind_rows(tbl, new_row))) {
+        return()
+      }
       removeModal()
     })
 
@@ -1190,7 +1193,9 @@ mod_harmonize_server <- function(id, data_store) {
         }
       }
 
-      data_store$corrections_working <- dplyr::bind_rows(tbl, new_row)
+      if (!save_working_map(data_store, "corrections", dplyr::bind_rows(tbl, new_row))) {
+        return()
+      }
       removeModal()
     })
 
@@ -1499,10 +1504,10 @@ mod_harmonize_server <- function(id, data_store) {
         return()
       }
 
-      data_store$corrections_working <- append_numeric_corrections(
-        data_store$corrections_working,
-        validation$valid
-      )
+      corrections <- append_numeric_corrections(data_store$corrections_working, validation$valid)
+      if (!save_working_map(data_store, "corrections", corrections)) {
+        return()
+      }
       data_store$numeric_correction_queue <- if (nrow(validation$invalid) > 0L) {
         validation$invalid[, names(empty_numeric_correction_queue()), drop = FALSE]
       } else {
@@ -1778,13 +1783,18 @@ mod_harmonize_server <- function(id, data_store) {
         if (length(idx) > 0) tbl <- tbl[-idx[1], ]
       }
 
-      data_store$media_map_working <- dplyr::bind_rows(new_row, tbl)
+      if (!save_working_map(data_store, "media_map", dplyr::bind_rows(new_row, tbl))) {
+        return()
+      }
 
-      # Persist user rows only to RDS (D-09)
-      user_rows <- data_store$media_map_working[data_store$media_map_working$source == "user", ]
-      cache_path <- system.file("extdata/reference_cache", package = "concert")
-      if (nzchar(cache_path)) {
-        saveRDS(user_rows, file.path(cache_path, "user_media_map.rds"), compress = FALSE)
+      # An attached project owns the mapping and never writes a second copy
+      # into the package's shared reference cache.
+      if (is.null(data_store$project)) {
+        user_rows <- data_store$media_map_working[data_store$media_map_working$source == "user", ]
+        cache_path <- system.file("extdata/reference_cache", package = "concert")
+        if (nzchar(cache_path)) {
+          saveRDS(user_rows, file.path(cache_path, "user_media_map.rds"), compress = FALSE)
+        }
       }
 
       removeModal()
@@ -1906,7 +1916,9 @@ mod_harmonize_server <- function(id, data_store) {
       for (u in unmatched_units) {
         tbl <- add_passthrough_mapping(u, tbl)
       }
-      data_store$unit_map_working <- tbl
+      if (!save_working_map(data_store, "unit_map", tbl)) {
+        return()
+      }
 
       showNotification(
         sprintf(
