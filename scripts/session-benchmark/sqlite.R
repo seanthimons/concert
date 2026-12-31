@@ -12,6 +12,11 @@ trial_search_checksums <- lookup_checksums
 # ability to run without its disposable cache. Never retry a failed write,
 # trust an unreadable block, or handle errors from the service or ledger.
 with_cache_trial <- function(con, code, allow_bypass = FALSE) {
+  # Exercise the actual adapter below the recovery journal. Older releases
+  # without that layer still need the original benchmark bindings.
+  if (exists("read_shared_chemicals", asNamespace("concert"), inherits = FALSE)) {
+    return(with_lookup_store(con, code, allow_bypass))
+  }
   methods <- lookup_methods(con, allow_bypass)
   testthat::local_mocked_bindings(
     read_chemical_cache = methods$read_chemical_cache,
