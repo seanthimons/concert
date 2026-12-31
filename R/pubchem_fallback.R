@@ -235,12 +235,13 @@ add_pubchem_candidates <- function(
     message(sprintf("[pubchem] %d recorded queries reused, %d pending", cached, length(queries) - cached))
   }
   path <- if (is.null(recorded)) chemical_cache_path("pubchem", pubchem_snapshot())
-  cached <- read_chemical_cache(path, queries)$rows
+  cached <- read_chemical_cache(path, queries, capture = FALSE)$rows
   if (NROW(cached)) {
     # Recheck only negatives that could have come from an unsafe URL path.
     legacy <- is.na(cached[["form_safe"]] %||% NA)
     stale <- legacy & cached$status == "no_hit" & grepl("[/%#?]", cached$.query)
     cached <- cached[!stale, , drop = FALSE]
+    checkpoint_answers(basename(path), cached$.query, cached)
     statuses[cached$.query] <- cached$status
     cid_results[cached$.query] <- cached$cids
     candidate_results[cached$.query] <- cached$candidates

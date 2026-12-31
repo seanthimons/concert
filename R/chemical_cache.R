@@ -20,20 +20,19 @@ chemical_cache_path <- function(source, context = NULL) {
   file.path(root, "chemicals-v1", name)
 }
 
-read_chemical_cache <- function(path, queries = NULL, refresh = .lookup_cache$refresh, require_echo = FALSE) {
+read_chemical_cache <- function(path, queries = NULL, refresh = .lookup_cache$refresh, capture = TRUE) {
   if (is.null(path) || is.null(queries) || is.null(getOption("concert.curation_checkpoint"))) {
     return(read_shared_chemicals(path, queries, refresh))
   }
   source <- basename(path)
   saved <- checkpoint_read(source, queries)
   shared <- read_shared_chemicals(path, setdiff(queries, saved$queried), refresh)
-  # Older bulk-name stores considered an omitted reply a negative. Do not
-  # reserve its journal key before the retry receives an actual response.
-  if (require_echo) {
-    shared$queried <- intersect(shared$queried, shared$rows$.query)
-  }
   if (length(shared$queried)) {
-    checkpoint_answers(source, shared$queried, shared$rows)
+    # Some services need to revalidate legacy negatives before accepting
+    # them. Those callers capture the usable rows after that check.
+    if (capture) {
+      checkpoint_answers(source, shared$queried, shared$rows)
+    }
     saved$queried <- c(saved$queried, shared$queried)
     if (NROW(shared$rows)) saved$rows <- bind_lookup_rows(saved$rows, shared$rows)
   }

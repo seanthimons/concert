@@ -208,3 +208,16 @@ test_that("an unacknowledged exact miss in a legacy store cannot hide a later co
   expect_identical(run()$dtxsid, "DTXSID90000001")
   expect_identical(called, 1L)
 })
+
+test_that("recorded PubChem evidence is part of a worker request and its recovery key", {
+  term <- "Unknownone"
+  store <- list(clean = data.frame(name = term), column_tags = list(name = "Name"), pubchem = TRUE)
+  recorded <- list(Unknownone = list(status = "hit", cids = "10", candidates = "10:DTXSID123"))
+  withr::local_options(list(concert.pubchem_evidence = recorded))
+  request <- prepare_curation_job(store)
+  expect_identical(request$job$options$concert.pubchem_evidence, recorded)
+  options(concert.pubchem_evidence = list())
+  expect_false(identical(request$job$signature, prepare_curation_job(store)$job$signature))
+  options(concert.pubchem_evidence = list(Unknownone = new.env()))
+  expect_error(prepare_curation_job(store), "plain")
+})

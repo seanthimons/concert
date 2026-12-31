@@ -46,10 +46,20 @@ curation_job_options <- function() {
     "concert.ctx_concurrency",
     "concert.envharmonizer_cache",
     "concert.local_name_ties",
+    "concert.pubchem_evidence",
     "concert.pubchem_path"
   )
   values <- stats::setNames(lapply(names, getOption), names)
-  if (!all(vapply(values, function(x) is.null(x) || (is.atomic(x) && !is.object(x)), logical(1)))) {
+  plain <- function(x) {
+    if (is.object(x)) {
+      return(FALSE)
+    }
+    if (is.list(x)) {
+      return(all(vapply(x, plain, logical(1))))
+    }
+    is.null(x) || is.atomic(x)
+  }
+  if (!all(vapply(values, plain, logical(1)))) {
     stop("Worker options must be plain values.", call. = FALSE)
   }
   values
@@ -57,6 +67,7 @@ curation_job_options <- function() {
 
 prepare_curation_job <- function(store, retry = NULL, directory = NULL) {
   dispatch <- project_dispatch(store$project, store$file_info$datapath)
+  settings <- curation_job_options()
   before <- curation_job_state(store)
   data <- before[c(
     "clean",
@@ -103,7 +114,7 @@ prepare_curation_job <- function(store, retry = NULL, directory = NULL) {
     project = store$project$worker,
     directory = directory,
     lookup = getOption("concert.lookup_store")$worker,
-    options = curation_job_options(),
+    options = settings,
     offline = offline_search(),
     strict = isTRUE(getOption("concert.lookup_session")$strict)
   )

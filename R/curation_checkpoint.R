@@ -16,6 +16,7 @@ curation_signature <- function(cleaned, original, tags, ignored, settings, detec
       cichem_version(),
       local_tie_version(),
       pubchem_snapshot(),
+      getOption("concert.pubchem_evidence"),
       getOption("ComptoxR.pubchem_burl", Sys.getenv("pubchem_burl")),
       unname(tools::md5sum(file.path(resolve_curation_reference_cache_dir(), "wqx_dictionary.rds"))),
       source,

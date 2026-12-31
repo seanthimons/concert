@@ -514,7 +514,7 @@ lookup_store <- function(lookup, values, path = chemical_cache_path(lookup), req
       if (NROW(store$rows)) store$rows <- store$rows[!store$rows$.query %in% saved, , drop = FALSE]
     }
   }
-  shared <- read_chemical_cache(path, setdiff(values, store$queried), require_echo = require_echo)
+  shared <- read_chemical_cache(path, setdiff(values, store$queried), capture = !require_echo)
   if (length(shared$queried)) {
     store$queried <- c(store$queried, shared$queried)
     if (NROW(shared$rows)) store$rows <- bind_lookup_rows(store$rows, shared$rows)
