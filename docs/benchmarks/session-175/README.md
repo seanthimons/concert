@@ -1,5 +1,8 @@
 # CONCERT session benchmark
 
+This is the original storage spike. See the [follow-up comparison](../session-119/README.md)
+for the installed local project, updated processing and parallel Excel export.
+
 **Keep the Shiny review changes.** With a million input rows and the existing
 RDS cache, they saved 40–55 seconds to first review and 55–95 seconds through
 export. Switching only the lookup cache to SQLite produced no consistent

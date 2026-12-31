@@ -3,8 +3,10 @@
 Run from the repository root. [Issue 175](https://github.com/seanthimons/concert/issues/175)
 compares installed builds. Its original SQLite bindings were experimental.
 [Issue 119](https://github.com/seanthimons/concert/issues/119) measures the
-[combined local project](../../docs/benchmarks/session-119/methods.md)
-using the installed Shiny and headless integrations. These benchmark commands
+[combined local project](../../docs/benchmarks/session-119/README.md)
+using the installed Shiny and headless integrations. After installing both
+builds, follow the [five-way comparison](../../docs/benchmarks/session-119/methods.md)
+to include the optional project and parallel writer. These benchmark commands
 operate only on disposable fixtures.
 See the [session results and recommendations](../../docs/benchmarks/session-175/README.md),
 [review, cache, query and import measurements](../../docs/benchmarks/session-175/probes.md)

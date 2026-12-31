@@ -1,5 +1,18 @@
 # Reproduce the local project measurements
 
+The [published results](README.md) compare v0.7.6 (`2f2bdb8`) with
+candidate `402a22e` using the runner at `2426dbd`. The release was also
+the tip of upstream main at the start of the experiment. The installed
+code was unchanged between the candidate and the runner. The [initial
+spike](../session-175/README.md) and a four-way development pilot are
+separate experiments. Their observations are excluded from these medians.
+
+The host ran Debian 13 on KVM, with four AMD EPYC 9354P virtual CPUs,
+15 GiB RAM and local ext4. The environment used R 4.6.1, Rcpp 1.1.2,
+RSQLite and SQLite 3.54.1, DuckDB 1.5.5, Arrow 25.0.1, Shiny 1.14.0
+and [the same dependencies as the spike](../session-175/packages.csv).
+BLAS used one thread. The operating system file cache remained warm.
+
 Run everything from a clean checkout of this branch on Linux. Use the
 [isolated library setup](../../../scripts/session-benchmark/README.md) to
 install **v0.7.6** and the **candidate** into different empty libraries.
@@ -51,6 +64,12 @@ sums measured stages through review. Take the maximum observed resource
 peak across trials. Disk includes open unlinked scratch files. The sampler
 stops a child above 8,704 MiB RSS, below 2 GiB of available host memory or
 below 4 GiB of free disk. A stopped child cannot contribute a passing run.
+
+For the recorded series the outer loop ran in nine consecutive batches,
+one for both 100k workflows and one per 1M workflow in each trial. All
+batches shared the same build, writer compilation cache and trial order.
+Every triple completed in sequence. The command above runs all nine
+batches together.
 
 For a single diagnostic triple, select the library for that variant and
 use a fresh parent directory. Change the last argument for another trial.
@@ -201,16 +220,22 @@ worker before and after commit.
 ## Other checks and private controls
 
 Run the package tests and the installed workflow checks separately.
+The post-run tests rebuild the medians from [published sessions](runs.csv)
+and compare every time and CPU total with the [stage records](stages.csv).
+The [race table](concurrency.csv) stacks the three `results.csv` files
+with the trial number as the first column.
 
 ```bash
+export R_LIBS="$work/candidate:$deps"
 python3 -B scripts/tests/test_session_profile.py
 for test in scripts/tests/test_{local_project,project_*,parallel_workbook,combined_report}.R; do
   Rscript --vanilla "$test"
 done
 ```
 
-[Review replay](replay.csv) and [backup comparisons](backup-replay.csv) contain
-aggregate checks from two trusted local reviews. The original inputs, user
+[Review replay](replay.csv), [24 timing records](review-runs.csv) and
+[backup comparisons](backup-replay.csv) contain aggregate checks from
+two trusted local reviews. The original inputs, user
 decisions, cache contents and reviewed records remain private. With access
 to an equivalent private fixture, use
 [`replay_session(..., project = TRUE)`](../../../scripts/session-benchmark/replay.R)
@@ -220,3 +245,24 @@ parent cache. It verifies the added project view separately. The existing
 source flags are replayed and checked against the reviewed scope before import.
 For backup verification, call `benchmark_project_backup()` with that
 pre-publication project, its saved iteration, lock, recipe and stable source key.
+
+Run each dataset three times for `release`, `control`, `project` and
+`indexed` in fresh processes, rotating the order. Here `control` is the
+candidate without an attached project. Neither review reached workbook
+export, so writer selection does not affect this comparison. Both candidate
+project variants attach the same reviewed state. Only `indexed` imports
+the disposable response cache to SQLite. Mark any live request as a failure.
+
+The `first` clock stops when the first review tables have been written.
+The `elapsed` clock stops when `curate_iterate()` returns. The `persisted`
+and CPU measurements add writing the gzip checkpoint. All three elapsed
+times start immediately before the iteration, after opening connections,
+loading the seed and importing existing flags. Seed import has its own
+column. Times are in seconds, peak resident memory in MiB and file sizes
+in bytes. No original paths or decisions are in the published table.
+
+One Stratum process stopped after writing the R checkpoint, before saving a
+timing record. On a separate copy, the SQLite database and write-ahead log
+passed the integrity check. Its revision matched the checkpoint and the
+original review fields matched the control. The table uses a complete
+replacement measurement in a new directory.
