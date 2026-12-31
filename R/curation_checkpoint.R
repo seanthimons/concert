@@ -74,6 +74,17 @@ checkpoint_width <- function() {
   as.integer(min(n, 200L))
 }
 
+checkpoint_groups <- function(keys) {
+  if (!length(keys)) {
+    return(list())
+  }
+  width <- getOption("concert.curation_checkpoint")$width
+  if (is.null(width) || length(keys) <= width) {
+    return(list(keys))
+  }
+  split(keys, ceiling(seq_along(keys) / width))
+}
+
 open_curation_checkpoint <- function(
   signature,
   nrows,

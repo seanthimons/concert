@@ -110,29 +110,57 @@ source_identifier_evidence <- function(
   if (!length(ids)) {
     return(evidence)
   }
+  saved <- checkpoint_read("source_identifier", ids)
+  blocks <- list(saved$rows)
+  for (batch in checkpoint_groups(setdiff(ids, saved$queried))) {
+    found <- source_identifier_batch(batch, lookup_fn, checked_at)
+    unavailable <- found$validation_status == "unavailable"
+    if (any(unavailable)) {
+      queue_retry("source_identifier", batch[unavailable])
+    }
+    checkpoint_answers("source_identifier", batch[!unavailable], found)
+    blocks[[length(blocks) + 1L]] <- found
+  }
+  checked <- dplyr::bind_rows(blocks)
+  for (field in setdiff(names(checked), ".query")) {
+    evidence[[field]][valid] <- checked[[field]][match(evidence$source_candidate_id[valid], checked$.query)]
+  }
+  evidence
+}
+
+source_identifier_batch <- function(ids, lookup_fn, checked_at) {
+  evidence <- tibble::tibble(
+    .query = ids,
+    checked_at = checked_at,
+    validation_status = "unavailable",
+    validation_reason = "Missing authoritative response schema",
+    preferred_name = NA_character_,
+    casrn = NA_character_
+  )
+  dropped <- FALSE
   response <- tryCatch(
     {
       require_online()
-      lookup_fn(ids)
+      withCallingHandlers(lookup_fn(ids), warning = function(w) {
+        if (is_dropped_chunk_warning(w)) dropped <<- TRUE
+      })
     },
-    error = function(e) e
+    error = identity
   )
-  unavailable <- inherits(response, "error") || !is.data.frame(response) || !"dtxsid" %in% names(response)
-  if (unavailable) {
-    queue_retry("source_identifier", ids)
-    evidence$validation_status[valid] <- "unavailable"
-    evidence$validation_reason[valid] <- if (inherits(response, "error")) {
-      conditionMessage(response)
-    } else {
-      "Missing authoritative response schema"
-    }
+  if (inherits(response, "error")) {
+    evidence$validation_reason <- conditionMessage(response)
+    return(evidence)
+  }
+  if (!is.data.frame(response) || !"dtxsid" %in% names(response)) {
     return(evidence)
   }
   returned <- normalize_source_dtxsid(response$dtxsid)
   for (id in ids) {
-    rows <- which(valid & evidence$source_candidate_id == id)
+    rows <- match(id, ids)
     hit <- which(!is.na(returned) & returned == id)
-    status <- if (!length(hit)) {
+    status <- if (!length(hit) && dropped) {
+      "unavailable"
+    } else if (!length(hit)) {
       if (any(!is.na(returned) & !returned %in% ids)) "returned_id_mismatch" else "not_found"
     } else if (length(hit) > 1L) {
       "ambiguous"
@@ -142,6 +170,7 @@ source_identifier_evidence <- function(
     evidence$validation_status[rows] <- status
     evidence$validation_reason[rows] <- switch(
       status,
+      unavailable = "Authoritative response incomplete",
       validated = "Exact unique authoritative ID; source correspondence requires review",
       ambiguous = "Multiple authoritative records returned",
       returned_id_mismatch = "Returned ID does not match requested ID",
@@ -156,6 +185,7 @@ source_identifier_evidence <- function(
   }
   evidence
 }
+
 
 attach_source_identifier_evidence <- function(df, tags, lookup_fn = source_identifier_lookup, original_data = NULL) {
   evidence <- source_identifier_evidence(df, tags, lookup_fn)

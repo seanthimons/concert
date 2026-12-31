@@ -68,7 +68,37 @@ verify_search <- function(recovery, path = NULL) {
 
 # ComptoxR can return a partial or empty table after warning about dropped
 # chunks. Keep the successful rows and retry only IDs still unanswered.
-enrichment_response <- function(ids, request) {
+enrichment_response <- function(ids, request, source) {
+  if (is.null(getOption("concert.curation_checkpoint"))) {
+    return(fetch_enrichment(ids, request(ids)))
+  }
+  saved <- checkpoint_read(source, ids)
+  blocks <- list(saved$rows)
+  failed <- character()
+  for (batch in checkpoint_groups(setdiff(ids, saved$queried))) {
+    response <- fetch_enrichment(batch, request(batch))
+    rows <- response$rows
+    if (inherits(rows, "error") || (NROW(rows) && !"dtxsid" %in% names(rows))) {
+      failed <- c(failed, batch)
+      next
+    }
+    failed <- c(failed, response$failed)
+    if (NROW(rows)) {
+      rows <- rows[rows$dtxsid %in% batch, , drop = FALSE]
+      rows$.query <- rows$dtxsid
+      blocks[[length(blocks) + 1L]] <- rows
+    }
+    checkpoint_answers(source, setdiff(batch, response$failed), rows)
+  }
+  rows <- do.call(bind_lookup_rows, blocks)
+  if (NROW(rows)) {
+    rows <- rows[order(match(rows$.query, ids)), , drop = FALSE]
+    rows$.query <- NULL
+  }
+  list(rows = rows, failed = failed)
+}
+
+fetch_enrichment <- function(ids, request) {
   dropped <- FALSE
   raw <- tryCatch(
     {

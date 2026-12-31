@@ -616,9 +616,14 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
     store$queried <- intersect(store$queried, store$rows$.query)
   }
   todo <- setdiff(values, store$queried)
-  if (length(todo)) {
-    raw <- fetch_retry(todo)
-    returned <- answered(raw, todo)
+  incomplete <- FALSE
+  # Exact-name POSTs are already bounded and checkpointed in the decoder.
+  # The CAS and single-query wrappers otherwise return only after *all*
+  # internal requests finish, losing earlier successes on process exit.
+  batches <- if (require_echo && length(todo)) list(todo) else checkpoint_groups(todo)
+  for (batch in batches) {
+    raw <- fetch_retry(batch)
+    returned <- answered(raw, batch)
     if (is.null(returned)) {
       return(raw)
     }
@@ -626,9 +631,11 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
       raw$.query <- raw[[grep("^search.?value$", names(raw), ignore.case = TRUE, value = TRUE)[1]]]
       store$rows <- bind_lookup_rows(store$rows, raw)
     }
-    # Misses are stored unless a failure leaves them in doubt; a fetch that names its failed values removes the doubt.
-    known <- if (is.null(attr(raw, "failed"))) returned else setdiff(todo, attr(raw, "failed"))
-    answered_values <- if (is.null(failure)) todo else known
+    # An acknowledged miss is evidence. A missing reply after a dropped
+    # request remains retryable, even when the next batch succeeds.
+    known <- if (is.null(attr(raw, "failed"))) returned else setdiff(batch, attr(raw, "failed"))
+    answered_values <- if (is.null(failure)) batch else known
+    incomplete <- incomplete || !is.null(failure)
     store$queried <- c(store$queried, answered_values)
     checkpoint_chemicals(path, answered_values, if (NROW(raw)) raw)
   }
@@ -643,7 +650,7 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
   rows <- rows[rows$.query %in% values, , drop = FALSE]
   rows <- rows[order(match(rows$.query, values)), , drop = FALSE]
   rows$.query <- NULL
-  if (!is.null(failure)) {
+  if (incomplete) {
     attr(rows, "failed") <- setdiff(values, store$queried)
   }
   rows
@@ -2158,7 +2165,8 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
 
   response <- enrichment_response(
     dtxsids_to_fetch,
-    ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(dtxsids_to_fetch, projection = projection)
+    function(ids) ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(ids, projection = projection),
+    paste0("detail-", projection)
   )
   raw <- response$rows
   if (inherits(raw, "error")) {
@@ -2517,7 +2525,8 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
 
   response <- enrichment_response(
     dtxsids_to_fetch,
-    ComptoxR::ct_chemical_synonym_search_by_dtxsid_bulk(dtxsids_to_fetch)
+    ComptoxR::ct_chemical_synonym_search_by_dtxsid_bulk,
+    "synonyms"
   )
   raw <- response$rows
   if (inherits(raw, "error")) {
