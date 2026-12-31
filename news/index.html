@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">concert</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.8</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -37,25 +37,13 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/seanthimons/concert/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.7.8" id="concert-078-2026-12-31">concert 0.7.8 (2026-12-31)<a class="anchor" aria-label="anchor" href="#concert-078-2026-12-31"></a></h2>
+<h2 class="pkg-version" data-toc-text="0.8.0" id="concert-080-2026-12-31">concert 0.8.0 (2026-12-31)<a class="anchor" aria-label="anchor" href="#concert-080-2026-12-31"></a></h2>
 <div class="section level4">
-<h4 id="ci-0-7-8">CI<a class="anchor" aria-label="anchor" href="#ci-0-7-8"></a></h4>
-<ul><li>release on push only when commits since the last tag ship a change (<a href="https://github.com/seanthimons/concert/issues/230" class="external-link">#230</a>) (<a href="https://github.com/seanthimons/concert/tree/cc232d6ce43deec99d1b8fdb30dfd91c5b5affcd" class="external-link">cc232d6</a>)</li>
-</ul></div>
-<div class="section level4">
-<h4 id="other-changes-0-7-8">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-7-8"></a></h4>
-<ul><li>bump version to 0.7.8 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/c95de8b5c06aa1043eaa50192a0300a8396bcf7b" class="external-link">c95de8b</a>)</li>
-</ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.7.7...v0.7.8" class="external-link"><code>v0.7.7...v0.7.8</code></a></p>
-</div>
-</div>
-    <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.7.7" id="concert-077-2026-12-31">concert 0.7.7 (2026-12-31)<a class="anchor" aria-label="anchor" href="#concert-077-2026-12-31"></a></h2>
-<div class="section level4">
-<h4 id="new-features-0-7-7">New features<a class="anchor" aria-label="anchor" href="#new-features-0-7-7"></a></h4>
+<h4 id="new-features-0-8-0">New features<a class="anchor" aria-label="anchor" href="#new-features-0-8-0"></a></h4>
 <ul><li>archive analytical runs as verified Zstandard Parquet in project backups (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/7b15f6eb039c6c42ae5c117c64fc9ab398c95079" class="external-link">7b15f6e</a>)</li>
 <li>verify imported flag rules against reviewed source rows (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/08e28aa71b306109844a1e12459abbe45cdbb943" class="external-link">08e28aa</a>)</li>
 <li>replay attached projects through the headless commands and standalone scripts (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/10be1f2ed4ccef493bd5a6d8c2313f24f8f1db49" class="external-link">10be1f2</a>)</li>
@@ -72,7 +60,7 @@
 <li>publish verified immutable DuckDB snapshots from explicit headless runs (<a href="https://github.com/seanthimons/concert/issues/185" class="external-link">#185</a>) (<a href="https://github.com/seanthimons/concert/tree/f6ce11b0de30d13dbad7fce0c8905c48a3f47a24" class="external-link">f6ce11b</a>)</li>
 </ul></div>
 <div class="section level4">
-<h4 id="bug-fixes-0-7-7">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-7-7"></a></h4>
+<h4 id="bug-fixes-0-8-0">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-8-0"></a></h4>
 <ul><li>apply the same WQX name in the app and replay (<a href="https://github.com/seanthimons/concert/issues/193" class="external-link">#193</a>, <a href="https://github.com/seanthimons/concert/issues/195" class="external-link">#195</a>) (<a href="https://github.com/seanthimons/concert/tree/c99d5cfc58d2d7924b0f741bae14dbc2d25b8c10" class="external-link">c99d5cf</a>)</li>
 <li>update consensus names only for changed WQX picks (<a href="https://github.com/seanthimons/concert/issues/195" class="external-link">#195</a>) (<a href="https://github.com/seanthimons/concert/tree/9ce840fc9c2400e6bc3a13f112caeab6e561146a" class="external-link">9ce840f</a>)</li>
 <li>withhold downloads when another reviewer changes the project (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/402a22ee66f3f6317f81cd4e0f2d69ceb752443c" class="external-link">402a22e</a>)</li>
@@ -97,7 +85,7 @@
 <li>verify snapshot views, counts and journals and include legacy picks (<a href="https://github.com/seanthimons/concert/issues/185" class="external-link">#185</a>) (<a href="https://github.com/seanthimons/concert/tree/f980094d4efcf6ee279756887fb00d13ef5e12d5" class="external-link">f980094</a>)</li>
 </ul></div>
 <div class="section level4">
-<h4 id="performance-0-7-7">Performance<a class="anchor" aria-label="anchor" href="#performance-0-7-7"></a></h4>
+<h4 id="performance-0-8-0">Performance<a class="anchor" aria-label="anchor" href="#performance-0-8-0"></a></h4>
 <ul><li>save the validated Shiny decision without a second registry request (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/94a6731839aa567fcad9aee353e67913ce8a5d2e" class="external-link">94a6731</a>)</li>
 <li>stream chemical units, qualifiers and UTF-8 text with exact XML escaping (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/e4bd8d038b9f1528e2c0063408e10d0caea10b3b" class="external-link">e4bd8d0</a>)</li>
 <li>stream large workbooks in ordered parallel blocks with safe fallback (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/83682693bd5bc77a268552fb73aaa4975d6fb656" class="external-link">8368269</a>)</li>
@@ -111,7 +99,7 @@
 <li>align source fields by column while preserving display priority (<a href="https://github.com/seanthimons/concert/issues/175" class="external-link">#175</a>) (<a href="https://github.com/seanthimons/concert/tree/39d49bc2743a00325567f23e440ff2d00cd2a86c" class="external-link">39d49bc</a>)</li>
 </ul></div>
 <div class="section level4">
-<h4 id="tests-0-7-7">Tests<a class="anchor" aria-label="anchor" href="#tests-0-7-7"></a></h4>
+<h4 id="tests-0-8-0">Tests<a class="anchor" aria-label="anchor" href="#tests-0-8-0"></a></h4>
 <ul><li>verify session timings, project restores and review parity against v0.7.6 (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/6df711f8dea0e1e20378a0fcabd4bbd621ecbabd" class="external-link">6df711f</a>)</li>
 <li>isolate the default upgrade from optional parallel Excel export (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/2426dbd17454c321308a112d9e63f6380d54f0a4" class="external-link">2426dbd</a>)</li>
 <li>repeat compact backups against both protected reviews (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/adee4da0841079e06a26e0c9ad1d967ebc75b16f" class="external-link">adee4da</a>)</li>
@@ -152,12 +140,16 @@
 <li>profile installed Shiny and headless sessions with fixed chemical responses (<a href="https://github.com/seanthimons/concert/issues/175" class="external-link">#175</a>) (<a href="https://github.com/seanthimons/concert/tree/3cf312498d812357da92621748208ac4d569bc36" class="external-link">3cf3124</a>)</li>
 </ul></div>
 <div class="section level4">
-<h4 id="ci-0-7-7">CI<a class="anchor" aria-label="anchor" href="#ci-0-7-7"></a></h4>
-<ul><li>bump baseline pins to v2.5.0 (<a href="https://github.com/seanthimons/concert/tree/f0407fc5c7f798e0388e413571a05d7a92164866" class="external-link">f0407fc</a>)</li>
+<h4 id="ci-0-8-0">CI<a class="anchor" aria-label="anchor" href="#ci-0-8-0"></a></h4>
+<ul><li>release on push only when commits since the last tag ship a change (<a href="https://github.com/seanthimons/concert/issues/230" class="external-link">#230</a>) (<a href="https://github.com/seanthimons/concert/tree/cc232d6ce43deec99d1b8fdb30dfd91c5b5affcd" class="external-link">cc232d6</a>)</li>
+<li>enforce air formatting and jarl linting (<a href="https://github.com/seanthimons/concert/tree/6c692709989d036fa3a80975d798b9024603579e" class="external-link">6c69270</a>)</li>
+<li>bump baseline pins to v2.5.0 (<a href="https://github.com/seanthimons/concert/tree/f0407fc5c7f798e0388e413571a05d7a92164866" class="external-link">f0407fc</a>)</li>
 </ul></div>
 <div class="section level4">
-<h4 id="docs-0-7-7">Docs<a class="anchor" aria-label="anchor" href="#docs-0-7-7"></a></h4>
-<ul><li>update NEWS.md for v0.7.7 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/59ea5522064d7dfce2973e37b7c36af1c93b9537" class="external-link">59ea552</a>)</li>
+<h4 id="docs-0-8-0">Docs<a class="anchor" aria-label="anchor" href="#docs-0-8-0"></a></h4>
+<ul><li>show how to reproduce the formatting and lint checks (<a href="https://github.com/seanthimons/concert/issues/228" class="external-link">#228</a>) (<a href="https://github.com/seanthimons/concert/tree/d1e9032e3f5e473c85df88e3d2231095d2d19b9c" class="external-link">d1e9032</a>)</li>
+<li>update NEWS.md for v0.7.8 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/3fe8deba4d68abc90e871e8d9cfc76771d2833c8" class="external-link">3fe8deb</a>)</li>
+<li>update NEWS.md for v0.7.7 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/59ea5522064d7dfce2973e37b7c36af1c93b9537" class="external-link">59ea552</a>)</li>
 <li>record the existing Shiny reset after CAS extraction (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/586bf329f19c3c2dc46d6fe65925646e36c3d3ed" class="external-link">586bf32</a>)</li>
 <li>report where local Shiny projects reach fivefold speedups (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/d467c4a3025cd0e9f15fcb1e9b3e9ee79989897b" class="external-link">d467c4a</a>)</li>
 <li>reproduce matched local sessions and complete project restores (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/d696438a6c565d3b5ce744eb2f43e33153fe7d9c" class="external-link">d696438</a>)</li>
@@ -180,10 +172,18 @@
 <li>show verified DuckDB publication and executable review queries (<a href="https://github.com/seanthimons/concert/issues/185" class="external-link">#185</a>) (<a href="https://github.com/seanthimons/concert/tree/7d654e83572aac559b379f3e5f872fe1b0f23913" class="external-link">7d654e8</a>)</li>
 </ul></div>
 <div class="section level4">
-<h4 id="other-changes-0-7-7">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-7-7"></a></h4>
-<ul><li>bump version to 0.7.7 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/76665dbc003c4a761a586ca53b5407853ba65f38" class="external-link">76665db</a>)</li>
+<h4 id="style-0-8-0">Style<a class="anchor" aria-label="anchor" href="#style-0-8-0"></a></h4>
+<ul><li>preserve subclass handling and repeated labels under lint checks (<a href="https://github.com/seanthimons/concert/issues/228" class="external-link">#228</a>) (<a href="https://github.com/seanthimons/concert/tree/ec16ad68cd9dc6cf6dd31563b423e5c69e3ab340" class="external-link">ec16ad6</a>)</li>
+<li>reconcile formatting with local reviews and WQX replay (<a href="https://github.com/seanthimons/concert/issues/228" class="external-link">#228</a>) (<a href="https://github.com/seanthimons/concert/tree/5246fd7b5e3edf93e8438d12a0004a1e2aac952e" class="external-link">5246fd7</a>)</li>
+<li>format with air and apply jarl fixes (<a href="https://github.com/seanthimons/concert/tree/8eb217bd6683641f29b835edb0a482d4814634bc" class="external-link">8eb217b</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="other-changes-0-8-0">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-8-0"></a></h4>
+<ul><li>bump version to 0.8.0 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/ac061a940cdb352189a3a3bc7035cbfc01a256ea" class="external-link">ac061a9</a>)</li>
+<li>bump version to 0.7.8 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/c95de8b5c06aa1043eaa50192a0300a8396bcf7b" class="external-link">c95de8b</a>)</li>
+<li>bump version to 0.7.7 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/76665dbc003c4a761a586ca53b5407853ba65f38" class="external-link">76665db</a>)</li>
 <li>integrate current curation and review helpers (<a href="https://github.com/seanthimons/concert/issues/195" class="external-link">#195</a>) (<a href="https://github.com/seanthimons/concert/tree/81f22182dc7d9320a489c98f945b9ca856928afb" class="external-link">81f2218</a>)</li>
-</ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.7.6...v0.7.7" class="external-link"><code>v0.7.6...v0.7.7</code></a></p>
+</ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.7.6...v0.8.0" class="external-link"><code>v0.7.6...v0.8.0</code></a></p>
 </div>
 </div>
     <div class="section level2">
