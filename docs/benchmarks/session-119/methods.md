@@ -169,6 +169,33 @@ Rscript --vanilla scripts/session-benchmark/project-report.R \
   "$work/browser-results" "$work/storage" "$work/project-results"
 ```
 
+## Simultaneous edits and a live backup
+
+Run the [conflict experiment](../../../scripts/session-benchmark/project-race.R)
+on the same local filesystem. Each repetition uses a fresh project.
+
+```bash
+for trial in 1 2 3; do
+  R_LIBS="$work/candidate:$deps" Rscript --vanilla scripts/session-benchmark/project-race.R \
+    "$work/race-$trial"
+done
+```
+
+Two independent R processes prepare different row decisions from the same
+revision for 100 rounds. A separate read transaction sees the original
+checkpoint throughout. Each successful writer immediately resubmits the
+same prepared request. Only a stale revision counts as an expected refusal.
+The timed interval covers the first commit attempt, including lock acquisition
+and durability. It excludes preparing the decision and verifying the retry.
+The two workers pause at the halfway point while another connection backs
+up the live project. Compare the restored history with the exact prefix of
+the final history and replay both against the original rows. A successful
+trial requires exactly one winner per round, unchanged chemical identities
+and a clean SQLite integrity check. The crash tests separately terminate a
+worker before and after commit.
+
+## Other checks and private controls
+
 Run the package tests and the installed workflow checks separately.
 
 ```bash
