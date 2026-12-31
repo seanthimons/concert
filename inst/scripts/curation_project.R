@@ -968,16 +968,36 @@ review_project <- function(
     if (!is.null(fields$flag_inputs) && !same_project_flags(expected, state$resolution_state)) {
       stop("Imported flag scope changed. Review the affected source rows.")
     }
-    if (length(state$unmatched_decisions)) stop("Unmatched project decisions. Review the source scope.")
   }
-  state$project_view <- if (prepare) {
-    view
-  } else {
-    project_checkpoint(project, view, input, state$tag_map, accept_changed, source)
+  if (length(state$unmatched_decisions)) {
+    stop("Unmatched project decisions. Review the source scope.")
   }
+  state$project_view <- view
+  if (prepare) {
+    return(state)
+  }
+  state <- confirm_project_review(project, state, accept_changed)
   if (!is.null(dispatch)) {
     state$project_dispatch$head <- state$project_view$head
   }
+  state
+}
+
+# The worker can only preview a review. Confirm its source and complete
+# predecessor again here, just as we do after replay in a headless run.
+confirm_project_review <- function(project, state, accept_changed) {
+  view <- state$project_view
+  input <- state$input_path
+  source <- state$file_info$name %||% basename(input)
+  if (
+    !identical(view$id, project$id) ||
+      !identical(view$head, store_head(project_db(project))) ||
+      (!is.null(state$project_dispatch) &&
+        !identical(state$project_dispatch$sha256, digest::digest(file = input, algo = "sha256")))
+  ) {
+    stop("Stale project or input changed during curation. Re-run against the current source.")
+  }
+  state$project_view <- project_checkpoint(project, view, input, state$tag_map, accept_changed, source)
   state
 }
 
@@ -1318,10 +1338,7 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
     },
     output_lease = project_output_lease,
     preview = function(state, refresh) review_project(project, state, shiny = TRUE, prepare = TRUE),
-    confirm = function(view, input, tags, source, detection) {
-      check_head(view)
-      project_checkpoint(project, view, input, tags, isTRUE(accept_changed), source)
-    },
+    confirm = function(state) confirm_project_review(project, state, isTRUE(accept_changed))$project_view,
     review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
     review_headless = function(state, drift) review_project(project, state, accept_changed, drift),
     harmonize = function(state, ...) harmonize_project(project, state, ...),

@@ -527,13 +527,14 @@ commit_curation_job <- function(store, request, answer) {
       stop("Incomplete curation result.", call. = FALSE)
     }
     if (!is.null(store$project)) {
-      fields$project_view <- store$project$confirm(
-        fields$project_view,
-        store$file_info$datapath,
-        project_tag_map(store),
-        store$file_info$name,
-        store$detection
-      )
+      fields$project_view <- store$project$confirm(list(
+        project_view = fields$project_view,
+        project_dispatch = job$dispatch,
+        input_path = store$file_info$datapath,
+        file_info = store$file_info,
+        detection = store$detection,
+        tag_map = project_tag_map(store)
+      ))
     }
     for (key in names(fields)) {
       store[[key]] <- fields[[key]]
