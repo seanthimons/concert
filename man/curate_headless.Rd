@@ -214,10 +214,14 @@ the existing audit export default; "accepted" gates IDs and preserves
 every measurement row with NA IDs when blocked.}
 
 \item{cache_dir}{Optional directory for one dataset's search snapshots,
-candidate enrichment and structure parents. Use separate directories for
-concurrent runs. Reading and cleaning always run. An unchanged primary
+candidate enrichment, structure parents and confirmed lookup batches.
+Rerun with the same inputs to recover after an interruption. Set
+\code{options(concert.checkpoint_rows = 50L)} to reduce the number of queries
+per checkpoint from the default maximum of 200. Use separate directories
+for concurrent runs. Reading and cleaning always run. An unchanged primary
 search can be reused when review inputs change or PubChem is enabled later.
-With NULL (default), no dataset snapshot is saved. Chemical queries and
+With NULL (default), no standalone dataset snapshot is saved. An opt-in
+local project retains verified lookup batches independently. Chemical queries and
 answers are still shared across projects and package upgrades under
 \code{file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")}.
 Set \code{options(concert.chemical_cache = FALSE)} to disable sharing or set

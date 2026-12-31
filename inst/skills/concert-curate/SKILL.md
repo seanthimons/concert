@@ -49,7 +49,9 @@ iteration <- in_review_project(function(p) {
 }, create = TRUE)
 ```
 
-Wrap `curate_headless()` the same way for a one-off export. For freshness checks, rerun the wrapper with `check_lock = TRUE` inside `curate_iterate()` and the original run flags. Require both `current` and `done` before consuming final files. Use separate output paths for concurrent runs. If a crash leaves a busy directory, preserve it for inspection and run in a fresh one.
+Wrap `curate_headless()` the same way for a one-off export. Each run records its starting project head before searching. A reviewer edit or a newer publication can invalidate a run. Replay from the latest review after a conflict. Project exports are written privately and promoted only after the final head check. A failed attempt may leave an earlier verified workbook in place.
+
+For iterations, rerun the wrapper with `check_lock = TRUE` inside `curate_iterate()` and the original flags. Require both `current` and `done` before consuming final files. The completion lock is written last. Interrupting file promotion can leave an incomplete set of paths. Rerun the same call with the same output paths and format to repair it. Leave private staging directories, the publication journal and writer database in place. Concurrent runs need separate destinations. Review reports alone do not indicate completion.
 
 ### Review in Shiny
 
@@ -58,6 +60,18 @@ in_review_project(function(p) concert::run_app(host = "127.0.0.1"))
 ```
 
 Upload the same source, apply the same tags and run curation. The app replays saved decisions against the current evidence. It checks for committed revisions every second. If another reviewer saves first, reload and check the evidence before editing again. If the revision changes while Shiny prepares a download, wait for the review to refresh and request the file again. An input or tag change requires explicit review. For an intentional update, make a backup and use `accept_changed = TRUE` for that headless run only. Scope checks and evidence drift still apply. The upload limit stays at 50 MiB.
+
+Opening Shiny inside a project opts in to saving a private copy of the upload and typed session data in `state.sqlite`. A reviewer can keep a draft and the last reviewed session. Recurring saves include cleaning and split choices, tags, search settings, review evidence and harmonization. Use distinct reviewer names in separate processes for independent work. A stale browser cannot overwrite a newer saved session. Protect this directory and every backup like the source data. The reviewer name provides no access control.
+
+The app queues one supervised curation process at a time per Shiny R process. Both full searches and selected-row retries show progress. Set `ctx_api_key` in the launching environment and install ComptoxR before starting Shiny. Install or update any local DSSTox reference before the run. Workers open their own database connections and never install DSSTox during a job.
+
+**Stop curation** and browser disconnects stop the worker or remove its queued request. In a local project, reopen as the same reviewer, choose the saved draft or reviewed session, then choose **Resume curation** or **Resume selected rows**. The saved upload replaces the deleted Shiny temporary file. A previous review stays usable if the new computation fails. Changed source rows, tags, review edits or a newer project head can invalidate a pending result. Inspect the current review before starting again. Outside a project, the temporary resume data lasts only for the connected session.
+
+### Recover an interrupted search
+
+CONCERT checkpoints confirmed answers, including explicit misses, as lookups return. A single answer can cover many repeated rows. The progress count shows cleaned rows with some saved evidence. A row may still need other lookups or review. Set `options(concert.checkpoint_rows = 50L)` before starting to use smaller batches. The default and maximum are 200 distinct queries per checkpoint. Failed or omitted replies remain retryable. The pipeline reassembles results against the full cleaned input so duplicate chemicals, ties and split children retain their scope.
+
+For headless work, rerun the original call with the same project and reviewer, `cache_dir` for a standalone `curate_headless()` run, or `out_dir` for `curate_iterate()`. Input bytes, cleaned data, layout, tags, settings and reference versions determine which batches match. Review `recovery.csv` or the workbook's adjacent `.recovery.csv` and use `strict = TRUE` when unresolved service failures must prevent export. Disabling the shared chemical cache leaves private checkpoints in place.
 
 ### Exchange decisions
 
@@ -103,7 +117,7 @@ restored <- store$restore_curation_project(receipt$manifest, receipt$sha256, res
 store$project_view(restored)$head
 ```
 
-Close the inspection connection with `store$close_curation_project(restored)`. Retain the input, recipe, external files, reports and any nested RDS checkpoints separately. Backups exclude temporary work and the disposable lookup cache.
+Close the inspection connection with `store$close_curation_project(restored)`. Verified backups include project uploads, typed Shiny sessions and committed search batches, even before the first finished review. Keep headless source files, recipes, external references, reports and any ordinary RDS caches separately. Backups exclude temporary work and the disposable lookup cache.
 
 ### Optional lookup storage and faster Excel export
 

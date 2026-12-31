@@ -21,7 +21,12 @@ curate_iterate(
 \item{decisions_path}{Path to a decisions file. Create one with
 \code{\link[=curate_decisions_template]{curate_decisions_template()}}.}
 
-\item{out_dir}{Output directory. Defaults to the decisions file directory.}
+\item{out_dir}{Output directory. Defaults to the decisions file directory.
+Reuse it with the same inputs after an interruption to recover confirmed
+lookup batches. Concurrent runs need separate destinations. When using a
+local project, rerun with the same output paths and format to recover
+interrupted file publication. Check \code{current} and \code{done} with \code{check_lock}
+before consuming an iteration.}
 
 \item{verbose}{Logical. Print pipeline messages.}
 

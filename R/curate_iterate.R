@@ -965,6 +965,11 @@ write_iteration_tables <- function(state, tables, out_dir, pending_published = F
 #' @param decisions_path Path to a decisions file. Create one with
 #'   [curate_decisions_template()].
 #' @param out_dir Output directory. Defaults to the decisions file directory.
+#'   Reuse it with the same inputs after an interruption to recover confirmed
+#'   lookup batches. Concurrent runs need separate destinations. When using a
+#'   local project, rerun with the same output paths and format to recover
+#'   interrupted file publication. Check `current` and `done` with `check_lock`
+#'   before consuming an iteration.
 #' @param verbose Logical. Print pipeline messages.
 #' @param output_path Workbook path for this run. Overrides `output_path` in
 #'   `decisions.R`, so a trial run in another `out_dir` needs no edited copy
