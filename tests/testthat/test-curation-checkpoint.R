@@ -164,3 +164,47 @@ test_that("confirmed starts-with hits and empty responses survive a cold process
   expect_identical(run()$value, first$value)
   expect_length(seen, 0L)
 })
+
+test_that("a matching verified response wins over a different run's mutable RDS accelerator", {
+  path <- withr::local_tempdir()
+  on.exit({
+    .lookup_cache$enabled <- FALSE
+    .lookup_cache$lookups <- list()
+  })
+  get_answer <- function(query) tibble::tibble(searchValue = query, dtxsid = "DTXSID90000001")
+  run <- function() checkpoint_run(path, cached_lookup("search_equal_bulk", "MyChemical", get_answer))
+  original <- run()$value
+  .lookup_cache$enabled <- TRUE
+  .lookup_cache$lookups <- list(
+    search_equal_bulk = list(
+      queried = c("MyChemical", "Unrelated"),
+      rows = tibble::tibble(.query = c("MyChemical", "Unrelated"), searchValue = .query, dtxsid = "DTXSID90000002")
+    )
+  )
+  get_answer <- function(...) stop("unexpected lookup")
+  expect_identical(run()$value, original)
+  expect_setequal(.lookup_cache$lookups$search_equal_bulk$queried, c("MyChemical", "Unrelated"))
+})
+
+test_that("an unacknowledged exact miss in a legacy store cannot hide a later confirmed reply", {
+  path <- withr::local_tempdir()
+  shared <- withr::local_tempdir()
+  key <- "MyChemical"
+  withr::local_options(list(concert.chemical_cache = shared))
+  cache <- chemical_cache_path("search_equal_bulk")
+  checkpoint_chemicals(cache, key, NULL)
+  called <- 0L
+  get_answer <- function(query) {
+    called <<- called + 1L
+    tibble::tibble(searchValue = query, dtxsid = "DTXSID90000001")
+  }
+  run <- function() {
+    state <- open_curation_checkpoint("plain", 1L, directory = path)
+    withr::local_options(list(concert.curation_checkpoint = state))
+    cached_lookup("search_equal_bulk", key, get_answer, require_echo = TRUE)
+  }
+  expect_identical(run()$dtxsid, "DTXSID90000001")
+  unlink(cache)
+  expect_identical(run()$dtxsid, "DTXSID90000001")
+  expect_identical(called, 1L)
+})

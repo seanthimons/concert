@@ -501,10 +501,20 @@ bind_lookup_rows <- function(...) {
   dplyr::bind_rows(lapply(list(...), untyped))
 }
 
-lookup_store <- function(lookup, values, path = chemical_cache_path(lookup)) {
+lookup_store <- function(lookup, values, path = chemical_cache_path(lookup), require_echo = FALSE) {
   store <- if (isTRUE(.lookup_cache$enabled)) .lookup_cache$lookups[[lookup]]
   store <- store %||% list(rows = NULL, queried = character())
-  shared <- read_chemical_cache(path, setdiff(values, store$queried))
+  # A later run may have replaced lookups.rds. The matching journal owns
+  # the evidence already used by this search, including confirmed misses.
+  journal <- getOption("concert.curation_checkpoint")
+  if (!is.null(journal) && !is.null(path) && length(store$queried)) {
+    saved <- intersect(values, journal$streams[[basename(path)]]$queried)
+    if (length(saved)) {
+      store$queried <- setdiff(store$queried, saved)
+      if (NROW(store$rows)) store$rows <- store$rows[!store$rows$.query %in% saved, , drop = FALSE]
+    }
+  }
+  shared <- read_chemical_cache(path, setdiff(values, store$queried), require_echo = require_echo)
   if (length(shared$queried)) {
     store$queried <- c(store$queried, shared$queried)
     if (NROW(shared$rows)) store$rows <- bind_lookup_rows(store$rows, shared$rows)
@@ -610,7 +620,7 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
   if ((!local && is.null(path)) || !length(values)) {
     return(fetch_retry(values))
   }
-  store <- lookup_store(lookup, values, path)
+  store <- lookup_store(lookup, values, path, require_echo)
   if (require_echo) {
     # Earlier exact searches could store unacknowledged queries as misses.
     store$queried <- intersect(store$queried, store$rows$.query)
