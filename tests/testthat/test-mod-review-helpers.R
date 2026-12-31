@@ -611,7 +611,13 @@ test_that("queued WQX overrides apply across review statuses", {
 
 test_that("queued overrides propagate across dedup groups", {
   df <- review_override_test_state(c("error", "agree", "wqx", "manual"))
-  dtxsid_queue <- queue_review_override(list(), row = 1L, group_rows = c(1L, 3L), override_type = "dtxsid", value = "DTXSID7000001")
+  dtxsid_queue <- queue_review_override(
+    list(),
+    row = 1L,
+    group_rows = c(1L, 3L),
+    override_type = "dtxsid",
+    value = "DTXSID7000001"
+  )
 
   dtxsid_result <- apply_queued_review_overrides(
     df,
@@ -623,7 +629,13 @@ test_that("queued overrides propagate across dedup groups", {
   expect_equal(dtxsid_result$consensus_dtxsid[c(1, 3)], c("DTXSID7000001", "DTXSID7000001"))
   expect_equal(dtxsid_result$consensus_status[2], "agree")
 
-  wqx_queue <- queue_review_override(list(), row = 2L, group_rows = c(2L, 4L), override_type = "wqx", value = "Canonical WQX")
+  wqx_queue <- queue_review_override(
+    list(),
+    row = 2L,
+    group_rows = c(2L, 4L),
+    override_type = "wqx",
+    value = "Canonical WQX"
+  )
   wqx_result <- apply_queued_review_overrides(
     df,
     wqx_queue,
@@ -637,8 +649,20 @@ test_that("queued overrides propagate across dedup groups", {
 })
 
 test_that("newest queued override wins for the same dedup group", {
-  queue <- queue_review_override(list(), row = 1L, group_rows = c(1L, 2L), override_type = "dtxsid", value = "DTXSID7000001")
-  queue <- queue_review_override(queue, row = 2L, group_rows = c(1L, 2L), override_type = "wqx", value = "Canonical WQX")
+  queue <- queue_review_override(
+    list(),
+    row = 1L,
+    group_rows = c(1L, 2L),
+    override_type = "dtxsid",
+    value = "DTXSID7000001"
+  )
+  queue <- queue_review_override(
+    queue,
+    row = 2L,
+    group_rows = c(1L, 2L),
+    override_type = "wqx",
+    value = "Canonical WQX"
+  )
   entries <- normalize_review_override_queue(queue)
 
   expect_length(entries, 1)
@@ -1017,7 +1041,7 @@ test_that("wqx_conf_cols Filter removes all-NA columns in multi-tag mode", {
   expect_equal(length(wqx_conf_cols), 2)
 
   # Apply the same Filter logic used in mod_review_results.R
-  wqx_conf_cols <- Filter(function(col) any(!is.na(df[[col]])), wqx_conf_cols)
+  wqx_conf_cols <- Filter(function(col) !all(is.na(df[[col]])), wqx_conf_cols)
   # After filter: only the Chemical column remains
   expect_equal(length(wqx_conf_cols), 1)
   expect_equal(wqx_conf_cols, "wqx_confidence_Chemical")
@@ -1030,7 +1054,7 @@ test_that("wqx_conf_cols Filter preserves single-tag column", {
     stringsAsFactors = FALSE
   )
   wqx_conf_cols <- grep("^wqx_confidence", names(df), value = TRUE)
-  wqx_conf_cols <- Filter(function(col) any(!is.na(df[[col]])), wqx_conf_cols)
+  wqx_conf_cols <- Filter(function(col) !all(is.na(df[[col]])), wqx_conf_cols)
   expect_equal(length(wqx_conf_cols), 1)
   expect_equal(wqx_conf_cols, "wqx_confidence")
 })

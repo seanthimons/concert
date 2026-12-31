@@ -85,7 +85,10 @@ test_that("multi-sheet workbooks read the first sheet; empty workbooks error", {
   multi <- tempfile(fileext = ".xlsx")
   empty <- tempfile(fileext = ".xlsx")
   on.exit(unlink(c(multi, empty)))
-  writexl::write_xlsx(list(First = data.frame(name = "Acetone", casrn = "67-64-1"), Second = data.frame(other = 1)), multi)
+  writexl::write_xlsx(
+    list(First = data.frame(name = "Acetone", casrn = "67-64-1"), Second = data.frame(other = 1)),
+    multi
+  )
   writexl::write_xlsx(list(Empty = data.frame()), empty)
 
   expect_equal(names(ingest(multi)), c("name", "casrn"))

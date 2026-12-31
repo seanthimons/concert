@@ -82,15 +82,21 @@ test_that("build_media_editor_rows sorts uploaded rows first by hit count", {
   media_results <- tibble::tibble(
     raw_media = c(
       "low matrix",
-      "high matrix", "high matrix", "high matrix",
-      "medium matrix", "medium matrix",
+      "high matrix",
+      "high matrix",
+      "high matrix",
+      "medium matrix",
+      "medium matrix",
       "runoff",
       "water"
     ),
     media_flag = c(
       "media_unmatched",
-      "media_unmatched", "media_unmatched", "media_unmatched",
-      "media_unmatched", "media_unmatched",
+      "media_unmatched",
+      "media_unmatched",
+      "media_unmatched",
+      "media_unmatched",
+      "media_unmatched",
       "media_unmatched",
       ""
     )

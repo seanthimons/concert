@@ -108,7 +108,11 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
 
   warnings <- character(0)
   ignored_json <- parsed$config$value[parsed$config$key %in% "ignored_identifier_cols"]
-  ignored_identifier_cols <- if (length(ignored_json)) as.character(jsonlite::fromJSON(ignored_json[1])) else character()
+  ignored_identifier_cols <- if (length(ignored_json)) {
+    as.character(jsonlite::fromJSON(ignored_json[1]))
+  } else {
+    character()
+  }
   raw_data <- normalize_optional_sheet(parsed$raw_data)
   cleaned_data <- normalize_optional_sheet(parsed$cleaned_data)
   cleaning_audit <- parsed$cleaning_audit %||% tibble::tibble()
@@ -132,7 +136,10 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
     reference_lists$media_map <- reconstruct_media_map_snapshot(snapshot)
     media_results <- restore_media_json_rows(parsed$media_audit)
   } else if (any(unlist(all_tags) == "Media")) {
-    stop("Incompatible media replay: snapshot metadata is missing. Re-curate this legacy export from original input.", call. = FALSE)
+    stop(
+      "Incompatible media replay: snapshot metadata is missing. Re-curate this legacy export from original input.",
+      call. = FALSE
+    )
   }
 
   restored <- restore_resolution_state(
@@ -141,8 +148,10 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
   )
   resolution_state <- restored$resolution_state
   if (!is.null(media_results) && nrow(media_results) > 0L) {
-    if (nrow(media_results) != nrow(resolution_state) ||
-        !identical(media_results$orig_row_id, seq_len(nrow(resolution_state)))) {
+    if (
+      nrow(media_results) != nrow(resolution_state) ||
+        !identical(media_results$orig_row_id, seq_len(nrow(resolution_state)))
+    ) {
       stop("Media audit rows do not match curated data; restore an intact export.", call. = FALSE)
     }
     resolution_state$media_original <- media_results$raw_media
@@ -245,7 +254,9 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
   }
 
   portable <- restore_session_inputs(parsed$session_state)
-  for (key in names(portable)) state[[key]] <- portable[[key]]
+  for (key in names(portable)) {
+    state[[key]] <- portable[[key]]
+  }
   for (key in c("review_reconciliation", "candidate_review", "source_identifier_evidence", "identifier_diagnostics")) {
     state[[key]] <- parsed[[key]]
   }
@@ -253,8 +264,12 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
 }
 
 restore_media_json_rows <- function(sheet) {
-  if (is.null(sheet) || nrow(sheet) == 0L) return(tibble::tibble())
-  if (!"row_json" %in% names(sheet)) stop("Malformed media workbook records; restore an intact export.", call. = FALSE)
+  if (is.null(sheet) || nrow(sheet) == 0L) {
+    return(tibble::tibble())
+  }
+  if (!"row_json" %in% names(sheet)) {
+    stop("Malformed media workbook records; restore an intact export.", call. = FALSE)
+  }
   rows <- lapply(sheet$row_json, jsonlite::unserializeJSON)
   if (!all(vapply(rows, function(row) is.data.frame(row) && nrow(row) == 1L, logical(1)))) {
     stop("Malformed media workbook records; expected one typed row per record.", call. = FALSE)
@@ -711,25 +726,49 @@ merge_reference_lists <- function(existing_lists, imported_ref_df) {
 
 
 restore_session_inputs <- function(sheet) {
-  if (is.null(sheet) || !NROW(sheet)) return(list())
+  if (is.null(sheet) || !NROW(sheet)) {
+    return(list())
+  }
   required <- c("record_type", "row_index", "key", "value")
-  if (!all(required %in% names(sheet))) return(list())
+  if (!all(required %in% names(sheet))) {
+    return(list())
+  }
   rows <- sheet[!is.na(sheet$record_type) & sheet$record_type == "portable_input_v1", required, drop = FALSE]
-  if (!nrow(rows)) return(list())
-  allowed <- c("review_decision_evidence", "identity_decisions", "candidate_validation", "toxval_identity_mode", "cleaning_steps")
-  if (anyNA(rows$key) || any(!rows$key %in% allowed)) stop("Unsupported portable session input.", call. = FALSE)
+  if (!nrow(rows)) {
+    return(list())
+  }
+  allowed <- c(
+    "review_decision_evidence",
+    "identity_decisions",
+    "candidate_validation",
+    "toxval_identity_mode",
+    "cleaning_steps"
+  )
+  if (anyNA(rows$key) || !all(rows$key %in% allowed)) {
+    stop("Unsupported portable session input.", call. = FALSE)
+  }
   keys <- allowed[allowed %in% rows$key]
   result <- lapply(keys, function(key) {
     parts <- rows[rows$key == key, , drop = FALSE]
     parts <- parts[order(parts$row_index), , drop = FALSE]
-    if (anyNA(parts$row_index) || !identical(as.numeric(parts$row_index), as.numeric(seq_len(nrow(parts)))) || anyNA(parts$value)) {
+    if (
+      anyNA(parts$row_index) ||
+        !identical(as.numeric(parts$row_index), as.numeric(seq_len(nrow(parts)))) ||
+        anyNA(parts$value)
+    ) {
       stop("Missing or duplicate portable input chunks; restore an intact workbook.", call. = FALSE)
     }
     value <- jsonlite::unserializeJSON(paste0(parts$value, collapse = ""))
-    if (key == "review_decision_evidence") validate_review_evidence(value)
-    if (key == "cleaning_steps") validate_portable_cleaning_steps(value)
-    if (key == "toxval_identity_mode" &&
-        (!is.character(value) || length(value) != 1L || is.na(value) || !value %in% c("lookup", "accepted"))) {
+    if (key == "review_decision_evidence") {
+      validate_review_evidence(value)
+    }
+    if (key == "cleaning_steps") {
+      validate_portable_cleaning_steps(value)
+    }
+    if (
+      key == "toxval_identity_mode" &&
+        (!is.character(value) || length(value) != 1L || is.na(value) || !value %in% c("lookup", "accepted"))
+    ) {
       stop("Unsupported portable ToxVal identity mode.", call. = FALSE)
     }
     value

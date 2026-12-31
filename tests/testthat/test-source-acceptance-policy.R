@@ -1,20 +1,35 @@
 source_policy_fixture <- function(validation = "validated", correspondence = "identity_unconfirmed") {
-  tibble::tibble(original_row_id = 7L, name = "Source substance", cas = "source-cas",
-    consensus_dtxsid = "DTXSID123", consensus_status = "agree", consensus_source = "Name/CAS",
-    dtxsid_name = "DTXSID123", dtxsid_cas = "DTXSID123", source_id = "DTXSID123",
+  tibble::tibble(
+    original_row_id = 7L,
+    name = "Source substance",
+    cas = "source-cas",
+    consensus_dtxsid = "DTXSID123",
+    consensus_status = "agree",
+    consensus_source = "Name/CAS",
+    dtxsid_name = "DTXSID123",
+    dtxsid_cas = "DTXSID123",
+    source_id = "DTXSID123",
     source_id_source_id_source_raw_id = "DTXSID123",
     source_id_source_id_source_candidate_id = "DTXSID123",
     source_id_source_id_validation_status = validation,
     source_id_source_id_identity_status = correspondence,
     source_id_source_id_validation_reason = "Retained authority result",
-    source_id_source_id_authority = "Mock authority v1")
+    source_id_source_id_authority = "Mock authority v1"
+  )
 }
 
 source_policy_decision <- function(df, selected_id = "DTXSID123") {
-  list(selector = list(original_row_id = 7L, name = "Source substance", cas = "source-cas"),
-    action = "accept", scope = "substance", conflict = "none", selected_dtxsid = selected_id,
-    correspondence = TRUE, reason = "Reviewed source correspondence and retained conflicting metadata",
-    evidence_reference = "mock:registry-and-source-v1", evidence_fingerprint = identity_evidence_fingerprint(df, 1))
+  list(
+    selector = list(original_row_id = 7L, name = "Source substance", cas = "source-cas"),
+    action = "accept",
+    scope = "substance",
+    conflict = "none",
+    selected_dtxsid = selected_id,
+    correspondence = TRUE,
+    reason = "Reviewed source correspondence and retained conflicting metadata",
+    evidence_reference = "mock:registry-and-source-v1",
+    evidence_fingerprint = identity_evidence_fingerprint(df, 1)
+  )
 }
 
 test_that("source invalid unavailable and ambiguity block acceptance despite lookup agreement", {
@@ -67,7 +82,10 @@ test_that("promoting matching source IDs requires source validation plus corresp
   })
   for (status in c("unavailable", "not_found", "ambiguous", "invalid_format", "returned_id_mismatch")) {
     df <- source_policy_fixture(status)
-    expect_error(apply_identity_decisions(list(resolution_state = df), list(source_policy_decision(df))), "Source-ID promotion")
+    expect_error(
+      apply_identity_decisions(list(resolution_state = df), list(source_policy_decision(df))),
+      "Source-ID promotion"
+    )
   }
   expect_equal(membership_calls, 0L)
   df <- source_policy_fixture()
@@ -81,7 +99,10 @@ test_that("promoting matching source IDs requires source validation plus corresp
   # A different independently validated selection may resolve conflicting source
   # metadata through an explicit scoped decision without rewriting that metadata.
   df <- source_policy_fixture("not_found", "identity_conflict")
-  out <- apply_identity_decisions(list(resolution_state = df), list(source_policy_decision(df, "DTXSID456")))$resolution_state
+  out <- apply_identity_decisions(
+    list(resolution_state = df),
+    list(source_policy_decision(df, "DTXSID456"))
+  )$resolution_state
   expect_true(identity_review_state(out)$identity_eligible)
   expect_identical(out$source_id, "DTXSID123")
   expect_identical(out$source_id_source_id_validation_status, "not_found")

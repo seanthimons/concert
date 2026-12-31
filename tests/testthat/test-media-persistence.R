@@ -83,7 +83,8 @@ test_that("load_media_map returns 0-row typed tibble when both user RDS and AMOS
         "active",
         "assertion_mode",
         "confidence"
-      ) %in% names(result)
+      ) %in%
+        names(result)
     ))
   })
 })
@@ -318,7 +319,7 @@ test_that("media source tables build a deterministic legacy-compatible runtime m
   expect_true(all(legacy_cols %in% names(map1)))
   expect_true(all(c("assertion_mode", "confidence", "active") %in% names(map1)))
   expect_equal(map1, map2)
-  expect_false(any(duplicated(map1$term)))
+  expect_false(anyDuplicated(map1$term) > 0)
 })
 
 test_that("media source tables intentionally represent formerly unresolved AMOS terms", {

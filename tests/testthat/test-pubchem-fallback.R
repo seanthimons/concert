@@ -9,12 +9,13 @@ test_that("PubChem fallback keeps all candidates separate from consensus", {
   calls <- character()
   search <- function(name, type) {
     calls <<- c(calls, name)
-    if (name == "Salt form") return(tibble::tibble(cid = c(10L, 11L)))
+    if (name == "Salt form") {
+      return(tibble::tibble(cid = c(10L, 11L)))
+    }
     tibble::tibble(cid = integer())
   }
   synonyms <- function(cid, tidy) {
-    tibble::tibble(cid = c(10L, 10L, 11L),
-                   synonym = c("DTXSID123", "DTXSID456", "unrelated"))
+    tibble::tibble(cid = c(10L, 10L, 11L), synonym = c("DTXSID123", "DTXSID456", "unrelated"))
   }
 
   out <- add_pubchem_candidates(df, "raw_name", original, search, synonyms)
@@ -67,13 +68,15 @@ test_that("PubChem candidates require complete valid CID and DTXSID pairs", {
       synonym = "DTXSID123"
     ),
     invalid_synonyms = tibble::tibble(
-      cid = 1L, synonym = c(NA, "", "DTXSID", "dtxsid123", "DTXSID123x", " DTXSID123")
+      cid = 1L,
+      synonym = c(NA, "", "DTXSID", "dtxsid123", "DTXSID123x", " DTXSID123")
     )
   )
   for (response in responses) {
     calls <- character()
     out <- add_pubchem_candidates(
-      df, "raw_name",
+      df,
+      "raw_name",
       search_fn = function(name, type) {
         calls <<- c(calls, name)
         tibble::tibble(cid = 1L)
@@ -90,15 +93,17 @@ test_that("PubChem candidates require complete valid CID and DTXSID pairs", {
   }
 
   valid <- add_pubchem_candidates(
-    df, "raw_name", search_fn = function(...) tibble::tibble(cid = c(1L, 2L)),
-    synonyms_fn = function(...) tibble::tibble(
-      cid = c("1", NA, "2", "1", "junk", "1", "2"),
-      synonym = c("DTXSID123", "DTXSID123", "DTXSID123", "DTXSID123",
-                  "DTXSID456", "DTXSID456", "unrelated")
-    )
+    df,
+    "raw_name",
+    search_fn = function(...) tibble::tibble(cid = c(1L, 2L)),
+    synonyms_fn = function(...) {
+      tibble::tibble(
+        cid = c("1", NA, "2", "1", "junk", "1", "2"),
+        synonym = c("DTXSID123", "DTXSID123", "DTXSID123", "DTXSID123", "DTXSID456", "DTXSID456", "unrelated")
+      )
+    }
   )
-  expect_identical(valid$pubchem_dtxsid_candidates,
-                   c(rep("1:DTXSID123; 2:DTXSID123; 1:DTXSID456", 2), NA_character_))
+  expect_identical(valid$pubchem_dtxsid_candidates, c(rep("1:DTXSID123; 2:DTXSID123; 1:DTXSID456", 2), NA_character_))
   expect_identical(valid$pubchem_cid_candidates, c("1; 2", "1; 2", NA_character_))
   expect_identical(valid$pubchem_lookup_status, c("hit", "hit", NA_character_))
   expect_identical(valid$consensus_dtxsid, df$consensus_dtxsid)
@@ -118,7 +123,9 @@ test_that("PubChem failures retain lookup status and available CID evidence", {
   expect_identical(no_hit$pubchem_cid_candidates, NA_character_)
 
   synonym_error <- add_pubchem_candidates(
-    df, "raw_name", search_fn = function(...) tibble::tibble(cid = 1L),
+    df,
+    "raw_name",
+    search_fn = function(...) tibble::tibble(cid = 1L),
     synonyms_fn = function(...) stop("offline")
   )
   expect_identical(synonym_error$pubchem_lookup_status, "synonyms_error")
@@ -128,10 +135,17 @@ test_that("PubChem failures retain lookup status and available CID evidence", {
 
 test_that("salt parent suggestions follow exact lookup and preserve identity", {
   df <- tibble::tibble(
-    raw_name = c("Halofuginone lactate", "Tiamulin hydrogen fumarate",
-                 "Laidlomycin propionate potassium", "Acetyl fentanyl-13C6 hydrochloride",
-                 "ZINC SULFATE MONOHYDRATE", "dexamethasone phenylpropionate",
-                 "Sodium chloride", "Acepromazine maleate", "Bupivacaine chloride"),
+    raw_name = c(
+      "Halofuginone lactate",
+      "Tiamulin hydrogen fumarate",
+      "Laidlomycin propionate potassium",
+      "Acetyl fentanyl-13C6 hydrochloride",
+      "ZINC SULFATE MONOHYDRATE",
+      "dexamethasone phenylpropionate",
+      "Sodium chloride",
+      "Acepromazine maleate",
+      "Bupivacaine chloride"
+    ),
     consensus_status = c(rep("error", 6), "single", "error", "error"),
     consensus_dtxsid = c(rep(NA_character_, 6), "DTXSID3021271", NA_character_, NA_character_)
   )
@@ -146,9 +160,10 @@ test_that("salt parent suggestions follow exact lookup and preserve identity", {
 
   out <- add_salt_parent_candidates(df, "raw_name", search_fn = lookup)
 
-  expect_equal(out$parent_name_candidate[1:4],
-               c("Halofuginone", "Tiamulin", "Laidlomycin propionate",
-                 "Acetyl fentanyl-13C6"))
+  expect_equal(
+    out$parent_name_candidate[1:4],
+    c("Halofuginone", "Tiamulin", "Laidlomycin propionate", "Acetyl fentanyl-13C6")
+  )
   expect_equal(out$parent_dtxsid_candidates[1], "DTXSID1; DTXSID2")
   expect_true(all(is.na(out$parent_name_candidate[5:7])))
   expect_equal(out$parent_name_candidate[8], "Acepromazine")
@@ -160,8 +175,7 @@ test_that("salt parent suggestions follow exact lookup and preserve identity", {
 test_that("structure parents flag salts, mixtures and stereo loss without touching consensus", {
   ids <- paste0("DTXSID", 1:6) # salt, single, mixture, inorganic, stereo salt, no structure
   df <- tibble::tibble(consensus_dtxsid = c(ids, NA, ids[1]))
-  smiles <- stats::setNames(c("[Na+].[O-]C(=O)c1ccccc1", "CCO", "CCO.CC(C)=O", "[Na+].[Cl-]",
-                              "C[C@H](N)O.Cl", NA), ids)
+  smiles <- stats::setNames(c("[Na+].[O-]C(=O)c1ccccc1", "CCO", "CCO.CC(C)=O", "[Na+].[Cl-]", "C[C@H](N)O.Cl", NA), ids)
   lookups <- list()
   lookup <- function(x) {
     lookups[[length(lookups) + 1]] <<- x
@@ -170,10 +184,18 @@ test_that("structure parents flag salts, mixtures and stereo loss without touchi
   calls <- character()
   stdize <- function(smi, wf) {
     calls <<- c(calls, paste(wf, smi))
-    switch(smi,
-      "[Na+].[O-]C(=O)c1ccccc1" = list(list(sid = "DTXSID9PARENT", name = "Benzoic acid", casrn = "65-85-0", smiles = "OC(=O)c1ccccc1")),
-      "CCO.CC(C)=O" = list(list(sid = "DTXSID9A", name = "Ethanol", casrn = "64-17-5", smiles = "CCO"),
-                           list(sid = "DTXSID9B", name = "Acetone", smiles = "CC(C)=O")),
+    switch(
+      smi,
+      "[Na+].[O-]C(=O)c1ccccc1" = list(list(
+        sid = "DTXSID9PARENT",
+        name = "Benzoic acid",
+        casrn = "65-85-0",
+        smiles = "OC(=O)c1ccccc1"
+      )),
+      "CCO.CC(C)=O" = list(
+        list(sid = "DTXSID9A", name = "Ethanol", casrn = "64-17-5", smiles = "CCO"),
+        list(sid = "DTXSID9B", name = "Acetone", smiles = "CC(C)=O")
+      ),
       "[Na+].[Cl-]" = list(),
       "C[C@H](N)O.Cl" = list(list(sid = "DTXSID9FLAT", name = "Flat", casrn = "NOCAS_1", smiles = "CC(N)O"))
     )
@@ -182,14 +204,22 @@ test_that("structure parents flag salts, mixtures and stereo loss without touchi
   out <- add_structure_parents(df, NULL, lookup_fn = lookup, stdize_fn = stdize)
 
   expect_identical(out$data$consensus_dtxsid, df$consensus_dtxsid)
-  expect_equal(out$data$parent_status_qsar_ready,
-               c("parent", "self", "mixture", "no_parent", "stereo_lost", "no_structure", NA, "parent"))
-  expect_equal(out$data$parent_dtxsid_qsar_ready,
-               c("DTXSID9PARENT", ids[2], "DTXSID9A; DTXSID9B", NA, "DTXSID9FLAT", NA, NA, "DTXSID9PARENT"))
-  expect_equal(out$data$parent_name_qsar_ready,
-               c("Benzoic acid", "name DTXSID2", "Ethanol; Acetone", NA, "Flat", NA, NA, "Benzoic acid"))
-  expect_equal(out$data$parent_casrn_qsar_ready,
-               c("65-85-0", "cas DTXSID2", "64-17-5; ?", NA, "NOCAS_1", NA, NA, "65-85-0"))
+  expect_equal(
+    out$data$parent_status_qsar_ready,
+    c("parent", "self", "mixture", "no_parent", "stereo_lost", "no_structure", NA, "parent")
+  )
+  expect_equal(
+    out$data$parent_dtxsid_qsar_ready,
+    c("DTXSID9PARENT", ids[2], "DTXSID9A; DTXSID9B", NA, "DTXSID9FLAT", NA, NA, "DTXSID9PARENT")
+  )
+  expect_equal(
+    out$data$parent_name_qsar_ready,
+    c("Benzoic acid", "name DTXSID2", "Ethanol; Acetone", NA, "Flat", NA, NA, "Benzoic acid")
+  )
+  expect_equal(
+    out$data$parent_casrn_qsar_ready,
+    c("65-85-0", "cas DTXSID2", "64-17-5; ?", NA, "NOCAS_1", NA, NA, "65-85-0")
+  )
   expect_identical(out$data$parent_status_ms_ready, out$data$parent_status_qsar_ready)
   # Single components skip the standardizer; each salt is standardized once per workflow.
   expect_length(calls, 8)
@@ -204,12 +234,21 @@ test_that("structure parents flag salts, mixtures and stereo loss without touchi
 
 test_that("structure parent lookup errors are reported and retried", {
   df <- tibble::tibble(consensus_dtxsid = "DTXSID1")
-  failing <- add_structure_parents(df, NULL, "qsar-ready",
-                                   lookup_fn = function(x) stop("offline"), stdize_fn = function(...) NULL)
+  failing <- add_structure_parents(
+    df,
+    NULL,
+    "qsar-ready",
+    lookup_fn = function(x) stop("offline"),
+    stdize_fn = function(...) NULL
+  )
   expect_equal(failing$data$parent_status_qsar_ready, "error")
-  ok <- add_structure_parents(df, failing$cache, "qsar-ready",
-                              lookup_fn = function(x) tibble::tibble(dtxsid = x, smiles = "CCO", name = "Ethanol", casrn = "64-17-5"),
-                              stdize_fn = function(...) NULL)
+  ok <- add_structure_parents(
+    df,
+    failing$cache,
+    "qsar-ready",
+    lookup_fn = function(x) tibble::tibble(dtxsid = x, smiles = "CCO", name = "Ethanol", casrn = "64-17-5"),
+    stdize_fn = function(...) NULL
+  )
   expect_equal(ok$data$parent_status_qsar_ready, "self")
   expect_equal(ok$data$parent_name_qsar_ready, "Ethanol")
   expect_equal(nrow(ok$cache), 1)
@@ -222,7 +261,8 @@ test_that("a failed structure lookup chunk leaves only its own DTXSIDs as error"
   second_down <- function(x) if ("DTXSID1001" %in% x) stop("timeout") else found(x)
   expect_message(
     out <- add_structure_parents(df, NULL, "qsar-ready", lookup_fn = second_down, stdize_fn = function(...) NULL),
-    "Structure lookup failed for 1000 of 2500 DTXSIDs: timeout", fixed = TRUE
+    "Structure lookup failed for 1000 of 2500 DTXSIDs: timeout",
+    fixed = TRUE
   )
   expect_equal(out$data$parent_status_qsar_ready, c(rep(c("self", "error", "self"), c(1000, 1000, 500)), "self"))
   expect_equal(structure_parent_error_rows(out$data), 1000)
@@ -241,8 +281,9 @@ test_that("a failed structure lookup chunk leaves only its own DTXSIDs as error"
   expect_true(all(ok$data$parent_status_qsar_ready == "self"))
 
   all_down <- suppressMessages(
-    add_structure_parents(df, NULL, "qsar-ready",
-                          lookup_fn = function(x) stop("offline"), stdize_fn = function(...) NULL)
+    add_structure_parents(df, NULL, "qsar-ready", lookup_fn = function(x) stop("offline"), stdize_fn = function(...) {
+      NULL
+    })
   )
   expect_true(all(all_down$data$parent_status_qsar_ready == "error"))
 })
@@ -251,8 +292,11 @@ test_that("isotope-labelled records point to the unlabelled parent only where th
   df <- tibble::tibble(consensus_dtxsid = "DTXSID801539501")
   lookup <- function(x) tibble::tibble(dtxsid = x, smiles = "[2H]C([2H])(Cl)C", name = "Label-d2", casrn = "NOCAS_1")
   stdize <- function(smi, wf) {
-    if (wf == "qsar-ready") list(list(sid = "DTXSID4024270", name = "Parent", casrn = "1-1-1", smiles = "CCCl"))
-    else list(list(sid = "DTXSID801539501", name = "Label-d2", casrn = "NOCAS_1", smiles = smi))
+    if (wf == "qsar-ready") {
+      list(list(sid = "DTXSID4024270", name = "Parent", casrn = "1-1-1", smiles = "CCCl"))
+    } else {
+      list(list(sid = "DTXSID801539501", name = "Label-d2", casrn = "NOCAS_1", smiles = smi))
+    }
   }
 
   out <- add_structure_parents(df, NULL, lookup_fn = lookup, stdize_fn = stdize)$data
@@ -269,40 +313,43 @@ test_that("resolver fallback flags hits missing from the public CTX API", {
     consensus_status = c("error", "error", "single", "error", "unresolvable"),
     consensus_dtxsid = c(NA, NA, "DTXSID1", NA, NA)
   )
-  hit <- function(q, sid, name, result = "FOUND", by = "Name")
+  hit <- function(q, sid, name, result = "FOUND", by = "Name") {
     list(result = result, query = q, resolvedBy = by, chemical = list(sid = sid, name = name))
+  }
   queried <- NULL
   lookup <- function(ids, tidy) {
     queried <<- ids
-    list(hit("Prochloraz-d4", "DTXSID801539501", "Prochloraz-d4"),
-         hit("Atrazine", "DTXSID9020112", "Atrazine"),
-         list(result = "NOT_RESOLVED", query = "Nothing"))
+    list(
+      hit("Prochloraz-d4", "DTXSID801539501", "Prochloraz-d4"),
+      hit("Atrazine", "DTXSID9020112", "Atrazine"),
+      list(result = "NOT_RESOLVED", query = "Nothing")
+    )
   }
   public <- function(ids) intersect(ids, "DTXSID9020112")
 
   out <- add_resolver_candidates(df, "raw_name", lookup_fn = lookup, public_fn = public)
 
   expect_equal(queried, c("Prochloraz-d4", "Atrazine", "Nothing"))
-  expect_equal(out$resolver_dtxsid_candidate,
-               c("DTXSID801539501", "DTXSID9020112", NA, NA, "DTXSID9020112"))
-  expect_equal(out$resolver_lookup_status,
-               c("not_public", "public", NA, "no_hit", "public"))
+  expect_equal(out$resolver_dtxsid_candidate, c("DTXSID801539501", "DTXSID9020112", NA, NA, "DTXSID9020112"))
+  expect_equal(out$resolver_lookup_status, c("not_public", "public", NA, "no_hit", "public"))
   expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
 
-  multi <- function(ids, tidy) list(
-    hit("PFOA", "DTXSID8031865", "Perfluorooctanoic acid"),
-    hit("PFOA", "DTXSID40892486", "Perfluorooctanoate", result = "DUPLICATE"),
-    hit("BPA", "DTXSID7020182", "Bisphenol A", result = "DUPLICATE"),
-    hit("PP", "DTXSID1", "Diphosphane", by = "InChIKey"))
-  df2 <- tibble::tibble(raw_name = c("PFOA", "BPA", "PP"), consensus_status = "error",
-                        consensus_dtxsid = NA_character_)
-  out2 <- add_resolver_candidates(df2, "raw_name", lookup_fn = multi,
-                                  public_fn = function(ids) setdiff(ids, "DTXSID40892486"))
+  multi <- function(ids, tidy) {
+    list(
+      hit("PFOA", "DTXSID8031865", "Perfluorooctanoic acid"),
+      hit("PFOA", "DTXSID40892486", "Perfluorooctanoate", result = "DUPLICATE"),
+      hit("BPA", "DTXSID7020182", "Bisphenol A", result = "DUPLICATE"),
+      hit("PP", "DTXSID1", "Diphosphane", by = "InChIKey")
+    )
+  }
+  df2 <- tibble::tibble(raw_name = c("PFOA", "BPA", "PP"), consensus_status = "error", consensus_dtxsid = NA_character_)
+  out2 <- add_resolver_candidates(df2, "raw_name", lookup_fn = multi, public_fn = function(ids) {
+    setdiff(ids, "DTXSID40892486")
+  })
   expect_equal(out2$resolver_dtxsid_candidate, c("DTXSID8031865; DTXSID40892486", "DTXSID7020182", NA))
   expect_equal(out2$resolver_lookup_status, c("some_public", "public", "no_hit"))
 
-  down <- add_resolver_candidates(df, "raw_name", lookup_fn = lookup,
-                                  public_fn = function(ids) stop("503"))
+  down <- add_resolver_candidates(df, "raw_name", lookup_fn = lookup, public_fn = function(ids) stop("503"))
   expect_equal(down$resolver_lookup_status[1:2], c("unverified", "unverified"))
   down <- function(...) stop("down")
   err <- add_resolver_candidates(df, "raw_name", lookup_fn = down, ctx_fn = down, local_fn = down)
@@ -310,33 +357,45 @@ test_that("resolver fallback flags hits missing from the public CTX API", {
 })
 
 test_that("resolver InChIKey hits for parsed names become tagged review candidates (#206)", {
-  hit <- function(q, sid, name, by = "InChIKey", result = "FOUND")
+  hit <- function(q, sid, name, by = "InChIKey", result = "FOUND") {
     list(result = result, query = q, resolvedBy = by, chemical = list(sid = sid, name = name))
-  lookup <- function(ids, tidy) list(
-    hit("4-Trifluoromethylphenol", "DTXSID2075392", "4-(Trifluoromethyl)phenol"),
-    hit("2,5-dichloro-3-pyridinol", "DTXSID80432502", "2,5-Dichloropyridin-3-ol"),
-    hit("PP", "DTXSID1", "Diphosphane"),
-    hit("NO2", "DTXSID2", "Nitrogen dioxide"),
-    hit("Atrazine", "DTXSID9020112", "Atrazine", by = "Name"),
-    list(result = "CONVERTED", query = "N-Debutyl-dronedarone", message = "OPSIN"))
+  }
+  lookup <- function(ids, tidy) {
+    list(
+      hit("4-Trifluoromethylphenol", "DTXSID2075392", "4-(Trifluoromethyl)phenol"),
+      hit("2,5-dichloro-3-pyridinol", "DTXSID80432502", "2,5-Dichloropyridin-3-ol"),
+      hit("PP", "DTXSID1", "Diphosphane"),
+      hit("NO2", "DTXSID2", "Nitrogen dioxide"),
+      hit("Atrazine", "DTXSID9020112", "Atrazine", by = "Name"),
+      list(result = "CONVERTED", query = "N-Debutyl-dronedarone", message = "OPSIN")
+    )
+  }
   df <- tibble::tibble(
-    raw_name = c("4-Trifluoromethylphenol", "2,5-dichloro-3-pyridinol", "PP", "NO2", "Atrazine",
-                 "N-Debutyl-dronedarone"),
-    consensus_status = "error", consensus_dtxsid = NA_character_
+    raw_name = c(
+      "4-Trifluoromethylphenol",
+      "2,5-dichloro-3-pyridinol",
+      "PP",
+      "NO2",
+      "Atrazine",
+      "N-Debutyl-dronedarone"
+    ),
+    consensus_status = "error",
+    consensus_dtxsid = NA_character_
   )
-  out <- add_resolver_candidates(df, "raw_name", lookup_fn = lookup,
-                                 public_fn = function(ids) setdiff(ids, "DTXSID80432502"))
-  expect_identical(out$resolver_dtxsid_candidate,
-                   c("DTXSID2075392", "DTXSID80432502", NA, NA, "DTXSID9020112", NA))
-  expect_identical(out$resolver_lookup_status,
-                   c("public; structure_match", "not_public; structure_match", "no_hit", "no_hit", "public", "no_hit"))
+  out <- add_resolver_candidates(df, "raw_name", lookup_fn = lookup, public_fn = function(ids) {
+    setdiff(ids, "DTXSID80432502")
+  })
+  expect_identical(out$resolver_dtxsid_candidate, c("DTXSID2075392", "DTXSID80432502", NA, NA, "DTXSID9020112", NA))
+  expect_identical(
+    out$resolver_lookup_status,
+    c("public; structure_match", "not_public; structure_match", "no_hit", "no_hit", "public", "no_hit")
+  )
   details <- jsonlite::fromJSON(out$resolver_query_details[1])
   expect_identical(details$status, "public; structure_match")
   # Candidates only: consensus is untouched, so the rows still need review.
   expect_identical(out$consensus_dtxsid, df$consensus_dtxsid)
   expect_identical(out$consensus_status, df$consensus_status)
-  expect_true(all(identity_review_state(out)$identity_blockers ==
-    "missing_identity; unresolved_lookup"))
+  expect_true(all(identity_review_state(out)$identity_blockers == "missing_identity; unresolved_lookup"))
 
   down <- add_resolver_candidates(df[1, ], "raw_name", lookup_fn = lookup, public_fn = function(ids) stop("503"))
   expect_identical(down$resolver_lookup_status, "unverified; structure_match")
@@ -381,35 +440,58 @@ test_that("DSSTox is only downloaded or refreshed when opted in", {
 })
 
 test_that("fallbacks query unresolved rows by source name and never query WQX rows (#203)", {
-  df <- tibble::tibble(original_row_id = c(20L, 10L, 30L, 40L),
+  df <- tibble::tibble(
+    original_row_id = c(20L, 10L, 30L, 40L),
     raw_name = c("Clean label", "Split part", "Resolved", "Alkalinity"),
     wqx_name_raw_name = c(NA, NA, NA, "Alkalinity"),
     consensus_status = c("error", "unresolvable", "single", "wqx"),
-    consensus_dtxsid = c(NA_character_, " ", "DTXSID1", NA_character_), multi_analyte_part_count = c(1L, 2L, 1L, 1L))
-  original <- tibble::tibble(original_row_id = c(10L, 20L, 30L, 40L),
-    raw_name = c("Whole parent", "Original label", "Resolved", "Alkalinity"))
+    consensus_dtxsid = c(NA_character_, " ", "DTXSID1", NA_character_),
+    multi_analyte_part_count = c(1L, 2L, 1L, 1L)
+  )
+  original <- tibble::tibble(
+    original_row_id = c(10L, 20L, 30L, 40L),
+    raw_name = c("Whole parent", "Original label", "Resolved", "Alkalinity")
+  )
   info <- unresolved_name_queries(df, "raw_name", original)
   # The source text replaces the cleaned label; a split part keeps its own name.
   expect_identical(info$names, c("Original label", "Split part"))
   expect_identical(info$rows, c(1L, 2L))
   expect_identical(info$role, rep("original", 2L))
   queried <- character()
-  pubchem <- add_pubchem_candidates(df, "raw_name", original,
+  pubchem <- add_pubchem_candidates(
+    df,
+    "raw_name",
+    original,
     search_fn = function(name, ...) {
       queried <<- c(queried, name)
       tibble::tibble(cid = if (name == "Original label") 10L else integer())
-    }, synonyms_fn = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID123"))
+    },
+    synonyms_fn = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID123")
+  )
   expect_identical(queried, c("Original label", "Split part"))
   expect_identical(pubchem$pubchem_lookup_status, c("hit", "no_hit", NA_character_, NA_character_))
   resolver_calls <- NULL
-  resolver <- add_resolver_candidates(df, "raw_name", original, lookup_fn = function(query, ...) {
-    resolver_calls <<- query
-    list(list(query = "Original label", result = "FOUND", resolvedBy = "Name",
-      chemical = list(sid = "DTXSID10", name = "Candidate")))
-  }, public_fn = function(ids) ids)
+  resolver <- add_resolver_candidates(
+    df,
+    "raw_name",
+    original,
+    lookup_fn = function(query, ...) {
+      resolver_calls <<- query
+      list(list(
+        query = "Original label",
+        result = "FOUND",
+        resolvedBy = "Name",
+        chemical = list(sid = "DTXSID10", name = "Candidate")
+      ))
+    },
+    public_fn = function(ids) ids
+  )
   expect_identical(resolver_calls, c("Original label", "Split part"))
-  salts <- tibble::tibble(raw_name = c("Metformin hydrochloride", "Copper sulfate"),
-    consensus_status = c("error", "wqx"), consensus_dtxsid = NA_character_)
+  salts <- tibble::tibble(
+    raw_name = c("Metformin hydrochloride", "Copper sulfate"),
+    consensus_status = c("error", "wqx"),
+    consensus_dtxsid = NA_character_
+  )
   salt_calls <- character()
   parent <- add_salt_parent_candidates(salts, "raw_name", search_fn = function(name) {
     salt_calls <<- c(salt_calls, name)
@@ -429,9 +511,16 @@ test_that("fallbacks query unresolved rows by source name and never query WQX ro
 })
 
 test_that("a raw wqx_name input column is never queried in place of the source name", {
-  df <- tibble::tibble(name = "Actual unresolved source", dtxsid = NA_character_,
-    source_tier = "miss", wqx_name = "Spoofed raw canonical", wqx_input_name = "Actual unresolved source",
-    lookup_evidence_columns = "dtxsid", consensus_status = "error", consensus_dtxsid = NA_character_)
+  df <- tibble::tibble(
+    name = "Actual unresolved source",
+    dtxsid = NA_character_,
+    source_tier = "miss",
+    wqx_name = "Spoofed raw canonical",
+    wqx_input_name = "Actual unresolved source",
+    lookup_evidence_columns = "dtxsid",
+    consensus_status = "error",
+    consensus_dtxsid = NA_character_
+  )
   expect_identical(unresolved_name_queries(df, "name")$names, "Actual unresolved source")
 })
 
@@ -443,7 +532,9 @@ test_that("resolver lookup retries a failed call and confines a failure to its c
   calls <- 0L
   flaky <- function(ids, tidy) {
     calls <<- calls + 1L
-    if (calls == 1L) stop("timeout")
+    if (calls == 1L) {
+      stop("timeout")
+    }
     lapply(ids, hit)
   }
   retried <- add_resolver_candidates(frame(c("A", "B")), "raw_name", lookup_fn = flaky, public_fn = identity)

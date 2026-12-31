@@ -209,7 +209,7 @@ check_cas_family <- function(report) {
     paste0("\\b(?:", paste(names(elements), collapse = "|"), ")\\b")
   )
   i <- rep(seq_len(nrow(report)), lengths(tokens))
-  resin <- which(grepl(r"(\b(?:resins?|copolymer)$)", report$normalized_name, perl = TRUE))
+  resin <- grep(r"(\b(?:resins?|copolymer)$)", report$normalized_name, perl = TRUE)
   wanted <- unique(report$dtxsid[c(i, resin)])
   forms <- tryCatch(scope_original_forms(wanted), error = function(e) NULL)
   j <- match(report$dtxsid, forms$dtxsid)

@@ -228,7 +228,10 @@ test_that("per-row dates, repeated reason names and nonlogical flags keep their 
     combine_nonempty_columns(df, names(df)),
     c("2025-01-02; time", "2025-01-02 19:10:00; time")
   )
-  flags <- list(a = c(TRUE, NA), a = c(TRUE, FALSE), b = c(1L, 1L), c = c(NA, TRUE))
+  flags <- stats::setNames(
+    list(c(TRUE, NA), c(TRUE, FALSE), c(1L, 1L), c(NA, TRUE)),
+    c("a", "a", "b", "c")
+  )
   expect_identical(combine_reason_flags(flags), c("a; a", "c"))
 })
 

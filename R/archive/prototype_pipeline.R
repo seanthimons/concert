@@ -217,7 +217,7 @@ validate_and_lookup_cas <- function(unique_cas) {
   )
 
   # Lookup DTXSID for valid CAS numbers
-  valid_cas_values <- result$validated_cas[!is.na(result$validated_cas) & result$is_valid == TRUE]
+  valid_cas_values <- result$validated_cas[!is.na(result$validated_cas) & result$is_valid]
 
   if (length(valid_cas_values) > 0) {
     tryCatch(
@@ -331,7 +331,7 @@ run_tiered_search <- function(dedup_result) {
         rank = cas_results$rank,
         source_tier = dplyr::case_when(
           !is.na(cas_results$dtxsid) ~ "cas",
-          cas_results$is_valid == TRUE ~ "cas_no_match",
+          cas_results$is_valid ~ "cas_no_match",
           TRUE ~ "cas_invalid"
         )
       )
@@ -359,7 +359,10 @@ run_tiered_search <- function(dedup_result) {
   n_miss <- sum(combined$source_tier == "miss", na.rm = TRUE)
   message(sprintf(
     "Results: %d exact, %d starts-with, %d CAS, %d misses",
-    n_exact, n_sw, n_cas, n_miss
+    n_exact,
+    n_sw,
+    n_cas,
+    n_miss
   ))
 
   combined
@@ -398,7 +401,11 @@ map_results_to_rows <- function(df, dedup_key_map, lookup_results) {
     # If only one tagged column, use simple names; otherwise suffix
     if (length(tag_cols) == 1) {
       names(col_data)[names(col_data) != "row_idx"] <- c(
-        "dtxsid", "preferredName", "searchName", "rank", "source_tier"
+        "dtxsid",
+        "preferredName",
+        "searchName",
+        "rank",
+        "source_tier"
       )
     } else {
       suffix <- paste0("_", col)

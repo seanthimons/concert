@@ -208,41 +208,53 @@ build_media_ontology_index <- function(ontology) {
   route_by_id <- stats::setNames(ontology$routing_category, ontology$node_id)
 
   path_ids <- lapply(ontology$node_id, media_ontology_ancestor_ids, parent_by_id = parent_by_id)
-  ontology$ontology_path <- vapply(path_ids, function(ids) {
-    labels <- unname(label_by_id[ids])
-    labels[is.na(labels) | !nzchar(labels)] <- ids[is.na(labels) | !nzchar(labels)]
-    paste(labels, collapse = " > ")
-  }, character(1))
+  ontology$ontology_path <- vapply(
+    path_ids,
+    function(ids) {
+      labels <- unname(label_by_id[ids])
+      labels[is.na(labels) | !nzchar(labels)] <- ids[is.na(labels) | !nzchar(labels)]
+      paste(labels, collapse = " > ")
+    },
+    character(1)
+  )
 
-  ontology$physical_state <- vapply(path_ids, function(ids) {
-    if (length(ids) < 2L) {
-      return(NA_character_)
-    }
-    physical <- unname(label_by_id[ids[2]])
-    if (is.na(physical) || !nzchar(physical)) {
-      return(NA_character_)
-    }
-    physical
-  }, character(1))
+  ontology$physical_state <- vapply(
+    path_ids,
+    function(ids) {
+      if (length(ids) < 2L) {
+        return(NA_character_)
+      }
+      physical <- unname(label_by_id[ids[2]])
+      if (is.na(physical) || !nzchar(physical)) {
+        return(NA_character_)
+      }
+      physical
+    },
+    character(1)
+  )
 
-  ontology$derived_routing_category <- vapply(seq_along(path_ids), function(i) {
-    routes <- unique(unname(route_by_id[path_ids[[i]]]))
-    routes <- routes[!is.na(routes) & nzchar(routes)]
-    if (length(routes) == 0L) {
-      return(NA_character_)
-    }
-    if (length(routes) > 1L) {
-      stop(
-        sprintf(
-          "Conflicting media routing categories in ontology path for %s: %s",
-          ontology$node_id[i],
-          paste(routes, collapse = ", ")
-        ),
-        call. = FALSE
-      )
-    }
-    routes
-  }, character(1))
+  ontology$derived_routing_category <- vapply(
+    seq_along(path_ids),
+    function(i) {
+      routes <- unique(unname(route_by_id[path_ids[[i]]]))
+      routes <- routes[!is.na(routes) & nzchar(routes)]
+      if (length(routes) == 0L) {
+        return(NA_character_)
+      }
+      if (length(routes) > 1L) {
+        stop(
+          sprintf(
+            "Conflicting media routing categories in ontology path for %s: %s",
+            ontology$node_id[i],
+            paste(routes, collapse = ", ")
+          ),
+          call. = FALSE
+        )
+      }
+      routes
+    },
+    character(1)
+  )
 
   ontology$has_children <- ontology$node_id %in% ontology$parent_id[!is.na(ontology$parent_id)]
   ontology
@@ -263,7 +275,10 @@ validate_media_canonical_ontology <- function(canonical, ontology) {
   unknown_nodes <- setdiff(canonical$ontology_node_id[!is.na(canonical$ontology_node_id)], ontology$node_id)
   if (length(unknown_nodes) > 0L) {
     stop(
-      sprintf("Canonical media references unknown ontology_node_id value(s): %s", paste(unknown_nodes, collapse = ", ")),
+      sprintf(
+        "Canonical media references unknown ontology_node_id value(s): %s",
+        paste(unknown_nodes, collapse = ", ")
+      ),
       call. = FALSE
     )
   }
@@ -427,8 +442,10 @@ empty_media_runtime_map <- function() {
 #' @param fetch_timestamp Timestamp for legacy sources; ignored for pinned artifacts.
 #' @return Runtime media map tibble (see get_media_table()).
 #' @keywords internal
-build_media_runtime_map <- function(source_tables = load_media_source_tables(),
-                                    fetch_timestamp = format(Sys.time(), "%Y-%m-%dT%H:%M:%S")) {
+build_media_runtime_map <- function(
+  source_tables = load_media_source_tables(),
+  fetch_timestamp = format(Sys.time(), "%Y-%m-%dT%H:%M:%S")
+) {
   if (!is.null(source_tables$concert_media_map)) {
     tbl <- source_tables$concert_media_map
     tbl$canonical <- tbl$canonical_term
@@ -644,7 +661,8 @@ normalize_media_map_for_display <- function(media_map) {
     tbl$active <- TRUE
   }
 
-  tbl <- dplyr::mutate(tbl,
+  tbl <- dplyr::mutate(
+    tbl,
     term = trimws(tolower(as.character(tbl$term))),
     canonical = normalize_media_character(tbl$canonical),
     canonical_term = normalize_media_character(tbl$canonical_term),
@@ -690,8 +708,7 @@ build_media_editor_rows <- function(media_map, media_results) {
   unresolved_map <- is.na(map_rows$canonical) | !nzchar(map_rows$canonical)
   keep_map <- (map_rows$source %in% c("concert", "amosharmonizer") & map_rows$active) |
     map_rows$source == "user" |
-    (
-      map_rows$source == "amos" &
+    (map_rows$source == "amos" &
       (unresolved_map | map_rows$assertion_mode == "pending") &
       (map_rows$active | map_rows$assertion_mode == "pending"))
   map_rows <- map_rows[keep_map, , drop = FALSE]
@@ -832,25 +849,47 @@ build_media_editor_rows <- function(media_map, media_results) {
 }
 
 media_identity_fields <- function() {
-  c("term_id", "parent_id", "preferred_label", "rank", "definition", "physical_phase",
-    "physical_state", "is_water_based", "concert_unit_route", "ontology_node_id",
-    "ontology_path", "source", "assertion_mode", "confidence", "confidence_tier",
-    "artifact_version")
+  c(
+    "term_id",
+    "parent_id",
+    "preferred_label",
+    "rank",
+    "definition",
+    "physical_phase",
+    "physical_state",
+    "is_water_based",
+    "concert_unit_route",
+    "ontology_node_id",
+    "ontology_path",
+    "source",
+    "assertion_mode",
+    "confidence",
+    "confidence_tier",
+    "artifact_version"
+  )
 }
 
 infer_media_categories <- function(media_tbl) {
-  if (is.null(media_tbl) || nrow(media_tbl) == 0L) return(media_tbl)
+  if (is.null(media_tbl) || nrow(media_tbl) == 0L) {
+    return(media_tbl)
+  }
   media_tbl <- normalize_media_map_for_display(media_tbl)
   # Only user aliases inherit context, from unambiguous active targets.
-  donors <- which(media_tbl$active & media_tbl$assertion_mode != "pending" &
-    media_value_present(media_tbl$canonical_term))
+  donors <- which(
+    media_tbl$active & media_tbl$assertion_mode != "pending" & media_value_present(media_tbl$canonical_term)
+  )
   donors_by_key <- split(donors, normalize_media_lookup_key(media_tbl$canonical_term[donors]))
   for (i in which(media_tbl$source == "user" & media_value_present(media_tbl$canonical_term))) {
     key <- normalize_media_lookup_key(media_tbl$canonical_term[i])
     candidates <- setdiff(donors_by_key[[key]], i)
-    if (!length(candidates)) next
-    context <- c("envo_id", "media_category", setdiff(media_identity_fields(),
-      c("source", "assertion_mode", "confidence", "confidence_tier")))
+    if (!length(candidates)) {
+      next
+    }
+    context <- c(
+      "envo_id",
+      "media_category",
+      setdiff(media_identity_fields(), c("source", "assertion_mode", "confidence", "confidence_tier"))
+    )
     for (col in context) {
       values <- unique(media_tbl[[col]][candidates])
       if (length(values) == 1L && is.na(media_tbl[[col]][i])) media_tbl[[col]][i] <- values
@@ -875,25 +914,43 @@ infer_media_categories <- function(media_tbl) {
 #' @return Integer row index or NA_integer_.
 #' @keywords internal
 walk_parent <- function(norm_term, media_tbl) {
-  if (is.na(norm_term) || !nzchar(norm_term)) return(NA_integer_)
+  if (is.na(norm_term) || !nzchar(norm_term)) {
+    return(NA_integer_)
+  }
   # Literal containment is necessary for the boundary regex, so screen with fixed grepl first.
   keys <- normalize_media_lookup_key(media_tbl$term)
   keys[is.na(keys)] <- ""
   text <- normalize_media_lookup_key(norm_term)
   survivors <- which(nzchar(keys) & vapply(keys, grepl, logical(1), x = text, fixed = TRUE, USE.NAMES = FALSE))
   candidates <- survivors[vapply(survivors, function(j) media_term_in_text(media_tbl$term[j], norm_term), logical(1))]
-  if (!length(candidates)) return(NA_integer_)
+  if (!length(candidates)) {
+    return(NA_integer_)
+  }
   # Longer phrases subsume their own tokens; separate interpretations conflict.
-  candidates <- candidates[!vapply(candidates, function(i) {
-    any(vapply(setdiff(candidates, i), function(j) {
-      nchar(media_tbl$term[j]) > nchar(media_tbl$term[i]) &&
-        media_term_in_text(media_tbl$term[i], media_tbl$term[j])
-    }, logical(1)))
-  }, logical(1))]
-  if (!all(is_resolved_media_row(media_tbl, candidates))) return(NA_integer_)
+  candidates <- candidates[
+    !vapply(
+      candidates,
+      function(i) {
+        any(vapply(
+          setdiff(candidates, i),
+          function(j) {
+            nchar(media_tbl$term[j]) > nchar(media_tbl$term[i]) &&
+              media_term_in_text(media_tbl$term[i], media_tbl$term[j])
+          },
+          logical(1)
+        ))
+      },
+      logical(1)
+    )
+  ]
+  if (!all(is_resolved_media_row(media_tbl, candidates))) {
+    return(NA_integer_)
+  }
   identities <- unique(media_tbl$canonical_term[candidates])
   routes <- unique(media_tbl$media_category[candidates])
-  if (length(identities) != 1L || length(routes) != 1L) return(NA_integer_)
+  if (length(identities) != 1L || length(routes) != 1L) {
+    return(NA_integer_)
+  }
   candidates[1]
 }
 
@@ -962,12 +1019,20 @@ harmonize_media <- function(raw_media, orig_row_id = seq_along(raw_media), media
   flag[rows] <- "parent_walk"
   idx[flag == "media_unmatched"] <- NA_integer_
   result <- tibble::tibble(
-    orig_row_id = as.integer(orig_row_id), raw_media = as.character(raw_media),
-    canonical_media = media_tbl$canonical_term[idx], envo_id = media_tbl$envo_id[idx],
-    media_category = media_tbl$media_category[idx], media_flag = flag
+    orig_row_id = as.integer(orig_row_id),
+    raw_media = as.character(raw_media),
+    canonical_media = media_tbl$canonical_term[idx],
+    envo_id = media_tbl$envo_id[idx],
+    media_category = media_tbl$media_category[idx],
+    media_flag = flag
   )
-  for (col in media_identity_fields()) result[[col]] <- media_tbl[[col]][idx]
-  result$routing_status <- as.character(ifelse(is.na(result$canonical_media), "unmatched",
-    ifelse(is.na(result$media_category), "unavailable", "available")))
+  for (col in media_identity_fields()) {
+    result[[col]] <- media_tbl[[col]][idx]
+  }
+  result$routing_status <- as.character(ifelse(
+    is.na(result$canonical_media),
+    "unmatched",
+    ifelse(is.na(result$media_category), "unavailable", "available")
+  ))
   result
 }

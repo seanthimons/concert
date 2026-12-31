@@ -209,11 +209,15 @@ classify_lookup_consensus <- function(df, dtxsid_cols, inputs) {
   tie_conflict <- rep(FALSE, nrow(df))
   for (j in seq_along(dtxsid_cols)) {
     tie_col <- source_field_column(dtxsid_cols[j], "tied_dtxsids")
-    if (!tie_col %in% names(df)) next
+    if (!tie_col %in% names(df)) {
+      next
+    }
     for (i in which(!is.na(df[[tie_col]]) & is.na(df[[dtxsid_cols[j]]]))) {
       others <- vapply(dtxsid_cols[-j], function(col) as.character(df[[col]][i]), character(1))
       others <- unique(others[!is.na(others)])
-      if (length(others) == 0) next
+      if (length(others) == 0) {
+        next
+      }
       tied_ids <- strsplit(df[[tie_col]][i], "; ", fixed = TRUE)[[1]]
       if (all(others %in% tied_ids)) {
         df[[dtxsid_cols[j]]][i] <- others[1]
@@ -369,12 +373,16 @@ verified_unresolved_rows <- function(df) {
 # Explicitly reviewed vocabulary evidence may legitimately remain identifier-free.
 reviewed_wqx_rows <- function(df) {
   name <- identity_col(df, "consensus_name")
-  identity_col(df, "consensus_status") %in% "wqx" &
-    !is.na(name) & nzchar(trimws(name)) &
-    (identity_col(df, "row_flag") %in% "VERIFIED" |
+  identity_col(df, "consensus_status") %in%
+    "wqx" &
+    !is.na(name) &
+    nzchar(trimws(name)) &
+    (identity_col(df, "row_flag") %in%
+      "VERIFIED" |
       identity_col(df, "consensus_source") %in% "manual_wqx" |
       identity_col(df, ".resolution_method") %in% "manual_wqx" |
-      (identity_col(df, ".pinned", FALSE) %in% TRUE &
+      (identity_col(df, ".pinned", FALSE) %in%
+        TRUE &
         identity_col(df, ".resolution_method") %in% c("manual", "user-pick"))) &
     !identity_col(df, "row_flag") %in% c("FOLLOW-UP", "BAD") &
     !identity_col(df, "needs_review", FALSE) %in% TRUE
@@ -458,7 +466,7 @@ set_row_flags <- function(df, row_indices, flag, reason = NULL) {
   }
 
   if (
-    any(is.na(row_indices)) ||
+    anyNA(row_indices) ||
       any(row_indices != as.integer(row_indices)) ||
       any(row_indices < 1L) ||
       any(row_indices > nrow(df))

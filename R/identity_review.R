@@ -7,7 +7,8 @@ identity_col <- function(df, name, default = NA_character_) {
 
 # An explicit reviewer decision accepts a suggestion; shared with the pending queue (#92).
 accepted_suggestion_rows <- function(df) {
-  identity_col(df, "consensus_status") %in% "suggested" &
+  identity_col(df, "consensus_status") %in%
+    "suggested" &
     identity_col(df, ".pinned", FALSE) %in% TRUE &
     identity_col(df, ".resolution_method") %in% c("bulk-accept", "manual", "user-pick")
 }
@@ -21,10 +22,13 @@ qualified_nutrient_dtxsids <- function() {
 
 qualified_nutrient_rows <- function(df) {
   flag <- identity_col(df, "cleaning_flag")
-  fraction <- !is.na(flag) & grepl(
-    paste0(measurement_qualifier_warning_label(), " \\[[^]]*", MEASUREMENT_FRACTION_PATTERN),
-    flag, ignore.case = TRUE, perl = TRUE
-  )
+  fraction <- !is.na(flag) &
+    grepl(
+      paste0(measurement_qualifier_warning_label(), " \\[[^]]*", MEASUREMENT_FRACTION_PATTERN),
+      flag,
+      ignore.case = TRUE,
+      perl = TRUE
+    )
   fraction & identity_col(df, "consensus_dtxsid") %in% qualified_nutrient_dtxsids()
 }
 
@@ -132,15 +136,19 @@ identity_scope_blockers <- function(df) {
   multi <- is_multi_analyte_review_row(df)
   component <- identity_col(df, "component_cas_unresolved", FALSE) %in% TRUE
   combined <- identity_col(df, "multi_analyte_resolution") %in% "keep_combined"
-  scope_resolved <- identity_col(df, "identity_scope_reviewed", FALSE) %in% TRUE &
+  scope_resolved <- identity_col(df, "identity_scope_reviewed", FALSE) %in%
+    TRUE &
     scope %in% c("substance", "registered_mixture") &
     identity_decision_current_rows(df)
   list(
-    scope = (multi | component | combined | qualified_nutrient_rows(df) |
-      scope %in% c("unknown", "aggregate", "class", "registered_mixture")) & !scope_resolved,
+    scope = (multi |
+      component |
+      combined |
+      qualified_nutrient_rows(df) |
+      scope %in% c("unknown", "aggregate", "class", "registered_mixture")) &
+      !scope_resolved,
     conflict = !is.na(conflict) & nzchar(trimws(conflict)) & !conflict %in% "none",
-    stale = identity_col(df, "identity_scope_reviewed", FALSE) %in% TRUE &
-      !identity_decision_current_rows(df)
+    stale = identity_col(df, "identity_scope_reviewed", FALSE) %in% TRUE & !identity_decision_current_rows(df)
   )
 }
 
@@ -148,12 +156,18 @@ identity_scope_blockers <- function(df) {
 # Missing source IDs do not invalidate otherwise legitimate Name/CAS lookups.
 source_identity_blockers <- function(df) {
   n <- nrow(df)
-  out <- list(invalid = rep(FALSE, n), unavailable = rep(FALSE, n),
-              ambiguous = rep(FALSE, n), conflict = rep(FALSE, n), scope = rep(FALSE, n),
-              correspondence = rep(FALSE, n))
+  out <- list(
+    invalid = rep(FALSE, n),
+    unavailable = rep(FALSE, n),
+    ambiguous = rep(FALSE, n),
+    conflict = rep(FALSE, n),
+    scope = rep(FALSE, n),
+    correspondence = rep(FALSE, n)
+  )
   resolved <- identity_decision_current_rows(df)
   selected <- identity_col(df, "consensus_dtxsid")
-  manual <- identity_col(df, ".manual_entry", FALSE) %in% TRUE |
+  manual <- identity_col(df, ".manual_entry", FALSE) %in%
+    TRUE |
     identity_col(df, "consensus_status") %in% "manual" |
     identity_col(df, "consensus_source") %in% c("manual_entry", "source_dtxsid") |
     identity_col(df, ".resolution_method") %in% c("manual", "user-pick", "bulk-accept")
@@ -167,14 +181,19 @@ source_identity_blockers <- function(df) {
       cols <- setdiff(cols, find_wqx_evidence_only_cols(df, cols, i))
       for (col in cols) {
         tier <- identity_col(df, source_field_column(col, "source_tier"))[i]
-        if (!is.na(tier) && tier %in% c("manual", "manual_entry", "source_metadata")) next
+        if (!is.na(tier) && tier %in% c("manual", "manual_entry", "source_metadata")) {
+          next
+        }
         value <- df[[col]][i]
         if (!is.na(value) && identical(as.character(value), as.character(selected[i]))) supported[i] <- TRUE
       }
     }
   }
-  stems <- unique(sub("_(validation_status|identity_status)$", "",
-    grep("^source_id_.*_(validation_status|identity_status)$", names(df), value = TRUE)))
+  stems <- unique(sub(
+    "_(validation_status|identity_status)$",
+    "",
+    grep("^source_id_.*_(validation_status|identity_status)$", names(df), value = TRUE)
+  ))
   for (stem in stems) {
     status <- identity_col(df, paste0(stem, "_validation_status"))
     identity <- identity_col(df, paste0(stem, "_identity_status"))
@@ -184,11 +203,14 @@ source_identity_blockers <- function(df) {
     active <- present & !resolved
     out$invalid <- out$invalid | (active & status %in% c("invalid_format", "not_found", "returned_id_mismatch"))
     out$ambiguous <- out$ambiguous | (active & status %in% "ambiguous")
-    out$unavailable <- out$unavailable | (active & (is.na(status) |
-      !status %in% c("validated", "invalid_format", "not_found", "returned_id_mismatch", "ambiguous")))
+    out$unavailable <- out$unavailable |
+      (active &
+        (is.na(status) |
+          !status %in% c("validated", "invalid_format", "not_found", "returned_id_mismatch", "ambiguous")))
     out$conflict <- out$conflict | (!resolved & identity %in% "identity_conflict")
     out$scope <- out$scope | (!resolved & identity %in% "scope_review")
-    matching_source <- !is.na(candidate) & !is.na(selected) &
+    matching_source <- !is.na(candidate) &
+      !is.na(selected) &
       normalize_source_dtxsid(candidate) == as.character(selected)
     out$correspondence <- out$correspondence | (active & matching_source & manual & !supported)
   }

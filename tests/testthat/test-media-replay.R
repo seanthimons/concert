@@ -1,14 +1,21 @@
 test_that("media snapshots require matching schema, artifact and baseline", {
   map <- concert:::load_media_map(tempdir())
   user <- concert:::normalize_media_map_for_display(tibble::tibble(
-    term = "unknown", canonical = "drinking water", source = "user", active = TRUE))
+    term = "unknown",
+    canonical = "drinking water",
+    source = "user",
+    active = TRUE
+  ))
   map <- concert:::infer_media_categories(dplyr::bind_rows(user, map))
   snapshot <- concert:::build_media_map_snapshot(map)
   expect_equal(nrow(snapshot$overrides), 1L)
   restored <- concert:::reconstruct_media_map_snapshot(snapshot)
   expect_equal(harmonize_media("unknown", media_map = restored), harmonize_media("unknown", media_map = map))
   literal <- concert:::keyed_map_snapshot_script_literal(snapshot)
-  expect_identical(eval(parse(text = literal)), snapshot[c("default_hash", "snapshot_version", "artifact_version", "artifact_sha256", "overrides")])
+  expect_identical(
+    eval(parse(text = literal)),
+    snapshot[c("default_hash", "snapshot_version", "artifact_version", "artifact_sha256", "overrides")]
+  )
   for (field in c("snapshot_version", "artifact_version", "artifact_sha256", "default_hash")) {
     bad <- snapshot
     bad[[field]] <- "wrong"
@@ -29,10 +36,14 @@ test_that("media snapshots omit only exactly reconstructible vocabulary fields",
   aliases <- tibble::tibble(
     term = c("custom soil", "custom water"),
     canonical = c("soil", "drinking water"),
-    source = "user", confidence = "user", active = c(TRUE, FALSE)
+    source = "user",
+    confidence = "user",
+    active = c(TRUE, FALSE)
   )
   map <- concert:::infer_media_categories(dplyr::bind_rows(
-    concert:::normalize_media_map_for_display(aliases), defaults))
+    concert:::normalize_media_map_for_display(aliases),
+    defaults
+  ))
   snapshot <- concert:::build_media_map_snapshot(map)
   expect_identical(snapshot$snapshot_version, "2")
   expect_setequal(names(snapshot$overrides), c("term", "canonical", "source", "confidence", "active"))
@@ -45,8 +56,10 @@ test_that("media snapshots omit only exactly reconstructible vocabulary fields",
   full$overrides <- map[seq_len(2), ]
   legacy <- concert:::reconstruct_media_map_snapshot(full)
   expect_equal(legacy[seq_len(2), names(map)], map[seq_len(2), ])
-  expect_lt(nchar(concert:::keyed_map_snapshot_script_literal(snapshot)),
-    nchar(concert:::keyed_map_snapshot_script_literal(full)) / 2)
+  expect_lt(
+    nchar(concert:::keyed_map_snapshot_script_literal(snapshot)),
+    nchar(concert:::keyed_map_snapshot_script_literal(full)) / 2
+  )
 
   # Keep explicit exceptions, missing values, and fields unknown to the package.
   map$definition[1] <- "Local description"
@@ -78,14 +91,25 @@ test_that("generated media replay reproduces headless results offline", {
   file <- test_path("data", "media-curation-acceptance.csv")
   map <- concert:::load_media_map(tempdir())
   user <- concert:::normalize_media_map_for_display(tibble::tibble(
-    term = "unknown", canonical = "soil", source = "user", active = TRUE))
+    term = "unknown",
+    canonical = "soil",
+    source = "user",
+    active = TRUE
+  ))
   map <- concert:::infer_media_categories(dplyr::bind_rows(user, map))
   tags <- list(chemical_name = "Name", casrn = "CASRN", result = "Result", unit = "Unit", media = "Media")
-  original <- curate_headless(file, NULL, tags, header_row = 1L, harmonize = TRUE,
-    media_map = map, write_files = FALSE, verbose = FALSE)
+  original <- curate_headless(
+    file,
+    NULL,
+    tags,
+    header_row = 1L,
+    harmonize = TRUE,
+    media_map = map,
+    write_files = FALSE,
+    verbose = FALSE
+  )
   output <- file.path(withr::local_tempdir(), "replay.xlsx")
-  script <- generate_concert_script(file, output, tags, header_row = 1L,
-    harmonize = TRUE, media_map = map)
+  script <- generate_concert_script(file, output, tags, header_row = 1L, harmonize = TRUE, media_map = map)
   replay <- eval(parse(text = script), new.env())
   expect_equal(replay$media_results, original$media_results)
   expect_equal(replay$data$media, original$data$media)
@@ -94,17 +118,37 @@ test_that("generated media replay reproduces headless results offline", {
 })
 
 test_that("workbooks restore media audit, compact overrides and rerunnable originals", {
-  raw <- tibble::tibble(media = c(" Drinking WATER ", "soil", "air", "acetone", "lake", "runoff", "unknown", "", NA),
-    result = rep(1000, 9), unit = "ppb", consensus_status = "unresolvable", consensus_dtxsid = NA_character_,
-    consensus_source = NA_character_)
+  raw <- tibble::tibble(
+    media = c(" Drinking WATER ", "soil", "air", "acetone", "lake", "runoff", "unknown", "", NA),
+    result = rep(1000, 9),
+    unit = "ppb",
+    consensus_status = "unresolvable",
+    consensus_dtxsid = NA_character_,
+    consensus_source = NA_character_
+  )
   refs <- concert:::load_all_reference_lists(concert:::resolve_reference_cache_dir())
   user <- concert:::normalize_media_map_for_display(tibble::tibble(
-    term = "unknown", canonical = "soil", source = "user", active = TRUE))
+    term = "unknown",
+    canonical = "soil",
+    source = "user",
+    active = TRUE
+  ))
   map <- concert:::infer_media_categories(dplyr::bind_rows(user, refs$media_map))
   tags <- list(media = "Media", result = "Result", unit = "Unit")
   first <- concert:::run_harmonization_runtime(raw, tags, refs$unit_map, media_map = map)
-  sheets <- build_export_sheets(raw, first$data, list(), NULL, refs, tags, list(), list(),
-    toxval_output = first$toxval_output, media_map = map, media_results = first$media_results)
+  sheets <- build_export_sheets(
+    raw,
+    first$data,
+    list(),
+    NULL,
+    refs,
+    tags,
+    list(),
+    list(),
+    toxval_output = first$toxval_output,
+    media_map = map,
+    media_results = first$media_results
+  )
   expect_equal(nrow(sheets[["Media Overrides"]]), 1L)
   file <- tempfile(fileext = ".xlsx")
   withr::defer(unlink(file))
@@ -114,8 +158,12 @@ test_that("workbooks restore media audit, compact overrides and rerunnable origi
   expect_identical(restored$media_results, first$media_results)
   expect_identical(restored$resolution_state$media_original, raw$media)
   expect_identical(restored$toxval_output$media_original, raw$media)
-  replay <- concert:::run_harmonization_runtime(restored$resolution_state, tags, refs$unit_map,
-    media_map = restored$media_map_working)
+  replay <- concert:::run_harmonization_runtime(
+    restored$resolution_state,
+    tags,
+    refs$unit_map,
+    media_map = restored$media_map_working
+  )
   expect_identical(replay$media_results, first$media_results)
   expect_equal(replay$toxval_output$media, first$toxval_output$media)
   expect_equal(replay$toxval_output$media_original, raw$media)

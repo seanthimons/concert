@@ -104,7 +104,7 @@ test_that("flag_reference_matches skips inactive entries", {
   reference_list <- tibble::tibble(
     term = c("plasticizer", "solvent"),
     source = "app_default",
-    active = c(TRUE, FALSE)  # solvent is inactive
+    active = c(TRUE, FALSE) # solvent is inactive
   )
 
   result <- flag_reference_matches(df, c("chemical_name"), reference_list, "warning", "functional category")
@@ -316,7 +316,13 @@ test_that("flag_reference_matches works across multiple name columns", {
     active = TRUE
   )
 
-  result <- flag_reference_matches(df, c("chemical_name", "product_name"), reference_list, "warning", "functional category")
+  result <- flag_reference_matches(
+    df,
+    c("chemical_name", "product_name"),
+    reference_list,
+    "warning",
+    "functional category"
+  )
 
   # plasticizer in chemical_name should be flagged
   expect_equal(result$cleaned_data$cleaning_flag[1], "WARN: functional category [exact]")

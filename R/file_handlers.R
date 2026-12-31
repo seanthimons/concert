@@ -65,11 +65,15 @@ read_csv_robust <- function(filepath) {
   delims <- c(",", ";", "\t", "|")
   sample_lines <- iconv(utils::head(lines, 1000), from = encoding, to = "UTF-8", sub = "?")
   sample_lines <- sample_lines[nzchar(trimws(sample_lines))]
-  typical <- vapply(delims, function(d) {
-    n <- count_fields(textConnection(sample_lines), d)
-    n <- n[!is.na(n)]
-    if (length(n) == 0) 1L else as.integer(names(which.max(table(n))))
-  }, integer(1))
+  typical <- vapply(
+    delims,
+    function(d) {
+      n <- count_fields(textConnection(sample_lines), d)
+      n <- n[!is.na(n)]
+      if (length(n) == 0) 1L else as.integer(names(which.max(table(n))))
+    },
+    integer(1)
+  )
   delim <- delims[which.max(typical)]
 
   locale <- if (delim == ";") {
@@ -141,7 +145,7 @@ read_excel_robust <- function(filepath) {
       # Render them as ISO dates so repair_cas_date_coercion() can see them.
       # Only serial-looking cells can be dates, so the per-cell re-read is
       # skipped entirely for workbooks without any.
-      serials <- lapply(df, function(v) if (is.character(v)) which(grepl("^\\d{1,6}(\\.\\d+)?$", v)) else integer())
+      serials <- lapply(df, function(v) if (is.character(v)) grep("^\\d{1,6}(\\.\\d+)?$", v) else integer())
       if (any(lengths(serials) > 0)) {
         # ponytail: second readxl pass over the candidate columns only
         cand_cols <- which(lengths(serials) > 0)

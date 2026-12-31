@@ -584,8 +584,11 @@ derive_resolution_html <- function(df, row_indices) {
   for (col in candidate_cols) {
     stem <- sub("_source_candidate_id$", "", col)
     source_name <- identity_col(df, paste0(stem, "_preferred_name"))
-    matching <- scoped & !is.na(df[[col]]) & df[[col]] == dtxsid &
-      identity_col(df, paste0(stem, "_validation_status")) == "validated" & !is.na(source_name)
+    matching <- scoped &
+      !is.na(df[[col]]) &
+      df[[col]] == dtxsid &
+      identity_col(df, paste0(stem, "_validation_status")) == "validated" &
+      !is.na(source_name)
     matching[is.na(matching)] <- FALSE
     mpref[matching] <- source_name[matching]
   }
@@ -1099,7 +1102,9 @@ apply_queued_review_overrides <- function(resolution_state, queue, validation_re
       updated_df$consensus_source[target_rows] <- "manual_wqx"
       updated_df$wqx_override_name[target_rows] <- canonical_name
       # reviewed_wqx_rows() and mapping_table() read consensus_name.
-      if (!"consensus_name" %in% names(updated_df)) updated_df$consensus_name <- NA_character_
+      if (!"consensus_name" %in% names(updated_df)) {
+        updated_df$consensus_name <- NA_character_
+      }
       updated_df$consensus_name[target_rows] <- canonical_name
       updated_df$.pinned[target_rows] <- TRUE
       updated_df$.resolution_method[target_rows] <- "manual_wqx"
@@ -1125,17 +1130,40 @@ apply_queued_review_overrides <- function(resolution_state, queue, validation_re
   )
 }
 
-gui_flag_review_evidence <- function(evidence, automated, final, rows, column_tags, disposition, flag, reason,
-                                     raw_data = NULL) {
+gui_flag_review_evidence <- function(
+  evidence,
+  automated,
+  final,
+  rows,
+  column_tags,
+  disposition,
+  flag,
+  reason,
+  raw_data = NULL
+) {
   if (is.null(automated) || nrow(automated) != nrow(final)) {
     stop("Review baseline unavailable; re-run curation before capturing a new flag decision.", call. = FALSE)
   }
-  columns <- setdiff(intersect(unique(c(names(raw_data), names(column_tags), "multi_analyte_source_value",
-    "multi_analyte_source_cas", "multi_analyte_part_index", "multi_analyte_part_count")), names(final)), "original_row_id")
+  columns <- setdiff(
+    intersect(
+      unique(c(
+        names(raw_data),
+        names(column_tags),
+        "multi_analyte_source_value",
+        "multi_analyte_source_cas",
+        "multi_analyte_part_index",
+        "multi_analyte_part_count"
+      )),
+      names(final)
+    ),
+    "original_row_id"
+  )
   source_cols <- names(column_tags)[unlist(column_tags) %in% "DTXSID"]
   name_col <- names(column_tags)[unlist(column_tags) %in% "Name"][1]
   cas_col <- names(column_tags)[unlist(column_tags) %in% "CASRN"][1]
-  if (is.na(name_col)) stop("Flag evidence requires a Name-tagged source column.", call. = FALSE)
+  if (is.na(name_col)) {
+    stop("Flag evidence requires a Name-tagged source column.", call. = FALSE)
+  }
   names <- as.character(final[[name_col]][rows])
   cas <- if (!is.na(cas_col)) as.character(final[[cas_col]][rows]) else rep(NA_character_, length(rows))
   decision_keys <- mapply(review_decision_key, names, cas, USE.NAMES = FALSE)
@@ -1143,11 +1171,28 @@ gui_flag_review_evidence <- function(evidence, automated, final, rows, column_ta
   for (key in unique(decision_keys)) {
     selected <- rows[decision_keys == key]
     scope <- review_evidence_scope(automated, selected, columns)
-    if (isTRUE(scope$ambiguous)) stop("Review scope is ambiguous across source rows; preserve source lineage before recording a decision.", call. = FALSE)
-    current <- review_evidence_snapshot(automated, final, selected,
-      source_id_cols = unique(c("source_dtxsid", source_cols)), scope_cols = columns)
-    result <- capture_review_decision(result, decision_id = key,
-      scope = scope, current = current, disposition = disposition, flag = flag, reason = reason)
+    if (isTRUE(scope$ambiguous)) {
+      stop(
+        "Review scope is ambiguous across source rows; preserve source lineage before recording a decision.",
+        call. = FALSE
+      )
+    }
+    current <- review_evidence_snapshot(
+      automated,
+      final,
+      selected,
+      source_id_cols = unique(c("source_dtxsid", source_cols)),
+      scope_cols = columns
+    )
+    result <- capture_review_decision(
+      result,
+      decision_id = key,
+      scope = scope,
+      current = current,
+      disposition = disposition,
+      flag = flag,
+      reason = reason
+    )
   }
   result
 }
@@ -1155,56 +1200,123 @@ gui_flag_review_evidence <- function(evidence, automated, final, rows, column_ta
 source_identifier_review_panel <- function(df, row, column_tags) {
   cols <- names(column_tags)[unlist(column_tags) %in% "DTXSID"]
   parts <- lapply(cols, function(col) {
-    fields <- paste0("source_id_", col, "_", c("source_raw_id", "source_candidate_id", "validation_status",
-      "identity_status", "preferred_name", "casrn", "authority", "checked_at", "validation_reason"))
+    fields <- paste0(
+      "source_id_",
+      col,
+      "_",
+      c(
+        "source_raw_id",
+        "source_candidate_id",
+        "validation_status",
+        "identity_status",
+        "preferred_name",
+        "casrn",
+        "authority",
+        "checked_at",
+        "validation_reason"
+      )
+    )
     fields <- intersect(fields, names(df))
-    if (!length(fields)) return(NULL)
-    tags$div(class = "border rounded p-2 mb-2", tags$strong(paste("Source DTXSID:", col)),
-      tags$dl(lapply(fields, function(field) tagList(tags$dt(sub(paste0("source_id_", col, "_"), "", field, fixed = TRUE)),
-        tags$dd(as.character(df[[field]][row]) %||% "Unknown")))))
+    if (!length(fields)) {
+      return(NULL)
+    }
+    tags$div(
+      class = "border rounded p-2 mb-2",
+      tags$strong(paste("Source DTXSID:", col)),
+      tags$dl(lapply(fields, function(field) {
+        tagList(
+          tags$dt(sub(paste0("source_id_", col, "_"), "", field, fixed = TRUE)),
+          tags$dd(as.character(df[[field]][row]) %||% "Unknown")
+        )
+      }))
+    )
   })
   wqx_fields <- wqx_review_columns(df)
-  wqx_labels <- c(wqx_input_name = "Lookup input", wqx_name = "Canonical WQX name",
-    wqx_match_tier = "Vocabulary match", wqx_match_distance = "Match distance",
-    wqx_alias_type = "Alias type", wqx_cas = "Canonical-entry CAS", wqx_cas_status = "CAS quality",
-    wqx_cas_raw = "Dictionary CAS values", wqx_cas_provenance = "Dictionary entry",
-    wqx_cas_dtxsid_candidates = "Candidate DTXSIDs", wqx_cas_candidate_names = "Candidate names",
-    wqx_cas_lookup_status = "CAS lookup outcome")
+  wqx_labels <- c(
+    wqx_input_name = "Lookup input",
+    wqx_name = "Canonical WQX name",
+    wqx_match_tier = "Vocabulary match",
+    wqx_match_distance = "Match distance",
+    wqx_alias_type = "Alias type",
+    wqx_cas = "Canonical-entry CAS",
+    wqx_cas_status = "CAS quality",
+    wqx_cas_raw = "Dictionary CAS values",
+    wqx_cas_provenance = "Dictionary entry",
+    wqx_cas_dtxsid_candidates = "Candidate DTXSIDs",
+    wqx_cas_candidate_names = "Candidate names",
+    wqx_cas_lookup_status = "CAS lookup outcome"
+  )
   wqx_parts <- lapply(wqx_fields, function(field) {
     value <- as.character(df[[field]][row])
-    if (is.na(value) || !nzchar(trimws(value))) return(NULL)
-    stems <- names(wqx_labels)[vapply(names(wqx_labels), function(stem) {
-      identical(field, stem) || startsWith(field, paste0(stem, "_"))
-    }, logical(1))]
+    if (is.na(value) || !nzchar(trimws(value))) {
+      return(NULL)
+    }
+    stems <- names(wqx_labels)[vapply(
+      names(wqx_labels),
+      function(stem) {
+        identical(field, stem) || startsWith(field, paste0(stem, "_"))
+      },
+      logical(1)
+    )]
     stem <- stems[which.max(nchar(stems))]
     suffix <- substring(field, nchar(stem) + 1L)
     label <- paste0(wqx_labels[[stem]], if (nzchar(suffix)) paste0(" (", sub("^_lookup_|^_", "", suffix), ")") else "")
     tagList(tags$dt(label), tags$dd(value))
   })
   wqx_panel <- if (any(vapply(wqx_parts, function(x) !is.null(x), logical(1)))) {
-    div(class = "border rounded p-2 mb-2", tags$strong("WQX vocabulary and identifier candidates"),
-      p(class = "small text-muted", "Dictionary CAS and lookup hits are review evidence. They do not establish the source identity."),
-      tags$dl(wqx_parts))
+    div(
+      class = "border rounded p-2 mb-2",
+      tags$strong("WQX vocabulary and identifier candidates"),
+      p(
+        class = "small text-muted",
+        "Dictionary CAS and lookup hits are review evidence. They do not establish the source identity."
+      ),
+      tags$dl(wqx_parts)
+    )
   }
   state <- identity_review_state(df[row, , drop = FALSE])
-  tagList(parts, wqx_panel, div(class = "text-muted small mb-2", paste("Identity:", state$identity_status,
-    if (nzchar(state$identity_blockers)) paste("\u2014", state$identity_blockers) else "")))
+  tagList(
+    parts,
+    wqx_panel,
+    div(
+      class = "text-muted small mb-2",
+      paste(
+        "Identity:",
+        state$identity_status,
+        if (nzchar(state$identity_blockers)) paste("\u2014", state$identity_blockers) else ""
+      )
+    )
+  )
 }
 
 gui_review_row_flags <- function(df, column_tags) {
   name_col <- names(column_tags)[unlist(column_tags) %in% "Name"][1]
   cas_col <- names(column_tags)[unlist(column_tags) %in% "CASRN"][1]
-  if (is.na(name_col)) return(NULL)
+  if (is.na(name_col)) {
+    return(NULL)
+  }
   rows <- which(!is.na(df$row_flag) & nzchar(df$row_flag))
   names <- as.character(df[[name_col]][rows])
   cas <- if (!is.na(cas_col)) as.character(df[[cas_col]][rows]) else rep(NA_character_, length(rows))
-  unique(tibble::tibble(name = names, casrn = cas, flag = df$row_flag[rows], reason = df$row_flag_reason[rows],
-    decision_id = mapply(review_decision_key, names, cas, USE.NAMES = FALSE)))
+  unique(tibble::tibble(
+    name = names,
+    casrn = cas,
+    flag = df$row_flag[rows],
+    reason = df$row_flag_reason[rows],
+    decision_id = mapply(review_decision_key, names, cas, USE.NAMES = FALSE)
+  ))
 }
 
-review_disposition_choices <- function() c("Other / unspecified" = "other", "Deferred" = "deferred",
-  "No identity hit" = "no_hit", "Candidate rejected" = "rejected", "Scope conflict" = "scope_conflict",
-  "Identity reviewed" = "accepted")
+review_disposition_choices <- function() {
+  c(
+    "Other / unspecified" = "other",
+    "Deferred" = "deferred",
+    "No identity hit" = "no_hit",
+    "Candidate rejected" = "rejected",
+    "Scope conflict" = "scope_conflict",
+    "Identity reviewed" = "accepted"
+  )
+}
 
 row_flag_review_controls <- function(session, current_flag = "", current_reason = "") {
   current_flag <- if (!is.na(current_flag) && nzchar(current_flag)) current_flag else ""
@@ -1226,8 +1338,12 @@ row_flag_review_controls <- function(session, current_flag = "", current_reason 
       rows = 2,
       placeholder = "Reason for BAD or FOLLOW-UP"
     ),
-    selectInput(session$ns("modal_review_disposition"), "Decision basis",
-      choices = review_disposition_choices(), selected = "other"),
+    selectInput(
+      session$ns("modal_review_disposition"),
+      "Decision basis",
+      choices = review_disposition_choices(),
+      selected = "other"
+    ),
     actionButton(
       session$ns("modal_apply_row_flag"),
       "Apply Flag",
@@ -1838,8 +1954,13 @@ mod_review_results_ui <- function(id) {
               placeholder = "Reason",
               width = "220px"
             ),
-            selectInput(ns("batch_review_disposition"), "Decision basis", choices = review_disposition_choices(),
-              selected = "other", width = "180px"),
+            selectInput(
+              ns("batch_review_disposition"),
+              "Decision basis",
+              choices = review_disposition_choices(),
+              selected = "other",
+              width = "180px"
+            ),
             actionButton(
               ns("apply_batch_row_flag"),
               "Apply Flag",
@@ -2006,21 +2127,30 @@ mod_review_results_server <- function(id, data_store) {
     }
 
     prepare_identity_scope_review <- function(row_idx) {
-      tryCatch({
-        rows <- get_group_rows(row_idx, isolate(data_store$dedup_group_map))
-        data_store$identity_modal_context <- gui_identity_context(data_store$resolution_state, rows, data_store$column_tags)
-        identity_scope_review_controls(session, data_store$identity_modal_context)
-      }, error = function(e) {
-        data_store$identity_modal_context <- NULL
-        div(class = "text-muted", conditionMessage(e))
-      })
+      tryCatch(
+        {
+          rows <- get_group_rows(row_idx, isolate(data_store$dedup_group_map))
+          data_store$identity_modal_context <- gui_identity_context(
+            data_store$resolution_state,
+            rows,
+            data_store$column_tags
+          )
+          identity_scope_review_controls(session, data_store$identity_modal_context)
+        },
+        error = function(e) {
+          data_store$identity_modal_context <- NULL
+          div(class = "text-muted", conditionMessage(e))
+        }
+      )
     }
 
     output$identity_scope_evidence <- renderUI({
       context <- data_store$identity_modal_context[[input$identity_scope_target %||% ""]]
       req(context)
-      tagList(tagged_row_summary(context$snapshot, 1L, data_store$column_tags),
-        source_identifier_review_panel(context$snapshot, 1L, data_store$column_tags))
+      tagList(
+        tagged_row_summary(context$snapshot, 1L, data_store$column_tags),
+        source_identifier_review_panel(context$snapshot, 1L, data_store$column_tags)
+      )
     })
 
     output$identity_scope_result <- renderUI({
@@ -2039,37 +2169,71 @@ mod_review_results_server <- function(id, data_store) {
       data_store$enrichment_failed <- union(data_store$enrichment_failed, enriched$failed_dtxsids)
       if (length(enriched$failed_dtxsids) > 0) {
         notify_user(
-          sprintf("Could not fetch details for %d DTXSID(s); CASRN, formula, and MW stay blank.",
-                  length(enriched$failed_dtxsids)),
+          sprintf(
+            "Could not fetch details for %d DTXSID(s); CASRN, formula, and MW stay blank.",
+            length(enriched$failed_dtxsids)
+          ),
           type = "warning",
           duration = 8
         )
       }
     }
 
-    observeEvent(input$identity_scope_save, {
-      tryCatch({
-        context <- data_store$identity_modal_context[[input$identity_scope_target %||% ""]]
-        if (is.null(context)) stop("Choose one source row first.", call. = FALSE)
-        result <- gui_apply_identity_decision(data_store$resolution_state, data_store$identity_decisions,
-          data_store$review_decision_evidence, data_store$script_baseline_state, context,
-          input$identity_scope_action, input$identity_scope_kind, input$identity_scope_conflict,
-          input$identity_scope_id, input$identity_scope_correspondence, input$identity_scope_reason,
-          input$identity_scope_reference)
-        if (!save_project_review(data_store, list(review_decision_evidence = result$review_decision_evidence),
-          "Source decision", result)) return()
-        data_store$resolution_state <- result$resolution_state
-        data_store$identity_decisions <- result$identity_decisions
-        data_store$review_decision_evidence <- result$review_decision_evidence
-        data_store$consensus_summary <- recalc_consensus_summary(result$resolution_state)
-        enrich_accepted()
-        state <- identity_review_state(result$resolution_state[result$row, , drop = FALSE])
-        notify_user(paste("Source decision saved. Identity:", state$identity_status,
-          if (nzchar(state$identity_blockers)) paste("\u2014", state$identity_blockers) else ""), type = "message")
-        data_store$identity_modal_context <- NULL
-        removeModal()
-      }, error = function(e) notify_user(conditionMessage(e), type = "error"))
-    }, ignoreInit = TRUE)
+    observeEvent(
+      input$identity_scope_save,
+      {
+        tryCatch(
+          {
+            context <- data_store$identity_modal_context[[input$identity_scope_target %||% ""]]
+            if (is.null(context)) {
+              stop("Choose one source row first.", call. = FALSE)
+            }
+            result <- gui_apply_identity_decision(
+              data_store$resolution_state,
+              data_store$identity_decisions,
+              data_store$review_decision_evidence,
+              data_store$script_baseline_state,
+              context,
+              input$identity_scope_action,
+              input$identity_scope_kind,
+              input$identity_scope_conflict,
+              input$identity_scope_id,
+              input$identity_scope_correspondence,
+              input$identity_scope_reason,
+              input$identity_scope_reference
+            )
+            if (
+              !save_project_review(
+                data_store,
+                list(review_decision_evidence = result$review_decision_evidence),
+                "Source decision",
+                result
+              )
+            ) {
+              return()
+            }
+            data_store$resolution_state <- result$resolution_state
+            data_store$identity_decisions <- result$identity_decisions
+            data_store$review_decision_evidence <- result$review_decision_evidence
+            data_store$consensus_summary <- recalc_consensus_summary(result$resolution_state)
+            enrich_accepted()
+            state <- identity_review_state(result$resolution_state[result$row, , drop = FALSE])
+            notify_user(
+              paste(
+                "Source decision saved. Identity:",
+                state$identity_status,
+                if (nzchar(state$identity_blockers)) paste("\u2014", state$identity_blockers) else ""
+              ),
+              type = "message"
+            )
+            data_store$identity_modal_context <- NULL
+            removeModal()
+          },
+          error = function(e) notify_user(conditionMessage(e), type = "error")
+        )
+      },
+      ignoreInit = TRUE
+    )
 
     show_expert_override_modal <- function(row_idx) {
       req(data_store$resolution_state)
@@ -2347,7 +2511,7 @@ mod_review_results_server <- function(id, data_store) {
 
     output$visible_cols_count <- renderText({
       columns <- review_columns()
-      selected_source <- if (!is.null(input$visible_cols)) input$visible_cols else data_store$review_visible_cols
+      selected_source <- input$visible_cols %||% data_store$review_visible_cols
       visible_cols <- reconcile_visible_review_columns(
         selected_source,
         columns$upload,
@@ -2433,13 +2597,25 @@ mod_review_results_server <- function(id, data_store) {
       # --- Deduplication ---
       name_cols <- names(data_store$column_tags)[data_store$column_tags == "Name"]
       cas_cols <- names(data_store$column_tags)[data_store$column_tags == "CASRN"]
-      group_cols <- c(name_cols, cas_cols, "consensus_dtxsid", "consensus_status", "match_type",
-                      "pubchem_query", "pubchem_cid_candidates", "pubchem_dtxsid_candidates",
-                      "parent_name_candidate", "parent_dtxsid_candidates",
-                      "resolver_dtxsid_candidate", "resolver_lookup_status",
-                      "resolver_query", "resolver_query_details", "pubchem_query_details",
-                      wqx_review_columns(df),
-                      grep("^tied_dtxsids", names(df), value = TRUE))
+      group_cols <- c(
+        name_cols,
+        cas_cols,
+        "consensus_dtxsid",
+        "consensus_status",
+        "match_type",
+        "pubchem_query",
+        "pubchem_cid_candidates",
+        "pubchem_dtxsid_candidates",
+        "parent_name_candidate",
+        "parent_dtxsid_candidates",
+        "resolver_dtxsid_candidate",
+        "resolver_lookup_status",
+        "resolver_query",
+        "resolver_query_details",
+        "pubchem_query_details",
+        wqx_review_columns(df),
+        grep("^tied_dtxsids", names(df), value = TRUE)
+      )
       deduped <- deduplicate_review_rows(df, original_indices, group_cols)
       data_store$dedup_group_map <- deduped$dedup_group_map
       data_store$display_row_map <- deduped$display_row_map
@@ -2467,7 +2643,7 @@ mod_review_results_server <- function(id, data_store) {
         review_internal_hidden_cols(names(df_display), dtxsid_cols),
         review_empty_columns(df_display)
       )
-      visible_extra <- isolate(if (!is.null(input$visible_cols)) input$visible_cols else data_store$review_visible_cols)
+      visible_extra <- isolate(input$visible_cols %||% data_store$review_visible_cols)
       hidden_by_visibility <- derive_hidden_review_columns(
         visible_extra,
         upload_col_names,
@@ -2961,8 +3137,14 @@ mod_review_results_server <- function(id, data_store) {
       # Show modal
       showModal(modalDialog(
         title = "Compare Candidates",
-        tagList(tagged_summary, source_identifier_review_panel(data_store$resolution_state, row_idx, data_store$column_tags),
-          flag_controls, cards_container, review_override_controls(session), prepare_identity_scope_review(row_idx)),
+        tagList(
+          tagged_summary,
+          source_identifier_review_panel(data_store$resolution_state, row_idx, data_store$column_tags),
+          flag_controls,
+          cards_container,
+          review_override_controls(session),
+          prepare_identity_scope_review(row_idx)
+        ),
         footer = footer,
         size = "l",
         easyClose = TRUE
@@ -2988,11 +3170,20 @@ mod_review_results_server <- function(id, data_store) {
               input$modal_row_flag,
               reason = input$modal_row_flag_reason
             )
-            evidence <- gui_flag_review_evidence(data_store$review_decision_evidence,
-              data_store$script_baseline_state, updated_df, group_rows, data_store$column_tags,
-              input$modal_review_disposition %||% "other", normalize_row_flag(input$modal_row_flag), input$modal_row_flag_reason,
-              raw_data = data_store$clean)
-            if (!persist_review_edit(data_store, updated_df, evidence, flags = TRUE)) return()
+            evidence <- gui_flag_review_evidence(
+              data_store$review_decision_evidence,
+              data_store$script_baseline_state,
+              updated_df,
+              group_rows,
+              data_store$column_tags,
+              input$modal_review_disposition %||% "other",
+              normalize_row_flag(input$modal_row_flag),
+              input$modal_row_flag_reason,
+              raw_data = data_store$clean
+            )
+            if (!persist_review_edit(data_store, updated_df, evidence, flags = TRUE)) {
+              return()
+            }
             data_store$review_decision_evidence <- evidence
             data_store$review_row_flags <- gui_review_row_flags(updated_df, data_store$column_tags)
             data_store$resolution_state <- updated_df
@@ -3395,9 +3586,12 @@ mod_review_results_server <- function(id, data_store) {
         corrections = data_store$corrections_working,
         media_map = data_store$media_map_working,
         source_name = file_name,
-        cleaning_steps = data_store$cleaning_steps %||% if (is.null(data_store$cleaned_data)) {
-          lapply(default_cleaning_step_mask(), function(x) FALSE)
-        } else NULL,
+        cleaning_steps = data_store$cleaning_steps %||%
+          if (is.null(data_store$cleaned_data)) {
+            lapply(default_cleaning_step_mask(), function(x) FALSE)
+          } else {
+            NULL
+          },
         reference_lists = data_store$reference_lists,
         activate_all_references = isTRUE(data_store$activate_all_references),
         site_manifest = data_store$site_manifest,
@@ -3571,9 +3765,12 @@ mod_review_results_server <- function(id, data_store) {
           media_results = data_store$media_results,
           method_results = data_store$method_results,
           ignored_identifier_cols = data_store$ignored_identifier_cols %||% character(),
-          cleaning_steps = data_store$cleaning_steps %||% if (is.null(data_store$cleaned_data)) {
-            lapply(default_cleaning_step_mask(), function(x) FALSE)
-          } else NULL,
+          cleaning_steps = data_store$cleaning_steps %||%
+            if (is.null(data_store$cleaned_data)) {
+              lapply(default_cleaning_step_mask(), function(x) FALSE)
+            } else {
+              NULL
+            },
           review_decision_evidence = data_store$review_decision_evidence,
           identity_decisions = data_store$identity_decisions,
           candidate_validation = data_store$candidate_validation,
@@ -3673,11 +3870,20 @@ mod_review_results_server <- function(id, data_store) {
             input$batch_row_flag,
             reason = input$batch_row_flag_reason
           )
-          evidence <- gui_flag_review_evidence(data_store$review_decision_evidence,
-            data_store$script_baseline_state, updated_df, selected_rows, data_store$column_tags,
-            input$batch_review_disposition %||% "other", normalize_row_flag(input$batch_row_flag), input$batch_row_flag_reason,
-            raw_data = data_store$clean)
-          if (!persist_review_edit(data_store, updated_df, evidence, flags = TRUE)) return()
+          evidence <- gui_flag_review_evidence(
+            data_store$review_decision_evidence,
+            data_store$script_baseline_state,
+            updated_df,
+            selected_rows,
+            data_store$column_tags,
+            input$batch_review_disposition %||% "other",
+            normalize_row_flag(input$batch_row_flag),
+            input$batch_row_flag_reason,
+            raw_data = data_store$clean
+          )
+          if (!persist_review_edit(data_store, updated_df, evidence, flags = TRUE)) {
+            return()
+          }
           data_store$review_decision_evidence <- evidence
           data_store$review_row_flags <- gui_review_row_flags(updated_df, data_store$column_tags)
           data_store$resolution_state <- updated_df
@@ -3718,8 +3924,12 @@ mod_review_results_server <- function(id, data_store) {
               inputId = session$ns(paste0("retag_col_", col)),
               label = col,
               choices = list(
-                "(none)" = "", "Name" = "Name", "CASRN" = "CASRN", "Source DTXSID" = "DTXSID",
-                "Other" = "Other", "Synonym list" = "Synonym"
+                "(none)" = "",
+                "Name" = "Name",
+                "CASRN" = "CASRN",
+                "Source DTXSID" = "DTXSID",
+                "Other" = "Other",
+                "Synonym list" = "Synonym"
               ),
               selected = current_tag,
               width = "100%"
@@ -3801,7 +4011,10 @@ mod_review_results_server <- function(id, data_store) {
               pubchem = isTRUE(data_store$pubchem),
               desalt = isTRUE(data_store$desalt),
               original_data = subset_data,
-              ignored_identifier_cols = intersect(data_store$ignored_identifier_cols %||% character(), names(subset_data)),
+              ignored_identifier_cols = intersect(
+                data_store$ignored_identifier_cols %||% character(),
+                names(subset_data)
+              ),
               progress_callback = function(stage, msg) {
                 incProgress(0.2, detail = msg)
               }
@@ -3815,9 +4028,13 @@ mod_review_results_server <- function(id, data_store) {
         )
 
         if (!is.null(retry_result)) {
-          degraded <- search_failure_message(search_failure_summary(retry_result),
-            "Re-curate these rows once the CompTox API recovers.")
-          if (!is.null(degraded)) notify_user(degraded, type = "warning", duration = NULL)
+          degraded <- search_failure_message(
+            search_failure_summary(retry_result),
+            "Re-curate these rows once the CompTox API recovers."
+          )
+          if (!is.null(degraded)) {
+            notify_user(degraded, type = "warning", duration = NULL)
+          }
           incProgress(0.3, detail = "Merging results...")
 
           # Merge retry results back into main state
@@ -3955,9 +4172,11 @@ mod_review_results_server <- function(id, data_store) {
 
       showModal(modalDialog(
         title = "Review WQX Match",
-        tagList(context_card,
+        tagList(
+          context_card,
           source_identifier_review_panel(data_store$resolution_state, row_idx, data_store$column_tags),
-          override_section),
+          override_section
+        ),
         footer = footer,
         size = "l",
         easyClose = TRUE
@@ -4050,7 +4269,7 @@ mod_review_results_server <- function(id, data_store) {
           data_store$toxval_output,
           data_store$resolution_state,
           data_store$harmonize_results$harmonized,
-            identity_mode = data_store$toxval_identity_mode %||% "lookup"
+          identity_mode = data_store$toxval_identity_mode %||% "lookup"
         )
         write_curation_output(file, input$toxval_format, toxval_tibble = toxval)
       }

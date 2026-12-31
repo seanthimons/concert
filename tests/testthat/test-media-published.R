@@ -16,8 +16,12 @@ test_that("published identities retain context independently of routes", {
 
 test_that("user precedence, inactive keys and conflicting fallbacks are deterministic", {
   map <- concert:::load_media_map(tempdir())
-  user <- tibble::tibble(term = c("soil", "my solvent"), canonical = c("water", "acetone"),
-    source = "user", active = c(FALSE, TRUE))
+  user <- tibble::tibble(
+    term = c("soil", "my solvent"),
+    canonical = c("water", "acetone"),
+    source = "user",
+    active = c(FALSE, TRUE)
+  )
   # Normalize a legacy user schema before combining to avoid a stale canonical_term.
   merged <- dplyr::bind_rows(concert:::normalize_media_map_for_display(user), map)
   result <- harmonize_media(c("soil", "my solvent", "soil and water", "air / water"), media_map = merged)
@@ -34,8 +38,11 @@ test_that("user precedence, inactive keys and conflicting fallbacks are determin
 })
 
 test_that("runtime preserves originals, canonical labels and row counts on rerun", {
-  raw <- tibble::tibble(media = c("Drinking WATER", "soil", "air", "acetone", "lake", "runoff", "unknown"),
-    value = rep(1000, 7), unit = rep("ppb", 7))
+  raw <- tibble::tibble(
+    media = c("Drinking WATER", "soil", "air", "acetone", "lake", "runoff", "unknown"),
+    value = rep(1000, 7),
+    unit = rep("ppb", 7)
+  )
   unit_map <- concert:::load_unit_map(concert:::resolve_reference_cache_dir())
   tags <- list(media = "Media", value = "Result", unit = "Unit")
   first <- concert:::run_harmonization_runtime(raw, tags, unit_map)

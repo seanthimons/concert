@@ -60,13 +60,14 @@ streamable_workbook <- function(x) {
       !length(x) ||
       is.null(names(x)) ||
       anyNA(names(x)) ||
-      any(!nzchar(names(x))) ||
+      !all(nzchar(names(x))) ||
       anyDuplicated(names(x))
   ) {
     return(FALSE)
   }
   plain <- function(sheet) {
-    identical(class(sheet), "data.frame") || identical(class(sheet), c("tbl_df", "tbl", "data.frame"))
+    classes <- class(sheet)
+    identical(classes, "data.frame") || identical(classes, c("tbl_df", "tbl", "data.frame"))
   }
   if (!all(vapply(x, plain, logical(1)))) {
     return(FALSE)

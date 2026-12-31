@@ -613,7 +613,7 @@ validate_project_fields <- function(fields) {
     if (
       length(keys) < 2L ||
         anyNA(flags$original_row_id) ||
-        any(!flags$row_flag %in% concert:::valid_row_flags()) ||
+        !all(flags$row_flag %in% concert:::valid_row_flags()) ||
         anyDuplicated(flags[keys])
     ) {
       stop("Invalid project flag scope or value")
@@ -922,7 +922,7 @@ import_project_flags <- function(project, view, state, row_flags) {
 review_project <- function(project, state, accept_changed = FALSE, on_identity_drift = "stop", shiny = FALSE) {
   view <- project_view(project)
   input <- state$input_path
-  source <- if (!is.null(state$file_info$name)) state$file_info$name else basename(input)
+  source <- state$file_info$name %||% basename(input)
   if (!identical(source, project$source)) {
     stop("Unexpected project source")
   }

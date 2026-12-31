@@ -26,33 +26,42 @@ register_concert_units <- function() {
 
   # Molarity (based on mol/L - udunits2 has mol and L)
   # M = 1 mol/L, mM = 0.001 mol/L, etc.
-  tryCatch({
-    units::install_unit("M", "mol/L", "molar")
-    units::install_unit("mM", "mmol/L", "millimolar")
-    units::install_unit("uM", "umol/L", "micromolar")
-    units::install_unit("nM", "nmol/L", "nanomolar")
-    units::install_unit("pM", "pmol/L", "picomolar")
-  }, error = function(e) {
-    # Units may already be registered (e.g., package reloaded in same session)
-    # This is not an error condition
-  })
+  tryCatch(
+    {
+      units::install_unit("M", "mol/L", "molar")
+      units::install_unit("mM", "mmol/L", "millimolar")
+      units::install_unit("uM", "umol/L", "micromolar")
+      units::install_unit("nM", "nmol/L", "nanomolar")
+      units::install_unit("pM", "pmol/L", "picomolar")
+    },
+    error = function(e) {
+      # Units may already be registered (e.g., package reloaded in same session)
+      # This is not an error condition
+    }
+  )
 
   # Turbidity (dimensionless - not interconvertible with each other)
-  tryCatch({
-    units::install_unit("NTU", name = "nephelometric turbidity unit")
-    units::install_unit("FTU", name = "formazin turbidity unit")
-    units::install_unit("JTU", name = "jackson turbidity unit")
-  }, error = function(e) {
-    # Already registered or not critical
-  })
+  tryCatch(
+    {
+      units::install_unit("NTU", name = "nephelometric turbidity unit")
+      units::install_unit("FTU", name = "formazin turbidity unit")
+      units::install_unit("JTU", name = "jackson turbidity unit")
+    },
+    error = function(e) {
+      # Already registered or not critical
+    }
+  )
 
   # Microbial counts (dimensionless)
-  tryCatch({
-    units::install_unit("CFU", name = "colony forming unit")
-    units::install_unit("MPN", name = "most probable number")
-  }, error = function(e) {
-    # Already registered or not critical
-  })
+  tryCatch(
+    {
+      units::install_unit("CFU", name = "colony forming unit")
+      units::install_unit("MPN", name = "most probable number")
+    },
+    error = function(e) {
+      # Already registered or not critical
+    }
+  )
 
   invisible(NULL)
 }

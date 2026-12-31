@@ -1,23 +1,47 @@
 candidate_fixture <- function() {
-  data.frame(name = "Prochloraz-d4", cas = "source-cas", source_file = "inventory", part = "isotope",
-    consensus_dtxsid = NA_character_, consensus_status = "unresolvable",
-    row_flag = "FOLLOW-UP", row_flag_reason = "Human isotope rejection remains",
-    resolver_dtxsid_candidate = NA_character_, resolver_lookup_status = "no_hit",
-    pubchem_dtxsid_candidates = NA_character_, pubchem_query = "Prochloraz-d4", source_dtxsid = NA_character_)
+  data.frame(
+    name = "Prochloraz-d4",
+    cas = "source-cas",
+    source_file = "inventory",
+    part = "isotope",
+    consensus_dtxsid = NA_character_,
+    consensus_status = "unresolvable",
+    row_flag = "FOLLOW-UP",
+    row_flag_reason = "Human isotope rejection remains",
+    resolver_dtxsid_candidate = NA_character_,
+    resolver_lookup_status = "no_hit",
+    pubchem_dtxsid_candidates = NA_character_,
+    pubchem_query = "Prochloraz-d4",
+    source_dtxsid = NA_character_
+  )
 }
 
 candidate_capture <- function(df, disposition = "no_hit", validation = NULL) {
   columns <- c("name", "cas", "source_file", "part")
   args <- list(automated = df, validation = validation)
-  if ("scope_cols" %in% names(formals(review_evidence_snapshot))) args$scope_cols <- columns
-  capture_review_decision(NULL, review_decision_key(df$name, df$cas),
-    review_evidence_scope(df, 1, columns), do.call(review_evidence_snapshot, args),
-    disposition, df$row_flag, df$row_flag_reason)
+  if ("scope_cols" %in% names(formals(review_evidence_snapshot))) {
+    args$scope_cols <- columns
+  }
+  capture_review_decision(
+    NULL,
+    review_decision_key(df$name, df$cas),
+    review_evidence_scope(df, 1, columns),
+    do.call(review_evidence_snapshot, args),
+    disposition,
+    df$row_flag,
+    df$row_flag_reason
+  )
 }
 
 candidate_report <- function(df, evidence = NULL, ...) {
-  build_candidate_review(df, evidence = evidence, name_col = "name", cas_col = "cas",
-    scope_cols = c("name", "cas", "source_file", "part"), ...)
+  build_candidate_review(
+    df,
+    evidence = evidence,
+    name_col = "name",
+    cas_col = "cas",
+    scope_cols = c("name", "cas", "source_file", "part"),
+    ...
+  )
 }
 
 test_that("captured no-hit becoming candidate is actionable while flags and identity survive", {
@@ -57,7 +81,13 @@ test_that("candidate attribution includes CID and conflicts without majority sel
 test_that("unchanged rejected and deferred candidates do not reopen for order or outages", {
   df <- candidate_fixture()
   df$resolver_dtxsid_candidate <- "DTXSID2;DTXSID1"
-  rejected <- data.frame(dtxsid = "DTXSID1", outcome = "rejected", authority = "mock", version = "v1", reason = "Not registered")
+  rejected <- data.frame(
+    dtxsid = "DTXSID1",
+    outcome = "rejected",
+    authority = "mock",
+    version = "v1",
+    reason = "Not registered"
+  )
   for (disposition in c("rejected", "deferred")) {
     evidence <- candidate_capture(df, disposition, rejected)
     reordered <- df
@@ -101,9 +131,16 @@ test_that("acknowledgments bind candidate work to decision revision and source c
   current$resolver_dtxsid_candidate <- "DTXSID1"
   cols <- c("name", "cas", "source_file", "part")
   args <- list(automated = current)
-  if ("scope_cols" %in% names(formals(review_evidence_snapshot))) args$scope_cols <- cols
-  evidence <- acknowledge_review_evidence(evidence, review_decision_key(before$name, before$cas), 1L,
-    review_evidence_scope(current, 1, cols), do.call(review_evidence_snapshot, args))
+  if ("scope_cols" %in% names(formals(review_evidence_snapshot))) {
+    args$scope_cols <- cols
+  }
+  evidence <- acknowledge_review_evidence(
+    evidence,
+    review_decision_key(before$name, before$cas),
+    1L,
+    review_evidence_scope(current, 1, cols),
+    do.call(review_evidence_snapshot, args)
+  )
   expect_false(candidate_report(current, evidence)$actionable)
   expect_identical(candidate_report(current, evidence)$status, "acknowledged")
   current$part <- "other-salt"
@@ -130,8 +167,12 @@ test_that("explicit validators distinguish rejection from outages and cache by a
   calls <- 0L
   service <- function(id) {
     calls <<- calls + 1L
-    if (id == "DTXSID1") return(data.frame(dtxsid = id, outcome = "valid"))
-    if (id == "DTXSID2") return(data.frame(dtxsid = id, outcome = "rejected", reason = "No exact record"))
+    if (id == "DTXSID1") {
+      return(data.frame(dtxsid = id, outcome = "valid"))
+    }
+    if (id == "DTXSID2") {
+      return(data.frame(dtxsid = id, outcome = "rejected", reason = "No exact record"))
+    }
     stop("Authority unavailable")
   }
   result <- validate_review_candidates(c("DTXSID1", "DTXSID2", "DTXSID3", "DTXSID1"), service, "mock", "v1")
@@ -149,7 +190,12 @@ test_that("explicit validators distinguish rejection from outages and cache by a
   expect_equal(calls, 6L)
   empty <- validate_review_candidates(character(), service, "mock", "v1")
   expect_equal(nrow(empty$validation), 0L)
-  mismatch <- validate_review_candidates("DTXSID1", function(id) data.frame(dtxsid = "DTXSID2", outcome = "valid"), "mock", "v1")
+  mismatch <- validate_review_candidates(
+    "DTXSID1",
+    function(id) data.frame(dtxsid = "DTXSID2", outcome = "valid"),
+    "mock",
+    "v1"
+  )
   expect_identical(mismatch$validation$outcome, "ambiguous")
   unavailable <- validate_review_candidates("DTXSID1", function(id) NULL, "mock", "v1")
   expect_identical(unavailable$validation$outcome, "unavailable")
@@ -163,19 +209,43 @@ test_that("candidate swaps across source records require review despite unchange
   df$resolver_dtxsid_candidate <- c("DTXSID1", "DTXSID2")
   flags <- data.frame(name = df$name[1], flag = "FOLLOW-UP", reason = "Group explicitly reviewed")
   columns <- c("name", "cas", "source_file", "part")
-  evidence <- capture_review_decision(NULL, review_decision_key(df$name[1]),
+  evidence <- capture_review_decision(
+    NULL,
+    review_decision_key(df$name[1]),
     review_evidence_scope(df, 1:2, columns),
-    review_evidence_snapshot(df, scope_cols = columns), "deferred", flags$flag, flags$reason)
-  report <- build_candidate_review(df, row_flags = flags, evidence = evidence,
-    name_col = "name", cas_col = "cas", scope_cols = columns)
+    review_evidence_snapshot(df, scope_cols = columns),
+    "deferred",
+    flags$flag,
+    flags$reason
+  )
+  report <- build_candidate_review(
+    df,
+    row_flags = flags,
+    evidence = evidence,
+    name_col = "name",
+    cas_col = "cas",
+    scope_cols = columns
+  )
   expect_false(any(report$actionable))
   swapped <- df
   swapped$resolver_dtxsid_candidate <- rev(swapped$resolver_dtxsid_candidate)
-  changed <- build_candidate_review(swapped, row_flags = flags, evidence = evidence,
-    name_col = "name", cas_col = "cas", scope_cols = columns)
+  changed <- build_candidate_review(
+    swapped,
+    row_flags = flags,
+    evidence = evidence,
+    name_col = "name",
+    cas_col = "cas",
+    scope_cols = columns
+  )
   expect_true(all(changed$actionable))
   expect_true(all(changed$change_reason == "candidate_scope_changed"))
-  reordered <- build_candidate_review(df[2:1, ], row_flags = flags, evidence = evidence,
-    name_col = "name", cas_col = "cas", scope_cols = columns)
+  reordered <- build_candidate_review(
+    df[2:1, ],
+    row_flags = flags,
+    evidence = evidence,
+    name_col = "name",
+    cas_col = "cas",
+    scope_cols = columns
+  )
   expect_false(any(reordered$actionable))
 })

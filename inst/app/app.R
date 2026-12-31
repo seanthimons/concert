@@ -34,7 +34,7 @@ ui <- page_sidebar(
     tags$link(rel = "icon", type = "image/png", sizes = "32x32", href = "favicon-32x32.png"),
     tags$link(rel = "icon", type = "image/png", sizes = "16x16", href = "favicon-16x16.png"),
     tags$style(
-    "
+      "
     @keyframes tab-pulse {
       0% { background-color: transparent; }
       50% { background-color: rgba(0, 123, 255, 0.15); }
@@ -482,7 +482,14 @@ server <- function(input, output, session) {
 
   # Sidebar visibility based on active tab
   shiny::observeEvent(input$main_tabs, {
-    curation_tabs <- c("dataset_context", "clean_data", "tag_columns", "run_curation_tab", "review_results", "harmonize_tab")
+    curation_tabs <- c(
+      "dataset_context",
+      "clean_data",
+      "tag_columns",
+      "run_curation_tab",
+      "review_results",
+      "harmonize_tab"
+    )
     is_curation <- input$main_tabs %in% curation_tabs
     bslib::toggle_sidebar("main_sidebar", open = !is_curation, session = session)
   })

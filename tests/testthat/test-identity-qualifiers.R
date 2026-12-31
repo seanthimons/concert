@@ -198,11 +198,16 @@ test_that("congener and charge tokens protect mixed enclosures in both styles", 
 
 test_that("positional locants are protected separately from genuine charges", {
   names <- c(
-    "dinitrobenzene(1,3-)", "dithiane (1,4-)",
-    "trinitrotoluene (2,4,6-)", "trichlorobenzene ( 1,3,5-)",
+    "dinitrobenzene(1,3-)",
+    "dithiane (1,4-)",
+    "trinitrotoluene (2,4,6-)",
+    "trichlorobenzene ( 1,3,5-)",
     "trichlorophenoxy proprionic acid, 2 (2,4,5-)",
-    "Compound (1, 3-)", "Compound (2, 4, 6-, ACS reagent)",
-    "Compound (ACS reagent, 3+)", "Compound (2-)", "Compound (+3)"
+    "Compound (1, 3-)",
+    "Compound (2, 4, 6-, ACS reagent)",
+    "Compound (ACS reagent, 3+)",
+    "Compound (2-)",
+    "Compound (+3)"
   )
   names <- c(names, chartr("()", "[]", names))
   direct <- strip_terminal_enclosures(tibble::tibble(name = names), "name")
@@ -238,7 +243,10 @@ test_that("embedded congener suffixes strip without breaking attached isotopes",
   }
   for (result in results) {
     expect_identical(result$cleaned_data$name, expected)
-    expect_identical(result$cleaned_data$formula_extract_name, c(rep(c("Tryptophan-P-1", "Tryptophan-P-2"), 2), rep(NA_character_, length(controls))))
+    expect_identical(
+      result$cleaned_data$formula_extract_name,
+      c(rep(c("Tryptophan-P-1", "Tryptophan-P-2"), 2), rep(NA_character_, length(controls)))
+    )
     removals <- dplyr::filter(result$audit_trail, step == "strip_terminal_enclosures")
     expect_identical(sort(removals$row_id), 1:4)
     expect_identical(removals$original_value, input$name[removals$row_id])
@@ -247,7 +255,16 @@ test_that("embedded congener suffixes strip without breaking attached isotopes",
 })
 
 test_that("PCB reporting basis is preserved without individual-congener evidence", {
-  labels <- c("as PCB6", "as PCB6, ACS reagent", "as PCB6, PCB153", "as PCB6, 13C6", "PCB6", "PCB 153", "PBDE 47", "PBB 153")
+  labels <- c(
+    "as PCB6",
+    "as PCB6, ACS reagent",
+    "as PCB6, PCB153",
+    "as PCB6, 13C6",
+    "PCB6",
+    "PCB 153",
+    "PBDE 47",
+    "PBB 153"
+  )
   names <- c(paste0("PCBtotal (", labels, ")"), paste0("PCBtotal [", labels, "]"))
   input <- tibble::tibble(name = c(names, "PCBtotal (as PCB6) [ACS reagent]", "Compound (as PCB6note)"))
   expected <- c(names, "PCBtotal (as PCB6)", "Compound")
@@ -257,7 +274,10 @@ test_that("PCB reporting basis is preserved without individual-congener evidence
   }
   for (result in results) {
     expect_identical(result$cleaned_data$name, expected)
-    expect_identical(result$cleaned_data$formula_extract_name, c(rep(NA_character_, length(names)), "ACS reagent", "as PCB6note"))
+    expect_identical(
+      result$cleaned_data$formula_extract_name,
+      c(rep(NA_character_, length(names)), "ACS reagent", "as PCB6note")
+    )
     removals <- dplyr::filter(result$audit_trail, step == "strip_terminal_enclosures")
     expect_identical(sort(removals$row_id), length(names) + 1:2)
     expect_identical(removals$new_value, expected[removals$row_id])
@@ -269,10 +289,15 @@ test_that("PCB reporting basis is preserved without individual-congener evidence
 test_that("semicolon synonyms split only outside balanced enclosures", {
   preserved <- c(
     "Heptachlorobornane [TMX-1; ACS reagent]",
-    "Compound (13C6; ACS reagent)", "PCBtotal [as PCB6; ACS reagent]"
+    "Compound (13C6; ACS reagent)",
+    "PCBtotal [as PCB6; ACS reagent]"
   )
   for (use_dedup in c(TRUE, FALSE)) {
-    result <- run_cleaning_pipeline(tibble::tibble(name = c(preserved, preserved[1])), list(name = "Name"), use_dedup = use_dedup)
+    result <- run_cleaning_pipeline(
+      tibble::tibble(name = c(preserved, preserved[1])),
+      list(name = "Name"),
+      use_dedup = use_dedup
+    )
     expect_identical(result$cleaned_data$name, c(preserved, preserved[1]))
     expect_identical(result$cleaned_data$synonym_count, rep(1L, 4))
     expect_identical(result$cleaned_data$original_row_id, 1:4)
@@ -283,10 +308,17 @@ test_that("semicolon synonyms split only outside balanced enclosures", {
   names <- c(
     "Compound [TMX-1; ACS reagent]; alternative name",
     "Compound ([TMX-1; ACS reagent]); alternative name",
-    "Compound [TMX-1; ACS reagent", "Compound [TMX-1); alternative name",
-    "Compound ]; alternative name", "acetone; ; water", NA_character_
+    "Compound [TMX-1; ACS reagent",
+    "Compound [TMX-1); alternative name",
+    "Compound ]; alternative name",
+    "acetone; ; water",
+    NA_character_
   )
-  result <- split_synonyms(tibble::tibble(original_row_id = seq_along(names), name = names), "name", list(name = "Name"))
+  result <- split_synonyms(
+    tibble::tibble(original_row_id = seq_along(names), name = names),
+    "name",
+    list(name = "Name")
+  )
   for (i in 1:2) {
     rows <- dplyr::filter(result$cleaned_data, original_row_id == i)
     expect_identical(rows$name, c(sub("; alternative name$", "", names[i]), "alternative name"))
@@ -311,8 +343,10 @@ test_that("semicolon synonyms split only outside balanced enclosures", {
 
 test_that("enclosures attached to the name are nomenclature, not annotations", {
   names <- c(
-    "Perfluoro(2-propoxypropanoate)", "Cyclo(L-Phe-L-Pro)",
-    "Cyclo[L-Phe-L-Pro]", "Perfluoro(2-propoxypropanoate) (ACS reagent)"
+    "Perfluoro(2-propoxypropanoate)",
+    "Cyclo(L-Phe-L-Pro)",
+    "Cyclo[L-Phe-L-Pro]",
+    "Perfluoro(2-propoxypropanoate) (ACS reagent)"
   )
   expected <- c(names[1:3], "Perfluoro(2-propoxypropanoate)")
   direct <- strip_terminal_enclosures(tibble::tibble(name = names), "name")
@@ -324,14 +358,19 @@ test_that("enclosures attached to the name are nomenclature, not annotations", {
 })
 
 test_that("glued acronyms and plural markers are still stripped", {
-  names <- c("Perfluoropentanoic acid(PFPeA)", "Perfluorohexanoic acid(PFHxA)",
-             "Sodium Xylenesulphonate(SXS)", "Acrylic Polymer(s)",
-             "4,4'-Methylene bis(2-chloroaniline)", "Poly(dimethoxysiloxane)")
+  names <- c(
+    "Perfluoropentanoic acid(PFPeA)",
+    "Perfluorohexanoic acid(PFHxA)",
+    "Sodium Xylenesulphonate(SXS)",
+    "Acrylic Polymer(s)",
+    "4,4'-Methylene bis(2-chloroaniline)",
+    "Poly(dimethoxysiloxane)"
+  )
   out <- strip_terminal_enclosures(tibble::tibble(name = names), "name")
 
-  expect_identical(out$cleaned_data$name,
-                   c("Perfluoropentanoic acid", "Perfluorohexanoic acid",
-                     "Sodium Xylenesulphonate", "Acrylic Polymer", names[5:6]))
-  expect_identical(out$cleaned_data$formula_extract_name,
-                   c("PFPeA", "PFHxA", "SXS", "s", NA, NA))
+  expect_identical(
+    out$cleaned_data$name,
+    c("Perfluoropentanoic acid", "Perfluorohexanoic acid", "Sodium Xylenesulphonate", "Acrylic Polymer", names[5:6])
+  )
+  expect_identical(out$cleaned_data$formula_extract_name, c("PFPeA", "PFHxA", "SXS", "s", NA, NA))
 })

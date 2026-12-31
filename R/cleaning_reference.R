@@ -722,7 +722,9 @@ build_media_map_snapshot <- function(media_map, cache_dir = NULL) {
 }
 
 restore_media_snapshot_overrides <- function(overrides, default_map) {
-  if (nrow(overrides) == 0L) return(default_map[0, ])
+  if (nrow(overrides) == 0L) {
+    return(default_map[0, ])
+  }
   normalized <- normalize_media_map_for_display(overrides)
   queries <- normalized
   # Only the pinned vocabulary supplies inherited context, never another edit.
@@ -730,23 +732,37 @@ restore_media_snapshot_overrides <- function(overrides, default_map) {
   restored <- infer_media_categories(dplyr::bind_rows(queries, default_map))[seq_len(nrow(queries)), ]
   restored$active <- normalized$active
   # Explicit values, including NA and custom metadata, always win.
-  for (col in names(overrides)) restored[[col]] <- overrides[[col]]
+  for (col in names(overrides)) {
+    restored[[col]] <- overrides[[col]]
+  }
   restored[, union(names(default_map), names(restored))]
 }
 
 compact_media_snapshot_overrides <- function(overrides, default_map) {
   core <- intersect(c("term", "canonical", "source"), names(overrides))
   derived <- restore_media_snapshot_overrides(overrides[, core], default_map)
-  keep <- vapply(names(overrides), function(col) {
-    col %in% core || !identical(overrides[[col]], derived[[col]])
-  }, logical(1))
+  keep <- vapply(
+    names(overrides),
+    function(col) {
+      col %in% core || !identical(overrides[[col]], derived[[col]])
+    },
+    logical(1)
+  )
   compact <- overrides[, keep]
   restored <- restore_media_snapshot_overrides(compact, default_map)
   # Conflicting canonical fields can change inference; retain the full row set
   # unless every omitted column can be reconstructed exactly.
-  if (!all(vapply(names(overrides), function(col) {
-    identical(overrides[[col]], restored[[col]])
-  }, logical(1)))) return(overrides)
+  if (
+    !all(vapply(
+      names(overrides),
+      function(col) {
+        identical(overrides[[col]], restored[[col]])
+      },
+      logical(1)
+    ))
+  ) {
+    return(overrides)
+  }
   compact
 }
 
@@ -768,10 +784,14 @@ reconstruct_media_map_snapshot <- function(snapshot, cache_dir = NULL) {
   if (is.null(snapshot)) {
     return(NULL)
   }
-  if (!is.list(snapshot) || !is.data.frame(snapshot$overrides) ||
+  if (
+    !is.list(snapshot) ||
+      !is.data.frame(snapshot$overrides) ||
       (nrow(snapshot$overrides) > 0L &&
-        (!"term" %in% names(snapshot$overrides) || anyNA(snapshot$overrides$term) ||
-          anyDuplicated(snapshot$overrides$term)))) {
+        (!"term" %in% names(snapshot$overrides) ||
+          anyNA(snapshot$overrides$term) ||
+          anyDuplicated(snapshot$overrides$term)))
+  ) {
     stop("Incompatible media replay: malformed snapshot overrides. Restore an intact snapshot.", call. = FALSE)
   }
   cache_dir <- resolve_reference_cache_dir(cache_dir)
@@ -782,9 +802,13 @@ reconstruct_media_map_snapshot <- function(snapshot, cache_dir = NULL) {
   }
   for (field in c("artifact_version", "artifact_sha256", "default_hash")) {
     if (!identical(snapshot[[field]], expected[[field]])) {
-      stop(sprintf(
-        "Incompatible media replay: %s mismatch or missing. Use the matching media artifacts and snapshot version; legacy exports require re-curation from original input.", field),
-        call. = FALSE)
+      stop(
+        sprintf(
+          "Incompatible media replay: %s mismatch or missing. Use the matching media artifacts and snapshot version; legacy exports require re-curation from original input.",
+          field
+        ),
+        call. = FALSE
+      )
     }
   }
   if (identical(snapshot$snapshot_version, "2")) {
@@ -1076,8 +1100,8 @@ update_user_reference_list <- function(
     } else {
       tibble::tibble(
         term = term,
-        pattern = if (is.null(pattern)) term else pattern,
-        match_mode = if (is.null(match_mode)) reference_list_default_match_mode(type, term) else match_mode,
+        pattern = pattern %||% term,
+        match_mode = match_mode %||% reference_list_default_match_mode(type, term),
         source = "user",
         active = new_active,
         notes = notes

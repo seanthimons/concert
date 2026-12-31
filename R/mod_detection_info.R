@@ -22,7 +22,6 @@ mod_detection_info_ui <- function(id) {
 #' @export
 mod_detection_info_server <- function(id, data_store) {
   moduleServer(id, function(input, output, session) {
-
     # Output: Detection details
     output$detection_details <- renderUI({
       req(data_store$detection)

@@ -47,7 +47,7 @@ test_that("deduplicate_tagged_columns excludes NA values", {
 
   result <- deduplicate_tagged_columns(df, tag_map)
 
-  expect_false(any(is.na(result$unique_names)))
+  expect_false(anyNA(result$unique_names))
   expect_length(result$unique_names, 2)
 })
 
@@ -75,8 +75,10 @@ test_that("deduplicate_tagged_columns builds dedup_key_map", {
   result <- deduplicate_tagged_columns(df, tag_map)
 
   expect_s3_class(result$dedup_key_map, "data.frame")
-  expect_true(all(c("row_idx", "column_name", "tag_type", "dedup_key") %in%
-    names(result$dedup_key_map)))
+  expect_true(all(
+    c("row_idx", "column_name", "tag_type", "dedup_key") %in%
+      names(result$dedup_key_map)
+  ))
   expect_equal(nrow(result$dedup_key_map), 3) # One per original row
 })
 
@@ -101,8 +103,10 @@ test_that("search_exact returns empty tibble for empty input", {
 
   expect_s3_class(result, "data.frame")
   expect_equal(nrow(result), 0)
-  expect_true(all(c("searchValue", "dtxsid", "preferredName", "searchName", "rank") %in%
-    names(result)))
+  expect_true(all(
+    c("searchValue", "dtxsid", "preferredName", "searchName", "rank") %in%
+      names(result)
+  ))
 })
 
 test_that("search_exact calls CompTox API for known chemicals", {
@@ -119,8 +123,10 @@ test_that("search_exact calls CompTox API for known chemicals", {
 
   expect_s3_class(result, "data.frame")
   expect_true(nrow(result) >= 2)
-  expect_true(all(c("searchValue", "dtxsid", "preferredName", "searchName", "rank") %in%
-    names(result)))
+  expect_true(all(
+    c("searchValue", "dtxsid", "preferredName", "searchName", "rank") %in%
+      names(result)
+  ))
   # Both should have DTXSID
   toluene_row <- result[result$searchValue == "Toluene", ]
   expect_true(nrow(toluene_row) >= 1)
@@ -161,8 +167,10 @@ test_that("validate_and_lookup_cas returns empty tibble for empty input", {
 
   expect_s3_class(result, "data.frame")
   expect_equal(nrow(result), 0)
-  expect_true(all(c("original_cas", "validated_cas", "is_valid") %in%
-    names(result)))
+  expect_true(all(
+    c("original_cas", "validated_cas", "is_valid") %in%
+      names(result)
+  ))
 })
 
 test_that("validate_and_lookup_cas normalizes and validates CAS numbers", {
@@ -291,8 +299,8 @@ test_that("deduplicate_tagged_columns includes Other tag in unique_names", {
   result <- deduplicate_tagged_columns(df, tag_map)
 
   expect_true("Acetone" %in% result$unique_names)
-  expect_true("ACE-001" %in% result$unique_names)  # Other values included
-  expect_true("ETH-002" %in% result$unique_names)  # Other values included
+  expect_true("ACE-001" %in% result$unique_names) # Other values included
+  expect_true("ETH-002" %in% result$unique_names) # Other values included
   expect_equal(length(result$unique_cas), 2)
   # dedup_key_map should have entries for all 3 tag types
   expect_true("Other" %in% result$dedup_key_map$tag_type)

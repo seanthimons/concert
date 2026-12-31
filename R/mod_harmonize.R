@@ -28,7 +28,7 @@ mod_harmonize_ui <- function(id) {
 
   tagList(
     # Chip editor CSS (verbatim from mod_clean_data.R lines 15-22)
-    tags$style(HTML(sprintf(
+    tags$style(HTML(
       "
       .ref-chip { cursor: pointer; margin: 2px; display: inline-block; }
       .ref-chip:hover { opacity: 0.8; }
@@ -37,7 +37,7 @@ mod_harmonize_ui <- function(id) {
       .ref-chip-container { max-height: 200px; overflow-y: auto; padding: 8px; border: 1px solid #dee2e6; border-radius: 4px; background: #f8f9fa; }
       .ref-term-input { margin-top: 6px; }
     "
-    ))),
+    )),
 
     # Chip editor JS -- delegated events scoped to this module's namespace via data-ns
     # Two handlers: chip_click (body click -> edit modal) and chip_remove (x button)
@@ -297,7 +297,8 @@ mod_harmonize_server <- function(id, data_store) {
       # - Have a Unit column tagged
       can_incremental <- length(pending_changes) > 0 &&
         !is.null(data_store$harmonize_results) &&
-        length(unit_cols) > 0 && !has_media_tag()
+        length(unit_cols) > 0 &&
+        !has_media_tag()
 
       shinyjs::disable("run_harmonization")
 
@@ -312,7 +313,8 @@ mod_harmonize_server <- function(id, data_store) {
 
               # Find rows where orig_unit matches changed units OR was unmatched
               # (unmatched rows should be re-checked against new mappings)
-              affected_mask <- old_harmonize$orig_unit %in% pending_changes |
+              affected_mask <- old_harmonize$orig_unit %in%
+                pending_changes |
                 (!is.na(old_harmonize$unit_flag) & old_harmonize$unit_flag == "unmatched")
 
               incProgress(
@@ -463,7 +465,8 @@ mod_harmonize_server <- function(id, data_store) {
                 notify_user(
                   sprintf(
                     "Analytical methods harmonized: %d matched, %d unmatched",
-                    sum(rows_by_status) - n_queued, n_queued
+                    sum(rows_by_status) - n_queued,
+                    n_queued
                   ),
                   type = if (n_queued > 0) "warning" else "message",
                   duration = 6
@@ -1172,11 +1175,7 @@ mod_harmonize_server <- function(id, data_store) {
         return()
       }
 
-      replacement_val <- if (is.null(input$modal_corr_replacement)) {
-        ""
-      } else {
-        input$modal_corr_replacement
-      }
+      replacement_val <- input$modal_corr_replacement %||% ""
 
       new_row <- tibble::tibble(
         pattern = pattern_val,
@@ -1568,8 +1567,11 @@ mod_harmonize_server <- function(id, data_store) {
             is_unmatched ~ "(unmatched)",
             TRUE ~ tbl$canonical
           ),
-          category = ifelse(is.na(tbl$media_category),
-            ifelse(is_unmatched, "Unmatched", "Unavailable"), tbl$media_category),
+          category = ifelse(
+            is.na(tbl$media_category),
+            ifelse(is_unmatched, "Unmatched", "Unavailable"),
+            tbl$media_category
+          ),
           ontology_id = tbl$ontology_node_id,
           definition = tbl$definition,
           physical_phase = tbl$physical_phase,
@@ -1650,13 +1652,15 @@ mod_harmonize_server <- function(id, data_store) {
       showModal(modalDialog(
         title = modal_title,
         easyClose = FALSE,
-        if (nrow(row) > 0) tagList(
-          p(strong("Ontology: "), row$ontology_node_id[1]),
-          p(row$definition[1]),
-          p(strong("Physical phase: "), row$physical_phase[1]),
-          p(strong("Unit route: "), ifelse(is.na(row$media_category[1]), "Unavailable", row$media_category[1])),
-          p(strong("Source: "), row$source[1], " ", row$artifact_version[1])
-        ),
+        if (nrow(row) > 0) {
+          tagList(
+            p(strong("Ontology: "), row$ontology_node_id[1]),
+            p(row$definition[1]),
+            p(strong("Physical phase: "), row$physical_phase[1]),
+            p(strong("Unit route: "), ifelse(is.na(row$media_category[1]), "Unavailable", row$media_category[1])),
+            p(strong("Source: "), row$source[1], " ", row$artifact_version[1])
+          )
+        },
         textInput(session$ns("modal_media_term"), "Term", value = orig_term),
         textInput(
           session$ns("modal_media_canonical"),

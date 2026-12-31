@@ -213,10 +213,18 @@ test_that("curation reference cache resolves bundled source cache", {
 
 test_that("pre-resolved isotope rows carry the DSSTox name, and a failed name lookup leaves it blank (#203)", {
   local_mocked_bindings(
-    search_exact = function(names) tibble::tibble(searchValue = names, dtxsid = NA_character_,
-      preferredName = NA_character_, searchName = NA_character_, rank = NA_integer_),
-    load_wqx_dictionary = function(...) tibble::tibble(name = character(), canonical_name = character(),
-      type = character(), cas_number = character()),
+    search_exact = function(names) {
+      tibble::tibble(
+        searchValue = names,
+        dtxsid = NA_character_,
+        preferredName = NA_character_,
+        searchName = NA_character_,
+        rank = NA_integer_
+      )
+    },
+    load_wqx_dictionary = function(...) {
+      tibble::tibble(name = character(), canonical_name = character(), type = character(), cas_number = character())
+    },
     add_resolver_candidates = function(df, ...) df
   )
   clean_data <- tibble::tibble(

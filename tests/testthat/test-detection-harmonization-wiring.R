@@ -45,14 +45,17 @@ test_that("harmonization detection bridge uses explicit semantic numeric tags", 
   expect_equal(detection$expanded_detection$detection_event_class[2], "robust_reportable_detect")
 
   classified_rows <- append_detection_fields(df, detection$row_detection)
-  expect_true(all(c(
-    "result_flag",
-    "detection_event_class",
-    "detection_basis",
-    "detection_review_flag",
-    "qualifier_followup_flag",
-    "numeric_followup_flag"
-  ) %in% names(classified_rows)))
+  expect_true(all(
+    c(
+      "result_flag",
+      "detection_event_class",
+      "detection_basis",
+      "detection_review_flag",
+      "qualifier_followup_flag",
+      "numeric_followup_flag"
+    ) %in%
+      names(classified_rows)
+  ))
   expect_equal(classified_rows$result_flag, c(TRUE, TRUE))
 })
 

@@ -42,8 +42,14 @@ test_that("unicode_cols limits Unicode folding to the named columns", {
 })
 
 test_that("headless and app cleaning fold Unicode only in tagged columns", {
-  df <- tibble::tibble(name = "\u03B1-tocopherol", cas = "59-02-9", unit = "\u00B5g/L",
-    species = "Daphnia \u2013 magna", media = "Fresh\u00A0water", source_label = "Site \u00B5-3")
+  df <- tibble::tibble(
+    name = "\u03B1-tocopherol",
+    cas = "59-02-9",
+    unit = "\u00B5g/L",
+    species = "Daphnia \u2013 magna",
+    media = "Fresh\u00A0water",
+    source_label = "Site \u00B5-3"
+  )
   tags <- list(name = "Name", cas = "CASRN", unit = "Unit", species = "Species", media = "Media")
   mask <- lapply(default_cleaning_step_mask(), function(x) FALSE)
   mask$unicode <- TRUE
@@ -66,10 +72,21 @@ test_that("headless and app cleaning fold Unicode only in tagged columns", {
       session$setInputs(run_pipeline = 1L)
       # The preflight counts only the tagged cells: name, unit, species and media.
       expect_identical(preflight_checks()$unicode$est_changes, if (is.null(store$column_tags)) 5L else 4L)
-      session$setInputs(step_unicode = TRUE, step_whitespace = FALSE, step_cas = FALSE, step_names = FALSE,
-        step_synonyms = FALSE, step_isotopes = FALSE, step_multi = FALSE, step_chiral = FALSE,
-        step_units = FALSE, step_duration = FALSE, step_dates = FALSE, step_media = FALSE,
-        run_checked = 1L)
+      session$setInputs(
+        step_unicode = TRUE,
+        step_whitespace = FALSE,
+        step_cas = FALSE,
+        step_names = FALSE,
+        step_synonyms = FALSE,
+        step_isotopes = FALSE,
+        step_multi = FALSE,
+        step_chiral = FALSE,
+        step_units = FALSE,
+        step_duration = FALSE,
+        step_dates = FALSE,
+        step_media = FALSE,
+        run_checked = 1L
+      )
     })
     store$cleaned_data
   }

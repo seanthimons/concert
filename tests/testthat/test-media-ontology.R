@@ -101,10 +101,12 @@ make_media_aliases_fixture <- function() {
   )
 }
 
-write_media_source_fixture <- function(source_dir,
-                                       canonical = make_canonical_media_fixture(),
-                                       aliases = make_media_aliases_fixture(),
-                                       ontology = make_ontology_nodes_fixture()) {
+write_media_source_fixture <- function(
+  source_dir,
+  canonical = make_canonical_media_fixture(),
+  aliases = make_media_aliases_fixture(),
+  ontology = make_ontology_nodes_fixture()
+) {
   readr::write_csv(canonical, file.path(source_dir, "media_canonical.csv"))
   readr::write_csv(aliases, file.path(source_dir, "media_aliases.csv"))
   readr::write_csv(ontology, file.path(source_dir, "media_ontology_nodes.csv"))

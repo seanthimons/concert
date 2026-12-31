@@ -53,7 +53,12 @@
 #' @importFrom tibble tibble
 #' @importFrom digest digest
 #' @export
-map_to_toxval_schema <- function(curated_data, harmonized_data, source_name = NULL, identity_mode = c("lookup", "accepted")) {
+map_to_toxval_schema <- function(
+  curated_data,
+  harmonized_data,
+  source_name = NULL,
+  identity_mode = c("lookup", "accepted")
+) {
   identity_mode <- match.arg(identity_mode)
   if (!is.data.frame(curated_data) || !is.data.frame(harmonized_data)) {
     stop("map_to_toxval_schema: curated_data and harmonized_data must be data frames.", call. = FALSE)
@@ -72,13 +77,15 @@ map_to_toxval_schema <- function(curated_data, harmonized_data, source_name = NU
   }
 
   row_idx <- harmonized_data$orig_row_id
-  if (any(is.na(row_idx)) || any(row_idx < 1) || any(row_idx > nrow(curated_data))) {
+  if (anyNA(row_idx) || any(row_idx < 1) || any(row_idx > nrow(curated_data))) {
     stop("map_to_toxval_schema: harmonized_data$orig_row_id contains invalid row indexes.")
   }
 
+  # Subclasses can implement their own row extraction.
+  classes <- class(curated_data)
   row_data <- if (
     identical(row_idx, seq_len(nrow(curated_data))) &&
-      (identical(class(curated_data), "data.frame") || identical(class(curated_data), c("tbl_df", "tbl", "data.frame")))
+      (identical(classes, "data.frame") || identical(classes, c("tbl_df", "tbl", "data.frame")))
   ) {
     curated_data
   } else {
@@ -382,8 +389,12 @@ generate_source_hash <- function(result_tibble) {
 #' @param identity_mode Lookup compatibility or accepted-only identity policy.
 #' @return Refreshed output. Accepted mode blanks IDs when refresh cannot be verified.
 #' @keywords internal
-refresh_toxval_identity <- function(toxval_output, resolution_state, harmonized_data,
-                                    identity_mode = c("lookup", "accepted")) {
+refresh_toxval_identity <- function(
+  toxval_output,
+  resolution_state,
+  harmonized_data,
+  identity_mode = c("lookup", "accepted")
+) {
   identity_mode <- match.arg(identity_mode)
   fail_closed <- function() {
     if (identity_mode == "accepted" && !is.null(toxval_output)) {
@@ -392,15 +403,21 @@ refresh_toxval_identity <- function(toxval_output, resolution_state, harmonized_
     }
     toxval_output
   }
-  if (is.null(toxval_output) || is.null(resolution_state) || is.null(harmonized_data) ||
-      nrow(toxval_output) != nrow(harmonized_data)) {
+  if (
+    is.null(toxval_output) ||
+      is.null(resolution_state) ||
+      is.null(harmonized_data) ||
+      nrow(toxval_output) != nrow(harmonized_data)
+  ) {
     return(fail_closed())
   }
   fresh <- tryCatch(
     map_to_toxval_schema(resolution_state, harmonized_data, identity_mode = identity_mode),
     error = function(e) NULL
   )
-  if (is.null(fresh)) return(fail_closed())
+  if (is.null(fresh)) {
+    return(fail_closed())
+  }
   toxval_output$dtxsid <- fresh$dtxsid
   toxval_output$name <- fresh$name
   toxval_output$source_hash <- generate_source_hash(toxval_output)

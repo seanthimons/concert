@@ -199,15 +199,20 @@ test_that("curate_headless applies multi-analyte resolutions before curation", {
 
 test_that("scripted splits record repeated source CAS and keep children provisional (#95)", {
   input_path <- tempfile(fileext = ".csv")
-  readr::write_csv(tibble::tibble(
-    chemical = c("Cypermethrin and alpha-Cypermethrin", "Alpha + Beta"),
-    cas = c("52315-07-8", NA)
-  ), input_path)
+  readr::write_csv(
+    tibble::tibble(
+      chemical = c("Cypermethrin and alpha-Cypermethrin", "Alpha + Beta"),
+      cas = c("52315-07-8", NA)
+    ),
+    input_path
+  )
   withr::defer(unlink(input_path))
 
   state <- stage_ingest(input_path, tag_map = list(chemical = "Name", cas = "CASRN"))
-  cleaned <- suppressMessages(stage_clean(state,
-    multi_analyte_resolutions = tibble::tibble(row_index = 1:2, action = "split")))
+  cleaned <- suppressMessages(stage_clean(
+    state,
+    multi_analyte_resolutions = tibble::tibble(row_index = 1:2, action = "split")
+  ))
   out <- cleaned$cleaning_result$cleaned_data
   cas_rows <- out$original_row_id == 1L
   expect_equal(sum(cas_rows), 2L)
@@ -222,11 +227,23 @@ test_that("scripted splits record repeated source CAS and keep children provisio
   expect_match(identity$identity_blockers[cas_rows], "unresolved_scope")
 
   # The scripted and coordinated paths record the same scope provenance.
-  df <- flag_multi_analyte(tibble::tibble(original_row_id = 1L, Name = "Alpha + Beta", CASRN = "64-17-5"), "Name")$cleaned_data
-  scripted <- apply_multi_analyte_resolutions(df, "Name", tibble::tibble(row_index = 1L, action = "split"),
-    cas_cols = "CASRN")$cleaned_data
-  coordinated <- resolve_review_row(df, "Name", 1L, list(name_action = "split", pairing = "broadcast"),
-    cas_cols = "CASRN")$cleaned_data
+  df <- flag_multi_analyte(
+    tibble::tibble(original_row_id = 1L, Name = "Alpha + Beta", CASRN = "64-17-5"),
+    "Name"
+  )$cleaned_data
+  scripted <- apply_multi_analyte_resolutions(
+    df,
+    "Name",
+    tibble::tibble(row_index = 1L, action = "split"),
+    cas_cols = "CASRN"
+  )$cleaned_data
+  coordinated <- resolve_review_row(
+    df,
+    "Name",
+    1L,
+    list(name_action = "split", pairing = "broadcast"),
+    cas_cols = "CASRN"
+  )$cleaned_data
   cols <- c("Name", "CASRN", "multi_analyte_source_cas", "component_cas_unresolved")
   expect_identical(scripted[cols], coordinated[cols])
 })

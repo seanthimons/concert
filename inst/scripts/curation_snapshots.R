@@ -156,7 +156,7 @@ snapshot_tables <- function(iteration, key) {
     stop("Specify a stable source key")
   }
   keys <- as.character(rows[[key]])
-  if (anyNA(keys) || any(!nzchar(trimws(keys))) || anyDuplicated(keys)) {
+  if (anyNA(keys) || !all(nzchar(trimws(keys))) || anyDuplicated(keys)) {
     stop("Missing or duplicate source key")
   }
   rows$source_key <- keys

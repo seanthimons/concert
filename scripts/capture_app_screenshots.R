@@ -12,17 +12,29 @@ capture_app_screenshots <- function(out_dir = "vignettes/articles/figures") {
   sswqs <- readxl::read_excel("data/uat/sswqs.xlsx", col_types = "text")
   input <- file.path(tempdir(), "sswqs_michigan.xlsx")
   writexl::write_xlsx(
-    sswqs[sswqs$short_code == "MI", c(
-      "name", "cas", "local_analyte", "orig_result", "unit",
-      "local", "application", "effective_date"
-    )],
+    sswqs[
+      sswqs$short_code == "MI",
+      c(
+        "name",
+        "cas",
+        "local_analyte",
+        "orig_result",
+        "unit",
+        "local",
+        "application",
+        "effective_date"
+      )
+    ],
     input
   )
 
   app <- shinytest2::AppDriver$new(
     system.file("app", package = "concert"),
-    name = "walkthrough", width = 1400, height = 900,
-    load_timeout = 60000, timeout = 60000
+    name = "walkthrough",
+    width = 1400,
+    height = 900,
+    load_timeout = 60000,
+    timeout = 60000
   )
   on.exit(app$stop(), add = TRUE)
 
@@ -70,10 +82,19 @@ capture_app_screenshots <- function(out_dir = "vignettes/articles/figures") {
 
   tab("review_results")
   shot("07-review.png")
-  app$set_inputs(`results-visible_cols` = c(
-    "local_analyte", "cas", "consensus_status", "consensus_dtxsid",
-    "consensus_name", "consensus_source", "qc_tier", "match_type", "cleaning_flag"
-  ))
+  app$set_inputs(
+    `results-visible_cols` = c(
+      "local_analyte",
+      "cas",
+      "consensus_status",
+      "consensus_dtxsid",
+      "consensus_name",
+      "consensus_source",
+      "qc_tier",
+      "match_type",
+      "cleaning_flag"
+    )
+  )
   app$wait_for_idle(3000)
   shot("08-review-table.png", scroll_to = "#results-curation_table")
 

@@ -841,7 +841,9 @@ test_that("strip_terminal_enclosures keeps element+numeral and charge-number for
 })
 
 test_that("strip_terminal_enclosures keeps lowercase oxidation states but flags them for QC", {
-  df <- tibble::tibble(chemical_name = c("chromium (iii)", "iron(ii)", "manganese [vii]", "Iron (III)", "Acetone (ACS reagent)"))
+  df <- tibble::tibble(
+    chemical_name = c("chromium (iii)", "iron(ii)", "manganese [vii]", "Iron (III)", "Acetone (ACS reagent)")
+  )
   result <- strip_terminal_enclosures(df, "chemical_name")
   cleaned <- result$cleaned_data
 
@@ -868,19 +870,37 @@ test_that("roman QC flag appends to existing flags and is not duplicated on re-r
 test_that("strip_terminal_enclosures handles real DSSTox names with roman, zero, negative and charge enclosures", {
   # Sampled from DSSTox PREFERRED_NAME/IDENTIFIER (2025-12 release) terminal enclosures.
   kept <- c(
-    "Potassium tetranitroplatinate(II)", "Hexacyanocobaltate(III)", "Tetraazidolead(IV)",
-    "Diiodoisopropylantimony(V)", "Sodium vanadate(V)", "Lead molybdate(VI)",
-    "Chloro(dimethyl sulfide)gold(I)", "copper(0)", "Hydrogen pentacarbonylmanganate(-I)",
-    "Sodium tetracarbonylferrate(-II)", "Phosphorus(III) sulfide(IV)", "(2-Oxopropyl)pentafluorosulfur(VI)",
+    "Potassium tetranitroplatinate(II)",
+    "Hexacyanocobaltate(III)",
+    "Tetraazidolead(IV)",
+    "Diiodoisopropylantimony(V)",
+    "Sodium vanadate(V)",
+    "Lead molybdate(VI)",
+    "Chloro(dimethyl sulfide)gold(I)",
+    "copper(0)",
+    "Hydrogen pentacarbonylmanganate(-I)",
+    "Sodium tetracarbonylferrate(-II)",
+    "Phosphorus(III) sulfide(IV)",
+    "(2-Oxopropyl)pentafluorosulfur(VI)",
     "Nikkomycin S(X)",
     # Roman metabolite/isomer labels: kept, they distinguish substances
-    "Defluorinated flutriafol (I)", "Defluorinated flutriafol (II)", "480M26 (III)", "Myxol (II)",
+    "Defluorinated flutriafol (I)",
+    "Defluorinated flutriafol (II)",
+    "480M26 (III)",
+    "Myxol (II)",
     # Charge numbers
-    "chromium (+3)", "Iron (Fe 2+)", "Ferrous ammonium sulfate (Fe +2)", "chromium ion (cr 3+)"
+    "chromium (+3)",
+    "Iron (Fe 2+)",
+    "Ferrous ammonium sulfate (Fe +2)",
+    "chromium ion (cr 3+)"
   )
   kept_flagged <- c(
-    "chromium (vi)", "copper oxide (i)", "barium chromate (vi)", "iron (iii) hexacyanoferrate (ii)",
-    "chromium oxide (cr ii)", "vanadium(v)",
+    "chromium (vi)",
+    "copper oxide (i)",
+    "barium chromate (vi)",
+    "iron (iii) hexacyanoferrate (ii)",
+    "chromium oxide (cr ii)",
+    "vanadium(v)",
     # Reporting basis, not an oxidation state; kept, flag label is imprecise
     "Vanadium, dissolved (as V)"
   )
@@ -896,7 +916,11 @@ test_that("strip_terminal_enclosures handles real DSSTox names with roman, zero,
   expect_equal(cleaned$chemical_name, c(kept, kept_flagged, unname(stripped)))
   expect_equal(
     cleaned$cleaning_flag,
-    c(rep(NA_character_, length(kept)), rep(ROMAN_CASE_QC_FLAG, length(kept_flagged)), rep(NA_character_, length(stripped)))
+    c(
+      rep(NA_character_, length(kept)),
+      rep(ROMAN_CASE_QC_FLAG, length(kept_flagged)),
+      rep(NA_character_, length(stripped))
+    )
   )
 })
 

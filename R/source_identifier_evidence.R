@@ -9,9 +9,16 @@ normalize_source_dtxsid <- function(x) {
 
 validate_source_identifier_config <- function(df, tags, ignored_identifier_cols = character()) {
   missing <- setdiff(c(names(tags), ignored_identifier_cols), names(df))
-  if (length(missing)) stop("Unknown source identifier configuration columns: ", paste(missing, collapse = ", "))
-  overlap <- intersect(names(tags)[unlist(tags) %in% c("Name", "CASRN", "Other", "DTXSID", "Synonym")], ignored_identifier_cols)
-  if (length(overlap)) stop("Chemical evidence columns cannot also be ignored as metadata: ", paste(overlap, collapse = ", "))
+  if (length(missing)) {
+    stop("Unknown source identifier configuration columns: ", paste(missing, collapse = ", "))
+  }
+  overlap <- intersect(
+    names(tags)[unlist(tags) %in% c("Name", "CASRN", "Other", "DTXSID", "Synonym")],
+    ignored_identifier_cols
+  )
+  if (length(overlap)) {
+    stop("Chemical evidence columns cannot also be ignored as metadata: ", paste(overlap, collapse = ", "))
+  }
   invisible(TRUE)
 }
 
@@ -30,14 +37,29 @@ unused_source_identifier_diagnostics <- function(df, tags = list(), ignored_iden
     nonempty <- !is.na(values) & nzchar(values)
     valid <- nonempty & grepl("^DTXSID[0-9]+$", values)
     header <- grepl("(^|_)dtxsid($|_)", tolower(col))
-    if (!any(nonempty) || (!header && !any(valid))) return(NULL)
-    tibble::tibble(column = col, nonempty_count = sum(nonempty), valid_format_count = sum(valid),
+    if (!any(nonempty) || (!header && !any(valid))) {
+      return(NULL)
+    }
+    tibble::tibble(
+      column = col,
+      nonempty_count = sum(nonempty),
+      valid_format_count = sum(valid),
       sample = paste(utils::head(unique(values[nonempty]), 3L), collapse = "; "),
       diagnostic = "unused_source_identifier",
-      remediation = "Assign DTXSID role or add column to ignored_identifier_cols")
+      remediation = "Assign DTXSID role or add column to ignored_identifier_cols"
+    )
   })
-  dplyr::bind_rows(tibble::tibble(column = character(), nonempty_count = integer(),
-    valid_format_count = integer(), sample = character(), diagnostic = character(), remediation = character()), rows)
+  dplyr::bind_rows(
+    tibble::tibble(
+      column = character(),
+      nonempty_count = integer(),
+      valid_format_count = integer(),
+      sample = character(),
+      diagnostic = character(),
+      remediation = character()
+    ),
+    rows
+  )
 }
 
 source_identifier_lookup <- function(ids) {
@@ -51,15 +73,30 @@ source_identifier_lookup <- function(ids) {
 #' @param checked_at Validation timestamp; injectable for deterministic tests.
 #' @return Long evidence table, retaining original row and column values.
 #' @export
-source_identifier_evidence <- function(df, tags, lookup_fn = source_identifier_lookup,
-                                      checked_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")) {
+source_identifier_evidence <- function(
+  df,
+  tags,
+  lookup_fn = source_identifier_lookup,
+  checked_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
+) {
   validate_source_identifier_config(df, tags)
   cols <- names(tags)[unlist(tags) %in% "DTXSID"]
-  evidence <- dplyr::bind_rows(tibble::tibble(row_index = integer(), source_column = character(),
-    source_raw_id = character(), source_candidate_id = character()), lapply(cols, function(col) {
-    tibble::tibble(row_index = seq_len(nrow(df)), source_column = col,
-      source_raw_id = as.character(df[[col]]), source_candidate_id = normalize_source_dtxsid(df[[col]]))
-  }))
+  evidence <- dplyr::bind_rows(
+    tibble::tibble(
+      row_index = integer(),
+      source_column = character(),
+      source_raw_id = character(),
+      source_candidate_id = character()
+    ),
+    lapply(cols, function(col) {
+      tibble::tibble(
+        row_index = seq_len(nrow(df)),
+        source_column = col,
+        source_raw_id = as.character(df[[col]]),
+        source_candidate_id = normalize_source_dtxsid(df[[col]])
+      )
+    })
+  )
   evidence$validation_status <- "invalid_format"
   evidence$validation_reason <- "Missing or malformed DTXSID"
   evidence$preferred_name <- NA_character_
@@ -84,7 +121,11 @@ source_identifier_evidence <- function(df, tags, lookup_fn = source_identifier_l
   if (unavailable) {
     queue_retry("source_identifier", ids)
     evidence$validation_status[valid] <- "unavailable"
-    evidence$validation_reason[valid] <- if (inherits(response, "error")) conditionMessage(response) else "Missing authoritative response schema"
+    evidence$validation_reason[valid] <- if (inherits(response, "error")) {
+      conditionMessage(response)
+    } else {
+      "Missing authoritative response schema"
+    }
     return(evidence)
   }
   returned <- normalize_source_dtxsid(response$dtxsid)
@@ -93,13 +134,23 @@ source_identifier_evidence <- function(df, tags, lookup_fn = source_identifier_l
     hit <- which(!is.na(returned) & returned == id)
     status <- if (!length(hit)) {
       if (any(!is.na(returned) & !returned %in% ids)) "returned_id_mismatch" else "not_found"
-    } else if (length(hit) > 1L) "ambiguous" else "validated"
+    } else if (length(hit) > 1L) {
+      "ambiguous"
+    } else {
+      "validated"
+    }
     evidence$validation_status[rows] <- status
-    evidence$validation_reason[rows] <- switch(status, validated = "Exact unique authoritative ID; source correspondence requires review",
-      ambiguous = "Multiple authoritative records returned", returned_id_mismatch = "Returned ID does not match requested ID",
-      not_found = "No authoritative record returned")
+    evidence$validation_reason[rows] <- switch(
+      status,
+      validated = "Exact unique authoritative ID; source correspondence requires review",
+      ambiguous = "Multiple authoritative records returned",
+      returned_id_mismatch = "Returned ID does not match requested ID",
+      not_found = "No authoritative record returned"
+    )
     if (status == "validated") {
-      if ("preferredName" %in% names(response)) evidence$preferred_name[rows] <- as.character(response$preferredName[hit])
+      if ("preferredName" %in% names(response)) {
+        evidence$preferred_name[rows] <- as.character(response$preferredName[hit])
+      }
       if ("casrn" %in% names(response)) evidence$casrn[rows] <- as.character(response$casrn[hit])
     }
   }
@@ -127,16 +178,32 @@ attach_source_identifier_evidence <- function(df, tags, lookup_fn = source_ident
       ids <- ids[!is.na(ids) & nzchar(ids)]
       conflicting <- length(ids) && any(ids != e$source_candidate_id[i])
       wqx <- find_wqx_evidence_only_cols(df, direct, row)
-      wqx_names <- vapply(wqx, function(x) as.character(df[[source_field_column(x, "preferredName")]][row]), character(1))
+      wqx_names <- vapply(
+        wqx,
+        function(x) as.character(df[[source_field_column(x, "preferredName")]][row]),
+        character(1)
+      )
       if (length(wqx_names) && !is.na(e$preferred_name[i])) {
         # Name inequality can be a synonym, not a definitive identity rejection.
-        if (any(normalize_identity_evidence_name(wqx_names) != normalize_identity_evidence_name(e$preferred_name[i]), na.rm = TRUE)) {
+        if (
+          any(
+            normalize_identity_evidence_name(wqx_names) != normalize_identity_evidence_name(e$preferred_name[i]),
+            na.rm = TRUE
+          )
+        ) {
           e$identity_status[i] <- "scope_review"
         }
       }
-      if (isTRUE(conflicting)) e$identity_status[i] <- "identity_conflict"
-      if (multi[row] || ("multi_analyte_part_count" %in% names(df) &&
-          !is.na(df$multi_analyte_part_count[row]) && df$multi_analyte_part_count[row] > 1L)) {
+      if (isTRUE(conflicting)) {
+        e$identity_status[i] <- "identity_conflict"
+      }
+      if (
+        multi[row] ||
+          ("multi_analyte_part_count" %in%
+            names(df) &&
+            !is.na(df$multi_analyte_part_count[row]) &&
+            df$multi_analyte_part_count[row] > 1L)
+      ) {
         e$identity_status[i] <- "scope_review"
       }
     }

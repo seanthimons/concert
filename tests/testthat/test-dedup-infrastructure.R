@@ -352,13 +352,19 @@ test_that("full pipeline audits match both dedup modes after dropping empty rows
   input <- tibble::tibble(
     name = c(NA_character_, rep(c("k40", "nitrate + nitrite", "acetone"), 3), NA_character_, "k40", "nitrate + nitrite")
   )
-  refs <- list(isotope_lookup = list(
-    lookup = tibble::tibble(
-      symbol = "K", mass = "40", element_name = "Potassium",
-      shortcode = "k40", canonical = "Potassium-40", dtxsid = "DTXSID10904161"
-    ),
-    elem_alt_names = character()
-  ))
+  refs <- list(
+    isotope_lookup = list(
+      lookup = tibble::tibble(
+        symbol = "K",
+        mass = "40",
+        element_name = "Potassium",
+        shortcode = "k40",
+        canonical = "Potassium-40",
+        dtxsid = "DTXSID10904161"
+      ),
+      elem_alt_names = character()
+    )
+  )
   dedup <- run_cleaning_pipeline(input, list(name = "Name"), refs)
   plain <- run_cleaning_pipeline(input, list(name = "Name"), refs, use_dedup = FALSE)
   sort_audit <- function(audit) dplyr::arrange(audit, row_id, field, step, original_value, new_value, reason)

@@ -168,18 +168,19 @@ apply_synonyms <- function(unit_strings, synonyms) {
 #' @return Logical vector
 #' @keywords internal
 is_molarity_unit <- function(unit) {
-  unit %in% c(
-    "M",
-    "mM",
-    "uM",
-    "nM",
-    "pM",
-    "mol/L",
-    "mmol/L",
-    "umol/L",
-    "nmol/L",
-    "pmol/L"
-  )
+  unit %in%
+    c(
+      "M",
+      "mM",
+      "uM",
+      "nM",
+      "pM",
+      "mol/L",
+      "mmol/L",
+      "umol/L",
+      "nmol/L",
+      "pmol/L"
+    )
 }
 
 #' Get molarity scale factor for conversion to mg/L

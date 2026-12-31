@@ -33,12 +33,15 @@ test_that("extract_wqx_alias_units inventories unit-bearing alias patterns", {
 
   result <- concert:::extract_wqx_alias_units(alias_path)
 
-  expect_true(all(c(
-    "No Units",
-    "degrees Celsius",
-    "nephelometric turbidity units",
-    "UG/L"
-  ) %in% result$candidate_unit))
+  expect_true(all(
+    c(
+      "No Units",
+      "degrees Celsius",
+      "nephelometric turbidity units",
+      "UG/L"
+    ) %in%
+      result$candidate_unit
+  ))
   expect_true(all(result$evidence_count >= 1))
   expect_false("conversion_factor" %in% names(result))
 })

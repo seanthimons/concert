@@ -90,13 +90,23 @@ test_that("a review-only rerun reuses the search and matches a from-scratch run"
   expect_message(run("first.xlsx", cache_dir = fx$cache_dir, postprocess_candidates = TRUE), "searching afresh")
   expect_equal(calls, 1L)
   expect_message(
-    rerun <- run("rerun.xlsx", cache_dir = fx$cache_dir, postprocess_candidates = TRUE, review_picks = picks,
-      row_flags = flags),
+    rerun <- run(
+      "rerun.xlsx",
+      cache_dir = fx$cache_dir,
+      postprocess_candidates = TRUE,
+      review_picks = picks,
+      row_flags = flags
+    ),
     "Reusing cached curation search"
   )
   expect_equal(calls, 1L)
 
-  scratch <- suppressMessages(run("scratch.xlsx", postprocess_candidates = TRUE, review_picks = picks, row_flags = flags))
+  scratch <- suppressMessages(run(
+    "scratch.xlsx",
+    postprocess_candidates = TRUE,
+    review_picks = picks,
+    row_flags = flags
+  ))
   expect_equal(calls, 2L)
   expect_equal(rerun, scratch)
   rerun_book <- read_workbook(file.path(fx$dir, "rerun.xlsx"))
@@ -120,8 +130,16 @@ test_that("upstream changes and refresh_cache repeat the search", {
   })
   tags <- list(chemical_name = "Name", cas_number = "CASRN", result = "Result", unit = "Unit")
   run <- function(tag_map = tags, ...) {
-    curate_headless(fx$input_path, NULL, tag_map, header_row = 1L, write_files = FALSE, verbose = FALSE,
-      cache_dir = fx$cache_dir, ...)
+    curate_headless(
+      fx$input_path,
+      NULL,
+      tag_map,
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      cache_dir = fx$cache_dir,
+      ...
+    )
   }
   run()
   run()
@@ -154,16 +172,28 @@ test_that("a cached search with failed lookups is retried with sharing disabled 
       result
     },
     postprocess_curation_candidates = function(resolution_state, ...) {
-      cache <- tibble::tibble(dtxsid = c("DTXSID8021482", "DTXSID6024161"), preferredName = c("Acetone", NA),
-        casrn = c("67-64-1", NA), molecular_formula = NA_character_, molecular_weight = NA_real_)
+      cache <- tibble::tibble(
+        dtxsid = c("DTXSID8021482", "DTXSID6024161"),
+        preferredName = c("Acetone", NA),
+        casrn = c("67-64-1", NA),
+        molecular_formula = NA_character_,
+        molecular_weight = NA_real_
+      )
       empty_postprocess_result(resolution_state, cache, character(0))
     }
   )
   run <- function(...) {
-    curate_headless(fx$input_path, NULL,
+    curate_headless(
+      fx$input_path,
+      NULL,
       list(chemical_name = "Name", cas_number = "CASRN", result = "Result", unit = "Unit"),
-      header_row = 1L, write_files = FALSE, verbose = FALSE, cache_dir = fx$cache_dir,
-      postprocess_candidates = TRUE, ...)
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      cache_dir = fx$cache_dir,
+      postprocess_candidates = TRUE,
+      ...
+    )
   }
   expect_warning(run(), "^Degraded curation search: cas 2 queries failed.*Rerun to retry")
   expect_warning(run(), "^Degraded curation search: cas 2 queries")
@@ -199,15 +229,24 @@ test_that("appended rows search only their new values and match a fresh run (#15
     add_resolver_candidates = function(df, ...) df
   )
   run <- function(cache_dir) {
-    curate_headless(fx$input_path, NULL,
+    curate_headless(
+      fx$input_path,
+      NULL,
       list(chemical_name = "Name", cas_number = "CASRN", result = "Result", unit = "Unit"),
-      header_row = 1L, write_files = FALSE, verbose = FALSE, cache_dir = cache_dir)
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      cache_dir = cache_dir
+    )
   }
   run(fx$cache_dir)
   expect_setequal(queried, c("Acetone", "Chromium", "Lead", "67-64-1", "7439-92-1"))
 
-  readr::write_csv(tibble::tibble(chemical_name = "Benzene", cas_number = "71-43-2", result = "4", unit = "mg/L"),
-    fx$input_path, append = TRUE)
+  readr::write_csv(
+    tibble::tibble(chemical_name = "Benzene", cas_number = "71-43-2", result = "4", unit = "mg/L"),
+    fx$input_path,
+    append = TRUE
+  )
   queried <- character()
   incremental <- run(fx$cache_dir)
   expect_setequal(queried, c("Benzene", "71-43-2"))
@@ -322,15 +361,24 @@ test_that("raw lookups survive a concert upgrade but not a ComptoxR upgrade", {
   )
   run <- function(...) {
     queried <<- character()
-    curate_headless(fx$input_path, NULL,
+    curate_headless(
+      fx$input_path,
+      NULL,
       list(chemical_name = "Name", cas_number = "CASRN", result = "Result", unit = "Unit"),
-      header_row = 1L, write_files = FALSE, verbose = FALSE, cache_dir = fx$cache_dir, ...)
+      header_row = 1L,
+      write_files = FALSE,
+      verbose = FALSE,
+      cache_dir = fx$cache_dir,
+      ...
+    )
     queried
   }
   all_values <- c("Acetone", "Chromium", "Lead", "67-64-1", "7439-92-1")
   expect_setequal(run(), all_values)
-  expect_setequal(list.files(fx$cache_dir, recursive = TRUE, pattern = "^(lookups|enrichment)"),
-    "comptoxr-1.0.0-v1/lookups.rds")
+  expect_setequal(
+    list.files(fx$cache_dir, recursive = TRUE, pattern = "^(lookups|enrichment)"),
+    "comptoxr-1.0.0-v1/lookups.rds"
+  )
 
   # A concert upgrade starts a new concert-<version> folder: the search reruns from the stored lookups.
   version_dir <- list.files(fx$cache_dir, pattern = "^concert-", full.names = TRUE)

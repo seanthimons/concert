@@ -503,8 +503,11 @@ rendered_ui_text <- function(ui) {
 
 test_that("published media editor inspects, saves and reruns user overrides", {
   data_store <- make_dispatch_store()
-  fixture <- tibble::tibble(media = c("Drinking WATER", "soil", "air", "acetone", "lake", "runoff", "unknown"),
-    result = "1000", unit = "ppb")
+  fixture <- tibble::tibble(
+    media = c("Drinking WATER", "soil", "air", "acetone", "lake", "runoff", "unknown"),
+    result = "1000",
+    unit = "ppb"
+  )
   refs <- concert:::load_all_reference_lists(concert:::resolve_reference_cache_dir())
   shiny::isolate({
     data_store$clean <- fixture
@@ -516,9 +519,12 @@ test_that("published media editor inspects, saves and reruns user overrides", {
   })
   saved <- NULL
   save_rds <- base::saveRDS
-  local_mocked_bindings(saveRDS = function(object, file, ...) {
-    if (basename(file) == "user_media_map.rds") saved <<- object else save_rds(object, file, ...)
-  }, .package = "base")
+  local_mocked_bindings(
+    saveRDS = function(object, file, ...) {
+      if (basename(file) == "user_media_map.rds") saved <<- object else save_rds(object, file, ...)
+    },
+    .package = "base"
+  )
   shiny::testServer(mod_harmonize_server, args = list(data_store = data_store), {
     session$flushReact()
     expect_true(media_map_ready())
@@ -530,17 +536,26 @@ test_that("published media editor inspects, saves and reruns user overrides", {
     session$flushReact()
     expect_equal(data_store$media_results$media_flag[7], "media_unmatched")
     session$setInputs(open_media_edit_modal = list(term = "acetone"))
-    session$setInputs(modal_media_term = "unknown", modal_media_canonical = "soil",
-      modal_media_orig_term = "unknown", modal_media_active = TRUE, save_media_mapping = 1L)
+    session$setInputs(
+      modal_media_term = "unknown",
+      modal_media_canonical = "soil",
+      modal_media_orig_term = "unknown",
+      modal_media_active = TRUE,
+      save_media_mapping = 1L
+    )
     session$flushReact()
     expect_equal(saved$term, "unknown")
     expect_equal(saved$media_category, "solid")
     expect_equal(saved$term_id, harmonize_media("soil")$term_id)
     data_store$harmonize_run_nonce <- 2L
     session$flushReact()
-    expected <- concert:::run_harmonization_runtime(fixture,
-      list(media = "Media", result = "Result", unit = "Unit"), refs$unit_map,
-      media_map = data_store$media_map_working, source_name = "dispatch.csv")
+    expected <- concert:::run_harmonization_runtime(
+      fixture,
+      list(media = "Media", result = "Result", unit = "Unit"),
+      refs$unit_map,
+      media_map = data_store$media_map_working,
+      source_name = "dispatch.csv"
+    )
     expect_equal(data_store$media_results, expected$media_results)
     expect_equal(data_store$toxval_output, expected$toxval_output)
     expect_equal(data_store$toxval_output$media_original, fixture$media)
@@ -1031,20 +1046,90 @@ test_that("split_embedded_units golden values match the per-candidate implementa
   # Golden output from the pre-vectorized loop (origin/main). Covers ranges, qualifiers, scientific notation, NA/blank/whitespace units, existing
   # units, narrative and unknown units, and duplicate values.
   um <- make_split_unit_map()
-  um <- rbind(um, tibble::tibble(from_unit = "pCi/L", to_unit = "pCi/L", multiplier = 1,
-    category = "x", confidence = "HIGH", source = "test"))
-  v <- c("1-3 MFL", "7 MFL", "1e3 ug/L", "2.5E-2 pCi/L", "< 5 mg/L", "~4 mg/L", "7 MFL", NA, "", "ND",
-         "abc MFL", "7 parsec", "7 bogusunit", "1,5 mg/L", "+3 mrem/yr", "9 MFL", "4 MFL", "NA mg/L")
+  um <- rbind(
+    um,
+    tibble::tibble(
+      from_unit = "pCi/L",
+      to_unit = "pCi/L",
+      multiplier = 1,
+      category = "x",
+      confidence = "HIGH",
+      source = "test"
+    )
+  )
+  v <- c(
+    "1-3 MFL",
+    "7 MFL",
+    "1e3 ug/L",
+    "2.5E-2 pCi/L",
+    "< 5 mg/L",
+    "~4 mg/L",
+    "7 MFL",
+    NA,
+    "",
+    "ND",
+    "abc MFL",
+    "7 parsec",
+    "7 bogusunit",
+    "1,5 mg/L",
+    "+3 mrem/yr",
+    "9 MFL",
+    "4 MFL",
+    "NA mg/L"
+  )
   u <- c("", NA, "", "", "", "", "", "", "", "", "", "", "", "  ", "", "mg/L", NA, "")
   res <- split_embedded_units(v, u, um)
 
-  expect_equal(res$values, c("1-3 MFL", "7", "1e3", "2.5E-2", "< 5", "~4",
-    "7", NA, "", "ND", "abc MFL", "7 parsec", "7 bogusunit", "1,5",
-    "+3", "9 MFL", "4", "NA mg/L"))
-  expect_equal(res$units, c("", "MFL", "ug/L", "pCi/L", "mg/L", "mg/L",
-    "MFL", "", "", "", "", "", "", "mg/L", "mrem/yr", "mg/L", "MFL", ""))
-  expect_equal(res$extracted, c(FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE,
-    FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE))
+  expect_equal(
+    res$values,
+    c(
+      "1-3 MFL",
+      "7",
+      "1e3",
+      "2.5E-2",
+      "< 5",
+      "~4",
+      "7",
+      NA,
+      "",
+      "ND",
+      "abc MFL",
+      "7 parsec",
+      "7 bogusunit",
+      "1,5",
+      "+3",
+      "9 MFL",
+      "4",
+      "NA mg/L"
+    )
+  )
+  expect_equal(
+    res$units,
+    c("", "MFL", "ug/L", "pCi/L", "mg/L", "mg/L", "MFL", "", "", "", "", "", "", "mg/L", "mrem/yr", "mg/L", "MFL", "")
+  )
+  expect_equal(
+    res$extracted,
+    c(
+      FALSE,
+      TRUE,
+      TRUE,
+      TRUE,
+      TRUE,
+      TRUE,
+      TRUE,
+      FALSE,
+      FALSE,
+      FALSE,
+      FALSE,
+      FALSE,
+      FALSE,
+      TRUE,
+      TRUE,
+      FALSE,
+      TRUE,
+      FALSE
+    )
+  )
 })
 
 test_that("split_embedded_units handles zero rows and ranges without extraction", {

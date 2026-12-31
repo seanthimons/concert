@@ -31,8 +31,10 @@
 #'
 #' @keywords internal
 extract_ecotox_units <- function(db_path) {
-  if (!requireNamespace("DBI", quietly = TRUE) ||
-      !requireNamespace("duckdb", quietly = TRUE)) {
+  if (
+    !requireNamespace("DBI", quietly = TRUE) ||
+      !requireNamespace("duckdb", quietly = TRUE)
+  ) {
     stop("DBI and duckdb packages required. Install with: pak::pak(c('DBI', 'duckdb'))")
   }
 
@@ -41,7 +43,9 @@ extract_ecotox_units <- function(db_path) {
 
   # Query all unit conversions
 
-  result <- DBI::dbGetQuery(con, "
+  result <- DBI::dbGetQuery(
+    con,
+    "
     SELECT
       orig,
       cur_unit_result,
@@ -51,7 +55,8 @@ extract_ecotox_units <- function(db_path) {
     WHERE orig IS NOT NULL
       AND cur_unit_result IS NOT NULL
       AND conversion_factor_unit IS NOT NULL
-  ")
+  "
+  )
 
   # Build output tibble
   n <- nrow(result)
@@ -118,8 +123,7 @@ transform_ecotox_to_ucum <- function(cur_target, ecotox_mult, domain, orig) {
     multiplier <- NA_real_
     category <- "molarity"
     confidence <- "NEEDS_MW"
-    return(list(to_unit = to_unit, multiplier = multiplier,
-                category = category, confidence = confidence))
+    return(list(to_unit = to_unit, multiplier = multiplier, category = category, confidence = confidence))
   }
 
   # Transform based on cur_target
@@ -145,8 +149,10 @@ transform_ecotox_to_ucum <- function(cur_target, ecotox_mult, domain, orig) {
       multiplier <- ecotox_mult * 1000
     }
     category <- "mass_fraction"
-  } else if (grepl("g/h", cur_target, fixed = TRUE) ||
-             grepl("/h", cur_target, fixed = TRUE)) {
+  } else if (
+    grepl("g/h", cur_target, fixed = TRUE) ||
+      grepl("/h", cur_target, fixed = TRUE)
+  ) {
     # Dose rate (per hour in ECOTOX, convert to per day)
     # g/g/h -> mg/kg/d: multiply by 1e6 * 24
     if (cur_target == "g/g/h") {
@@ -211,20 +217,25 @@ transform_ecotox_to_ucum <- function(cur_target, ecotox_mult, domain, orig) {
 #'
 #' @keywords internal
 extract_toxval_units <- function(db_path) {
-  if (!requireNamespace("DBI", quietly = TRUE) ||
-      !requireNamespace("duckdb", quietly = TRUE)) {
+  if (
+    !requireNamespace("DBI", quietly = TRUE) ||
+      !requireNamespace("duckdb", quietly = TRUE)
+  ) {
     stop("DBI and duckdb packages required. Install with: pak::pak(c('DBI', 'duckdb'))")
   }
 
   con <- DBI::dbConnect(duckdb::duckdb(), db_path, read_only = TRUE)
   on.exit(DBI::dbDisconnect(con), add = TRUE)
 
-  result <- DBI::dbGetQuery(con, "
+  result <- DBI::dbGetQuery(
+    con,
+    "
     SELECT DISTINCT toxval_units as unit
     FROM toxval
     WHERE toxval_units IS NOT NULL
     ORDER BY toxval_units
-  ")
+  "
+  )
 
   tibble::as_tibble(result)
 }
@@ -318,10 +329,31 @@ extract_wqx_alias_units <- function(alias_path = NULL) {
     grepl(
       paste(
         c(
-          "unit", "degree", "celsius", "fahrenheit", "centigrade",
-          "mg", "ug", "ng", "pg", "fg", "ppm", "ppb", "percent",
-          "siemens", "mhos", "turbidity", "ntu", "jtu", "ftu",
-          "meter", "lit(er|re)", "gram", "tons?", "pH", "%"
+          "unit",
+          "degree",
+          "celsius",
+          "fahrenheit",
+          "centigrade",
+          "mg",
+          "ug",
+          "ng",
+          "pg",
+          "fg",
+          "ppm",
+          "ppb",
+          "percent",
+          "siemens",
+          "mhos",
+          "turbidity",
+          "ntu",
+          "jtu",
+          "ftu",
+          "meter",
+          "lit(er|re)",
+          "gram",
+          "tons?",
+          "pH",
+          "%"
         ),
         collapse = "|"
       ),
@@ -331,7 +363,7 @@ extract_wqx_alias_units <- function(alias_path = NULL) {
     )
   }
 
-  pipe_rows <- which(grepl("|", alias_name, fixed = TRUE))
+  pipe_rows <- grep("|", alias_name, fixed = TRUE)
   if (length(pipe_rows) > 0) {
     pipe_units <- vapply(
       strsplit(alias_name[pipe_rows], "|", fixed = TRUE),
@@ -370,7 +402,7 @@ extract_wqx_alias_units <- function(alias_path = NULL) {
   search_text <- paste(alias_name, description)
   search_text_lower <- tolower(search_text)
   for (phrase in unit_phrases) {
-    phrase_rows <- which(grepl(tolower(phrase), search_text_lower, fixed = TRUE))
+    phrase_rows <- grep(tolower(phrase), search_text_lower, fixed = TRUE)
     if (length(phrase_rows) > 0) {
       add_evidence(phrase_rows, rep(phrase, length(phrase_rows)), "unit_phrase")
     }
@@ -431,10 +463,7 @@ extract_wqx_alias_units <- function(alias_path = NULL) {
 #' - source: provenance (ECOTOX, manual)
 #'
 #' @keywords internal
-build_unit_conversion_table <- function(ecotox_path,
-                                        toxval_path = NULL,
-                                        sswqs_path = NULL,
-                                        output_path) {
+build_unit_conversion_table <- function(ecotox_path, toxval_path = NULL, sswqs_path = NULL, output_path) {
   message("Extracting units from ECOTOX...")
   ecotox_units <- extract_ecotox_units(ecotox_path)
   message(sprintf("  - Extracted %d unique conversions from ECOTOX", nrow(ecotox_units)))

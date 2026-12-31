@@ -127,7 +127,9 @@ stage_ingest <- function(
 #'   `merged_chemical_tags` added.
 #' @export
 stage_clean <- function(state, multi_analyte_resolutions = NULL, value_corrections = NULL, cleaning_steps = NULL) {
-  if (!is.null(cleaning_steps)) validate_portable_cleaning_steps(cleaning_steps)
+  if (!is.null(cleaning_steps)) {
+    validate_portable_cleaning_steps(cleaning_steps)
+  }
   state$cleaning_steps <- if (is.null(cleaning_steps)) NULL else normalize_cleaning_step_mask(cleaning_steps)
   tag_groups <- classify_tags(state$tag_map)
   chemical_tag_map <- tag_groups$chemical_tags
@@ -148,7 +150,9 @@ stage_clean <- function(state, multi_analyte_resolutions = NULL, value_correctio
   if (!is.null(cleaning_steps) && !any(unlist(normalize_cleaning_step_mask(cleaning_steps)))) {
     # The GUI permits curation without entering Clean Data. Replaying that
     # path must not rescue embedded CAS or add cleaning-derived evidence.
-    if (!"original_row_id" %in% names(input_data)) input_data$original_row_id <- seq_len(nrow(input_data))
+    if (!"original_row_id" %in% names(input_data)) {
+      input_data$original_row_id <- seq_len(nrow(input_data))
+    }
     cleaning_result <- list(cleaned_data = input_data, audit_trail = empty_cleaning_audit(), new_tags = list())
   } else {
     cleaning_result <- run_cleaning_pipeline(
@@ -322,11 +326,13 @@ stage_curate <- function(
         retry_resolver <- FALSE
       }
     }
-    message(if (is.null(pipeline_result)) {
-      "[headless] No reusable cached curation search for these inputs; searching afresh"
-    } else {
-      sprintf("[headless] Reusing cached curation search: %s", search_cache_path)
-    })
+    message(
+      if (is.null(pipeline_result)) {
+        "[headless] No reusable cached curation search for these inputs; searching afresh"
+      } else {
+        sprintf("[headless] Reusing cached curation search: %s", search_cache_path)
+      }
+    )
   }
 
   reused <- !is.null(pipeline_result)
@@ -433,8 +439,10 @@ stage_curate <- function(
     enrichment_failed <- postprocess_result$enrichment_failed
     if (!is.null(enrichment_cache_path) && !is.null(enrichment_cache)) {
       # Rows a lookup left empty are fetched again next run rather than kept.
-      details <- intersect(c("preferredName", "casrn", "molecular_formula", "molecular_weight", "synonyms"),
-        names(enrichment_cache))
+      details <- intersect(
+        c("preferredName", "casrn", "molecular_formula", "molecular_weight", "synonyms"),
+        names(enrichment_cache)
+      )
       empty <- Reduce(`&`, lapply(enrichment_cache[details], is.na))
       saveRDS(enrichment_cache[!empty & !enrichment_cache$dtxsid %in% enrichment_failed, ], enrichment_cache_path)
     }
@@ -547,7 +555,7 @@ stage_review <- function(
   if (grouped) {
     for (decisions in list(review_picks, row_flags)) {
       ids <- decisions[["review_group"]]
-      if (anyNA(ids) || any(!nzchar(trimws(ids)))) stop("Missing review_group on a grouped decision.")
+      if (anyNA(ids) || !all(nzchar(trimws(ids)))) stop("Missing review_group on a grouped decision.")
     }
     if ("review_group" %in% names(rs)) {
       stop("The source already contains a review_group column.")
@@ -573,8 +581,10 @@ stage_review <- function(
     unclear <- which(is_wqx == !is_blank_text(picks$dtxsid))
     if (length(unclear)) {
       stop(
-        sprintf("review_picks needs exactly one of dtxsid or wqx_name per row: %s",
-          paste(picks$name[unclear], collapse = ", ")),
+        sprintf(
+          "review_picks needs exactly one of dtxsid or wqx_name per row: %s",
+          paste(picks$name[unclear], collapse = ", ")
+        ),
         call. = FALSE
       )
     }
@@ -591,19 +601,31 @@ stage_review <- function(
     wqx_canonical <- rep(NA_character_, nrow(picks))
     if (any(is_wqx)) {
       dictionary <- load_wqx_dictionary(resolve_curation_reference_cache_dir())
-      wqx_canonical[is_wqx] <- vapply(picks$wqx_name[is_wqx], validate_wqx_override_name, character(1),
-        wqx_dictionary = dictionary)
+      wqx_canonical[is_wqx] <- vapply(
+        picks$wqx_name[is_wqx],
+        validate_wqx_override_name,
+        character(1),
+        wqx_dictionary = dictionary
+      )
       if (anyNA(wqx_canonical[is_wqx])) {
         stop(
-          sprintf("review_picks wqx_name is not a WQX characteristic: %s",
-            paste(picks$wqx_name[is_wqx & is.na(wqx_canonical)], collapse = ", ")),
+          sprintf(
+            "review_picks wqx_name is not a WQX characteristic: %s",
+            paste(picks$wqx_name[is_wqx & is.na(wqx_canonical)], collapse = ", ")
+          ),
           call. = FALSE
         )
       }
     }
     rs <- init_resolution_state(rs)
-    for (col in c("consensus_dtxsid", "consensus_source", "consensus_status", "consensus_name",
-      "manual_preferredName", "wqx_override_name")) {
+    for (col in c(
+      "consensus_dtxsid",
+      "consensus_source",
+      "consensus_status",
+      "consensus_name",
+      "manual_preferredName",
+      "wqx_override_name"
+    )) {
       if (!col %in% names(rs)) rs[[col]] <- NA_character_
     }
     for (i in seq_len(nrow(picks))) {
@@ -611,8 +633,10 @@ stage_review <- function(
       mask <- content_row_mask(rs, name_col, cas_col, picks$name[i], picks$casrn[i], narrow)
       if (!any(mask)) {
         unmatched_group <- unmatched_group || "review_group" %in% names(picks)
-        unmatched <- c(unmatched, sprintf("review_picks: name=%s casrn=%s%s", picks$name[i], picks$casrn[i],
-          scope_label(narrow)))
+        unmatched <- c(
+          unmatched,
+          sprintf("review_picks: name=%s casrn=%s%s", picks$name[i], picks$casrn[i], scope_label(narrow))
+        )
         next
       }
       if (is_wqx[i]) {
@@ -658,8 +682,10 @@ stage_review <- function(
       mask <- content_row_mask(rs, name_col, cas_col, flags$name[i], flags$casrn[i], narrow)
       if (!any(mask)) {
         unmatched_group <- unmatched_group || "review_group" %in% names(flags)
-        unmatched <- c(unmatched, sprintf("row_flags: name=%s casrn=%s%s", flags$name[i], flags$casrn[i],
-          scope_label(narrow)))
+        unmatched <- c(
+          unmatched,
+          sprintf("row_flags: name=%s casrn=%s%s", flags$name[i], flags$casrn[i], scope_label(narrow))
+        )
         next
       }
       rs <- set_row_flags(rs, which(mask), flags$flag[i], flags$reason[i])
@@ -728,10 +754,18 @@ stage_review <- function(
   state$review_reconciliation <- empty_review_reconciliation()
   state$candidate_review <- candidate_review_table()
   if (!is.na(name_col)) {
-    args <- list(automated = automated, final = rs, row_flags = row_flags,
-      evidence = state$review_decision_evidence, name_col = name_col, cas_col = cas_col,
-      scope_data = automated, scope_cols = cols, validation = state$candidate_validation,
-      source_id_cols = unique(c("source_dtxsid", source_cols)))
+    args <- list(
+      automated = automated,
+      final = rs,
+      row_flags = row_flags,
+      evidence = state$review_decision_evidence,
+      name_col = name_col,
+      cas_col = cas_col,
+      scope_data = automated,
+      scope_cols = cols,
+      validation = state$candidate_validation,
+      source_id_cols = unique(c("source_dtxsid", source_cols))
+    )
     state$review_reconciliation <- do.call(build_review_reconciliation, args)
     state$candidate_review <- do.call(build_candidate_review, args)
   }
@@ -808,18 +842,28 @@ review_structure_parents <- function(state, final_review = state) {
 review_scope_columns <- function(state, df = state$resolution_state) {
   raw <- names(state$clean_data %||% state$raw %||% data.frame())
   source <- names(state$tag_map %||% state$merged_tags)
-  cols <- unique(c(raw, source, "multi_analyte_source_value", "multi_analyte_source_cas",
-    "multi_analyte_part_index", "multi_analyte_part_count"))
+  cols <- unique(c(
+    raw,
+    source,
+    "multi_analyte_source_value",
+    "multi_analyte_source_cas",
+    "multi_analyte_part_index",
+    "multi_analyte_part_count"
+  ))
   cols <- setdiff(intersect(cols, names(df)), "original_row_id")
-  if (!length(cols)) cols <- intersect(names(state$merged_chemical_tags), names(df))
+  if (!length(cols)) {
+    cols <- intersect(names(state$merged_chemical_tags), names(df))
+  }
   cols
 }
 
 # A pick or flag may carry input columns (a source, a source label) that narrow
 # it to some of the rows sharing its name. Blank values narrow nothing.
 decision_scope <- function(decisions, i, scope_cols) {
-  cols <- setdiff(intersect(names(decisions), scope_cols),
-    c("name", "casrn", "dtxsid", "wqx_name", "note", "flag", "reason", "decision_id"))
+  cols <- setdiff(
+    intersect(names(decisions), scope_cols),
+    c("name", "casrn", "dtxsid", "wqx_name", "note", "flag", "reason", "decision_id")
+  )
   scope <- lapply(decisions[i, cols, drop = FALSE], as.character)
   scope[!vapply(scope, is_blank_text, logical(1))]
 }
@@ -1015,9 +1059,12 @@ stage_export <- function(state, output_path = NULL, format = "parquet", write_fi
       review_decision_evidence = state$review_decision_evidence
     ))
   } else {
-    invisible(list(data = state$resolution_state, audit_trail = state$cleaning_result$audit_trail,
+    invisible(list(
+      data = state$resolution_state,
+      audit_trail = state$cleaning_result$audit_trail,
       source_identifier_evidence = state$source_identifier_evidence,
-      identifier_diagnostics = state$identifier_diagnostics))
+      identifier_diagnostics = state$identifier_diagnostics
+    ))
   }
 }
 
@@ -1026,19 +1073,30 @@ stage_export <- function(state, output_path = NULL, format = "parquet", write_fi
 effective_review_flags <- function(df, name_col, cas_col, explicit = NULL, scope_cols = character()) {
   flags <- init_resolution_state(df)
   idx <- which(!is.na(flags$row_flag))
-  if (!length(idx)) return(explicit)
-  inferred <- data.frame(name = as.character(flags[[name_col]][idx]),
+  if (!length(idx)) {
+    return(explicit)
+  }
+  inferred <- data.frame(
+    name = as.character(flags[[name_col]][idx]),
     casrn = if (!is.na(cas_col)) as.character(flags[[cas_col]][idx]) else NA_character_,
-    flag = flags$row_flag[idx], reason = flags$row_flag_reason[idx], stringsAsFactors = FALSE)
+    flag = flags$row_flag[idx],
+    reason = flags$row_flag_reason[idx],
+    stringsAsFactors = FALSE
+  )
   if (!is.null(explicit) && NROW(explicit)) {
     covered <- rep(FALSE, nrow(inferred))
     for (i in seq_len(NROW(explicit))) {
       cas <- if ("casrn" %in% names(explicit)) explicit$casrn[i] else NA_character_
       narrow <- decision_scope(explicit, i, scope_cols)
       in_scope <- rep(TRUE, length(idx))
-      for (col in names(narrow)) in_scope <- in_scope & as.character(df[[col]][idx]) %in% narrow[[col]]
-      covered <- covered | (in_scope & !is.na(inferred$name) & inferred$name == explicit$name[i] &
-        (is.na(cas) | !nzchar(cas) | (!is.na(inferred$casrn) & inferred$casrn == cas)))
+      for (col in names(narrow)) {
+        in_scope <- in_scope & as.character(df[[col]][idx]) %in% narrow[[col]]
+      }
+      covered <- covered |
+        (in_scope &
+          !is.na(inferred$name) &
+          inferred$name == explicit$name[i] &
+          (is.na(cas) | !nzchar(cas) | (!is.na(inferred$casrn) & inferred$casrn == cas)))
     }
     inferred <- inferred[!covered, , drop = FALSE]
   }

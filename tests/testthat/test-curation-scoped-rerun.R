@@ -1,14 +1,34 @@
 curation_scope_rerun_fixture <- function() {
-  init_resolution_state(tibble::tibble(original_row_id = 1:2, name = "Registered combination", cas = "1-23-4",
-    consensus_dtxsid = "DTXSID123", consensus_status = "single", consensus_source = "cas",
-    dtxsid_cas = "DTXSID123", multi_analyte_resolution = "keep_combined", identity_conflict = "scope",
-    source_file = c("A", "B"), source_id_input_checked_at = "first fetch"))
+  init_resolution_state(tibble::tibble(
+    original_row_id = 1:2,
+    name = "Registered combination",
+    cas = "1-23-4",
+    consensus_dtxsid = "DTXSID123",
+    consensus_status = "single",
+    consensus_source = "cas",
+    dtxsid_cas = "DTXSID123",
+    multi_analyte_resolution = "keep_combined",
+    identity_conflict = "scope",
+    source_file = c("A", "B"),
+    source_id_input_checked_at = "first fetch"
+  ))
 }
 
 curation_scope_rerun_save <- function(df) {
-  gui_apply_identity_decision(df, NULL, NULL, df,
+  gui_apply_identity_decision(
+    df,
+    NULL,
+    NULL,
+    df,
     gui_identity_context(df, 1L, list(name = "Name", cas = "CASRN"))[[1]],
-    "accept", "registered_mixture", "none", "DTXSID456", TRUE, "Reviewed composition", "mock:registry")
+    "accept",
+    "registered_mixture",
+    "none",
+    "DTXSID456",
+    TRUE,
+    "Reviewed composition",
+    "mock:registry"
+  )
 }
 
 test_that("curation observer preserves source-scoped decisions without compound-wide promotion", {
@@ -20,18 +40,29 @@ test_that("curation observer preserves source-scoped decisions without compound-
   local_mocked_bindings(
     validate_manual_dtxsids = function(ids, ...) tibble::tibble(dtxsid = ids, is_valid = TRUE),
     notify_user = function(message, ...) notices <<- c(notices, message),
-    run_curation_pipeline = function(...) list(results = service$results,
-      search_summary = list(n_cas_valid = 1L, n_exact = 0L, n_starts_with = 0L, n_wqx = 0L, n_miss = 0L),
-      dedup_summary = list(n_cas = 1L)),
-    postprocess_curation_candidates = function(resolution_state, ...) empty_postprocess_result(resolution_state, NULL, character())
+    run_curation_pipeline = function(...) {
+      list(
+        results = service$results,
+        search_summary = list(n_cas_valid = 1L, n_exact = 0L, n_starts_with = 0L, n_wqx = 0L, n_miss = 0L),
+        dedup_summary = list(n_cas = 1L)
+      )
+    },
+    postprocess_curation_candidates = function(resolution_state, ...) {
+      empty_postprocess_result(resolution_state, NULL, character())
+    }
   )
   baseline <- fresh
   saved <- curation_scope_rerun_save(baseline)
   saved$resolution_state$row_flag <- c("VERIFIED", "FOLLOW-UP")
   saved$resolution_state$row_flag_reason <- c("Reviewed", "Still pending")
-  store <- shiny::reactiveValues(clean = baseline[c("name", "cas")], column_tags = list(name = "Name", cas = "CASRN"),
-    resolution_state = saved$resolution_state, script_baseline_state = baseline,
-    identity_decisions = saved$identity_decisions, review_decision_evidence = saved$review_decision_evidence)
+  store <- shiny::reactiveValues(
+    clean = baseline[c("name", "cas")],
+    column_tags = list(name = "Name", cas = "CASRN"),
+    resolution_state = saved$resolution_state,
+    script_baseline_state = baseline,
+    identity_decisions = saved$identity_decisions,
+    review_decision_evidence = saved$review_decision_evidence
+  )
   # The validated source fetch timestamp does not change identity evidence.
   fresh$source_id_input_checked_at <- "second fetch"
   service$results <- fresh
@@ -86,7 +117,13 @@ test_that("membership becoming unavailable fails closed on unchanged baseline", 
   baseline <- curation_scope_rerun_fixture()
   saved <- curation_scope_rerun_save(baseline)
   local_mocked_bindings(validate_manual_dtxsids = function(ids, ...) tibble::tibble(dtxsid = ids, is_valid = NA))
-  out <- reapply_curation_identity_decisions(baseline, baseline, baseline, saved$resolution_state, saved$identity_decisions)
+  out <- reapply_curation_identity_decisions(
+    baseline,
+    baseline,
+    baseline,
+    saved$resolution_state,
+    saved$identity_decisions
+  )
   expect_false(any(identity_review_state(out$resolution_state)$identity_eligible))
   expect_identical(out$resolution_state$consensus_dtxsid, baseline$consensus_dtxsid)
   expect_match(out$messages, "invalid or unavailable")

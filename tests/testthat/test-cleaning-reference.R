@@ -97,8 +97,13 @@ test_that("load_all_reference_lists returns expected structure", {
     # unit_map added Phase 29-01; toxval_schema added Phase 29-02
     expect_type(result, "list")
     expected_names <- c(
-      "stop_words", "block_patterns", "functional_categories", "strip_terms",
-      "isotope_lookup", "unit_map", "toxval_schema"
+      "stop_words",
+      "block_patterns",
+      "functional_categories",
+      "strip_terms",
+      "isotope_lookup",
+      "unit_map",
+      "toxval_schema"
     )
     expect_true(all(expected_names %in% names(result)))
 
@@ -546,7 +551,9 @@ test_that("load_unit_map returns correct structure", {
     file.path(getwd(), "..", "..", "inst", "extdata")
   )
   cache_dir <- candidates[sapply(candidates, function(d) file.exists(file.path(d, "unit_conversion.rds")))][1]
-  if (is.na(cache_dir)) skip("unit_conversion.rds not found")
+  if (is.na(cache_dir)) {
+    skip("unit_conversion.rds not found")
+  }
 
   result <- load_unit_map(cache_dir)
 
@@ -580,7 +587,9 @@ test_that("load_unit_map contains expected conversions", {
     file.path(getwd(), "..", "..", "inst", "extdata")
   )
   cache_dir <- candidates[sapply(candidates, function(d) file.exists(file.path(d, "unit_conversion.rds")))][1]
-  if (is.na(cache_dir)) skip("unit_conversion.rds not found")
+  if (is.na(cache_dir)) {
+    skip("unit_conversion.rds not found")
+  }
 
   result <- load_unit_map(cache_dir)
 
@@ -601,7 +610,9 @@ test_that("load_unit_map applies environmental overrides and affine metadata", {
     file.path(getwd(), "..", "..", "inst", "extdata")
   )
   cache_dir <- candidates[sapply(candidates, function(d) file.exists(file.path(d, "unit_conversion.rds")))][1]
-  if (is.na(cache_dir)) skip("unit_conversion.rds not found")
+  if (is.na(cache_dir)) {
+    skip("unit_conversion.rds not found")
+  }
 
   result <- load_unit_map(cache_dir)
 
@@ -622,9 +633,25 @@ test_that("load_unit_map applies environmental overrides and affine metadata", {
 
 test_that("environmental overrides resolve legacy blank-target ECOTOX units", {
   legacy_units <- c(
-    "% vol", "% WSF", "% sat", "v/v", "% PRTL", "% m", "uMd", "AI",
-    "% mg", "% g", "g% w/v", "% v/w", "no/eu", "% m/v diet", "g%",
-    "pH", "eu", "org", "mg%"
+    "% vol",
+    "% WSF",
+    "% sat",
+    "v/v",
+    "% PRTL",
+    "% m",
+    "uMd",
+    "AI",
+    "% mg",
+    "% g",
+    "g% w/v",
+    "% v/w",
+    "no/eu",
+    "% m/v diet",
+    "g%",
+    "pH",
+    "eu",
+    "org",
+    "mg%"
   )
   legacy_map <- tibble::tibble(
     from_unit = legacy_units,
@@ -637,11 +664,30 @@ test_that("environmental overrides resolve legacy blank-target ECOTOX units", {
 
   result <- augment_environmental_unit_map(legacy_map)
 
-  resolved <- result[result$from_unit %in% c(
-    "% vol", "% WSF", "% sat", "v/v", "g% w/v", "% v/w", "no/eu", "pH", "mg%"
-  ), ]
+  resolved <- result[
+    result$from_unit %in%
+      c(
+        "% vol",
+        "% WSF",
+        "% sat",
+        "v/v",
+        "g% w/v",
+        "% v/w",
+        "no/eu",
+        "pH",
+        "mg%"
+      ),
+  ]
   resolved_units <- c(
-    "% vol", "% WSF", "% sat", "v/v", "g% w/v", "% v/w", "no/eu", "pH", "mg%"
+    "% vol",
+    "% WSF",
+    "% sat",
+    "v/v",
+    "g% w/v",
+    "% v/w",
+    "no/eu",
+    "pH",
+    "mg%"
   )
   expect_equal(
     resolved$to_unit[match(resolved_units, resolved$from_unit)],

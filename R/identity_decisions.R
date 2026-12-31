@@ -12,24 +12,51 @@
 #' @export
 identity_evidence_fingerprint <- function(df, row) {
   stopifnot(length(row) == 1L, row >= 1L, row <= nrow(df))
-  record <- tryCatch(jsonlite::fromJSON(identity_col(df, "identity_decision_record")[row]),
-                     error = function(e) NULL)
-  columns <- if (!is.null(record) && identical(record$version, "2") &&
-                 is.character(record$evidence_columns)) record$evidence_columns else NULL
+  record <- tryCatch(jsonlite::fromJSON(identity_col(df, "identity_decision_record")[row]), error = function(e) NULL)
+  columns <- if (!is.null(record) && identical(record$version, "2") && is.character(record$evidence_columns)) {
+    record$evidence_columns
+  } else {
+    NULL
+  }
   identity_fingerprint_v2(df, row, columns)
 }
 
 identity_evidence_columns <- function(df) {
-  excluded <- c("row_flag", "row_flag_reason", "review_note", "needs_review", "identity_scope", "identity_conflict",
-    "identity_scope_reviewed", "identity_decision_current", "identity_decision_fingerprint",
-    "identity_decision_record", "identity_status", "identity_blockers", "identity_eligible", "accepted_dtxsid",
-    "consensus_casrn", "consensus_formula", "consensus_mw")
+  excluded <- c(
+    "row_flag",
+    "row_flag_reason",
+    "review_note",
+    "needs_review",
+    "identity_scope",
+    "identity_conflict",
+    "identity_scope_reviewed",
+    "identity_decision_current",
+    "identity_decision_fingerprint",
+    "identity_decision_record",
+    "identity_status",
+    "identity_blockers",
+    "identity_eligible",
+    "accepted_dtxsid",
+    "consensus_casrn",
+    "consensus_formula",
+    "consensus_mw"
+  )
   # These are established harmonization outputs, not changed chemical identity
   # evidence. Preserve original source names/CAS/IDs, lineage and all captured
   # source context outside this explicitly enumerated nonchemical boundary.
-  harmonized <- c("media", "media_original", "media_category", "media_envo_id", "media_flag",
-    paste0("media_", media_identity_fields()), "media_routing_status",
-    "study_duration_value", "study_duration_units", "year", DETECTION_GENERATED_COLUMNS)
+  harmonized <- c(
+    "media",
+    "media_original",
+    "media_category",
+    "media_envo_id",
+    "media_flag",
+    paste0("media_", media_identity_fields()),
+    "media_routing_status",
+    "study_duration_value",
+    "study_duration_units",
+    "year",
+    DETECTION_GENERATED_COLUMNS
+  )
   cols <- setdiff(names(df)[!grepl("^\\.", names(df))], c(excluded, harmonized))
   sort(cols[!grepl("^source_id_.*_checked_at$", cols)])
 }
@@ -57,7 +84,9 @@ identity_fingerprint_values <- function(df, row, cols, version) {
 identity_evidence_values <- function(df, row, cols) {
   cols <- sort(intersect(cols, names(df)))
   values <- lapply(as.list(df[row, cols, drop = FALSE]), function(x) {
-    x <- trimws(as.character(x)); x[is.na(x) | !nzchar(x)] <- NA_character_; x
+    x <- trimws(as.character(x))
+    x[is.na(x) | !nzchar(x)] <- NA_character_
+    x
   })
   # The qualifier warning restates the name, which is already evidence; keep it
   # out so adding the step does not stale existing decisions (#129).
@@ -71,7 +100,9 @@ identity_evidence_values <- function(df, row, cols) {
 
 identity_v2_columns <- function(df, columns = NULL) {
   eligible <- identity_evidence_columns(df)
-  if (is.null(columns)) columns <- eligible
+  if (is.null(columns)) {
+    columns <- eligible
+  }
   # Keep the source columns actually reviewed, and detect new semantic chemical
   # evidence. New arbitrary nonchemical output columns cannot stale a decision.
   intersect(unique(c(columns, identity_new_chemical_columns(df))), eligible)
@@ -85,10 +116,25 @@ identity_fingerprint_v2 <- function(df, row, columns = NULL) {
 identity_evidence_snapshot <- function(df, row) identity_evidence_values(df, row, identity_v2_columns(df))
 
 identity_fingerprint_v1 <- function(df, row) {
-  excluded <- c("row_flag", "row_flag_reason", "review_note", "needs_review", "identity_scope", "identity_conflict",
-    "identity_scope_reviewed", "identity_decision_current", "identity_decision_fingerprint",
-    "identity_decision_record", "identity_status", "identity_blockers", "identity_eligible", "accepted_dtxsid",
-    "consensus_casrn", "consensus_formula", "consensus_mw")
+  excluded <- c(
+    "row_flag",
+    "row_flag_reason",
+    "review_note",
+    "needs_review",
+    "identity_scope",
+    "identity_conflict",
+    "identity_scope_reviewed",
+    "identity_decision_current",
+    "identity_decision_fingerprint",
+    "identity_decision_record",
+    "identity_status",
+    "identity_blockers",
+    "identity_eligible",
+    "accepted_dtxsid",
+    "consensus_casrn",
+    "consensus_formula",
+    "consensus_mw"
+  )
   cols <- setdiff(names(df)[!grepl("^\\.", names(df))], excluded)
   cols <- cols[!grepl("^source_id_.*_checked_at$", cols)]
   identity_fingerprint_values(df, row, cols, "1")
@@ -100,16 +146,26 @@ identity_decision_current_rows <- function(df) {
   out <- rep(FALSE, nrow(df))
   for (i in which(!is.na(signature) & !is.na(recorded))) {
     record <- tryCatch(jsonlite::fromJSON(recorded[i]), error = function(e) NULL)
-    out[i] <- !is.null(record) && length(record$version) == 1L && !is.na(record$version) &&
+    out[i] <- !is.null(record) &&
+      length(record$version) == 1L &&
+      !is.na(record$version) &&
       record$version %in% c("1", "2") &&
       (identical(record$version, "1") || is.character(record$evidence_columns)) &&
-      identical(record$action, "accept") && identical(record$membership, "valid") &&
-      isTRUE(record$correspondence) && identical(record$applied_fingerprint, signature[i]) &&
+      identical(record$action, "accept") &&
+      identical(record$membership, "valid") &&
+      isTRUE(record$correspondence) &&
+      identical(record$applied_fingerprint, signature[i]) &&
       identical(record$selected_dtxsid, as.character(identity_col(df, "consensus_dtxsid")[i])) &&
       identical(record$scope, as.character(identity_col(df, "identity_scope")[i])) &&
       identical(record$conflict, as.character(identity_col(df, "identity_conflict")[i])) &&
-      identical(signature[i], if (identical(record$version, "1")) identity_fingerprint_v1(df, i) else
-        identity_fingerprint_v2(df, i, record$evidence_columns))
+      identical(
+        signature[i],
+        if (identical(record$version, "1")) {
+          identity_fingerprint_v1(df, i)
+        } else {
+          identity_fingerprint_v2(df, i, record$evidence_columns)
+        }
+      )
   }
   out
 }
@@ -162,42 +218,73 @@ identity_decision_current_rows <- function(df) {
 #' @export
 apply_identity_decisions <- function(state, identity_decisions, on_drift = c("stop", "report")) {
   on_drift <- match.arg(on_drift)
-  if (!length(identity_decisions)) return(state)
+  if (!length(identity_decisions)) {
+    return(state)
+  }
   df <- init_resolution_state(state$resolution_state)
   drift <- list()
   validated_ids <- character()
   for (decision in identity_decisions) {
     prev <- df
     selector <- decision$selector
-    if (!is.list(selector) || is.null(names(selector)) || !"original_row_id" %in% names(selector) ||
-        length(selector) < 2L || any(!names(selector) %in% names(df)) ||
-        any(grepl("^(identity_|consensus_|dtxsid|row_flag|\\.)", names(selector)))) {
+    if (
+      !is.list(selector) ||
+        is.null(names(selector)) ||
+        !"original_row_id" %in% names(selector) ||
+        length(selector) < 2L ||
+        !all(names(selector) %in% names(df)) ||
+        any(grepl("^(identity_|consensus_|dtxsid|row_flag|\\.)", names(selector)))
+    ) {
       stop("Identity selector requires original_row_id and source content columns.", call. = FALSE)
     }
     matches <- rep(TRUE, nrow(df))
     for (col in names(selector)) {
       value <- selector[[col]]
-      if (length(value) != 1L) stop("Identity selector values must be scalar.", call. = FALSE)
+      if (length(value) != 1L) {
+        stop("Identity selector values must be scalar.", call. = FALSE)
+      }
       matches <- matches & if (is.na(value)) is.na(df[[col]]) else !is.na(df[[col]]) & df[[col]] == value
     }
     rows <- which(matches)
-    if (length(rows) != 1L) stop("Identity selector must match exactly one source row.", call. = FALSE)
+    if (length(rows) != 1L) {
+      stop("Identity selector must match exactly one source row.", call. = FALSE)
+    }
     i <- rows[1]
     required <- c("action", "scope", "conflict", "reason", "evidence_reference", "evidence_fingerprint")
-    if (any(vapply(required, function(key) length(decision[[key]]) != 1L ||
-                   is.na(decision[[key]]) || !nzchar(trimws(decision[[key]])), logical(1)))) {
-      stop("Identity decisions require action, scope, conflict, reason and evidence reference/fingerprint.", call. = FALSE)
+    if (
+      any(vapply(
+        required,
+        function(key) {
+          length(decision[[key]]) != 1L ||
+            is.na(decision[[key]]) ||
+            !nzchar(trimws(decision[[key]]))
+        },
+        logical(1)
+      ))
+    ) {
+      stop(
+        "Identity decisions require action, scope, conflict, reason and evidence reference/fingerprint.",
+        call. = FALSE
+      )
     }
-    if (!decision$action %in% c("accept", "retain_unresolved") ||
+    if (
+      !decision$action %in% c("accept", "retain_unresolved") ||
         !decision$scope %in% c("substance", "registered_mixture", "aggregate", "class", "unknown") ||
-        !decision$conflict %in% c("none", "scope", "source_name_cas", "source_identifier")) {
+        !decision$conflict %in% c("none", "scope", "source_name_cas", "source_identifier")
+    ) {
       stop("Invalid identity decision action, scope or conflict.", call. = FALSE)
     }
     # Shape errors fail before the drift check: a malformed decision is never reported as drift.
     if (decision$action == "accept") {
       id <- decision$selected_dtxsid
-      if (!decision$scope %in% c("substance", "registered_mixture") || decision$conflict != "none" ||
-          !isTRUE(decision$correspondence) || length(id) != 1L || is.na(id) || !grepl("^DTXSID[0-9]+$", id)) {
+      if (
+        !decision$scope %in% c("substance", "registered_mixture") ||
+          decision$conflict != "none" ||
+          !isTRUE(decision$correspondence) ||
+          length(id) != 1L ||
+          is.na(id) ||
+          !grepl("^DTXSID[0-9]+$", id)
+      ) {
         stop("Acceptance requires resolved scope/conflict, an ID and explicit source correspondence.", call. = FALSE)
       }
     }
@@ -206,14 +293,30 @@ apply_identity_decisions <- function(state, identity_decisions, on_drift = c("st
     if (!is.null(decision$gui_review_input)) {
       input <- decision$gui_review_input
       allowed <- c("consensus_status", "consensus_dtxsid", "consensus_source", ".resolution_method", ".pinned")
-      if (!is.list(input) || is.null(names(input)) || anyDuplicated(names(input)) ||
-          any(!names(input) %in% allowed) || any(lengths(input) != 1L) ||
-          any(!vapply(names(input), function(col) if (col == ".pinned") is.logical(input[[col]]) else
-            is.character(input[[col]]), logical(1)))) {
+      if (
+        !is.list(input) ||
+          is.null(names(input)) ||
+          anyDuplicated(names(input)) ||
+          !all(names(input) %in% allowed) ||
+          any(lengths(input) != 1L) ||
+          !all(vapply(
+            names(input),
+            function(col) {
+              if (col == ".pinned") {
+                is.logical(input[[col]])
+              } else {
+                is.character(input[[col]])
+              }
+            },
+            logical(1)
+          ))
+      ) {
         stop("Invalid GUI decision lookup projection.", call. = FALSE)
       }
       for (col in names(input)) {
-        if (!col %in% names(df)) df[[col]] <- if (col == ".pinned") rep(FALSE, nrow(df)) else rep(NA_character_, nrow(df))
+        if (!col %in% names(df)) {
+          df[[col]] <- if (col == ".pinned") rep(FALSE, nrow(df)) else rep(NA_character_, nrow(df))
+        }
         df[[col]][i] <- input[[col]]
       }
     }
@@ -221,22 +324,33 @@ apply_identity_decisions <- function(state, identity_decisions, on_drift = c("st
     legacy_match <- startsWith(decision$evidence_fingerprint, "identity-v1:") &&
       identical(identity_fingerprint_v1(df, i), decision$evidence_fingerprint)
     if (!identical(before, decision$evidence_fingerprint) && !legacy_match) {
-      if (on_drift == "stop") stop("Identity decision evidence changed.", call. = FALSE)
+      if (on_drift == "stop") {
+        stop("Identity decision evidence changed.", call. = FALSE)
+      }
       current <- identity_evidence_snapshot(df, i)
       changed <- if (is.list(decision$evidence)) {
         keys <- union(names(decision$evidence), names(current))
-        keys[!vapply(keys, function(k) identical(as.character(decision$evidence[[k]]), as.character(current[[k]])),
-          logical(1))]
+        keys[
+          !vapply(
+            keys,
+            function(k) identical(as.character(decision$evidence[[k]]), as.character(current[[k]])),
+            logical(1)
+          )
+        ]
       }
       drift[[length(drift) + 1L]] <- tibble::tibble(
         original_row_id = as.integer(df$original_row_id[i]),
         multi_analyte_part_index = as.integer(identity_col(df, "multi_analyte_part_index")[i]),
-        action = decision$action, scope = decision$scope,
+        action = decision$action,
+        scope = decision$scope,
         selected_dtxsid = as.character(decision$selected_dtxsid %||% NA_character_),
-        reason = decision$reason, evidence_reference = decision$evidence_reference,
-        recorded_fingerprint = decision$evidence_fingerprint, current_fingerprint = before,
+        reason = decision$reason,
+        evidence_reference = decision$evidence_reference,
+        recorded_fingerprint = decision$evidence_fingerprint,
+        current_fingerprint = before,
         changed_columns = if (!length(changed)) NA_character_ else paste(changed, collapse = "; "),
-        decision = list(decision), current_evidence = list(current)
+        decision = list(decision),
+        current_evidence = list(current)
       )
       df <- prev
       next
@@ -250,7 +364,10 @@ apply_identity_decisions <- function(state, identity_decisions, on_drift = c("st
         if (!is.na(candidate) && identical(candidate, id)) {
           validation_col <- sub("_source_candidate_id$", "_validation_status", col)
           if (!identical(as.character(identity_col(df, validation_col)[i]), "validated")) {
-            stop("Source-ID promotion requires validated exact source membership and explicit correspondence.", call. = FALSE)
+            stop(
+              "Source-ID promotion requires validated exact source membership and explicit correspondence.",
+              call. = FALSE
+            )
           }
         }
       }
@@ -275,21 +392,27 @@ apply_identity_decisions <- function(state, identity_decisions, on_drift = c("st
     for (col in c("identity_scope", "identity_conflict", "identity_decision_fingerprint", "identity_decision_record")) {
       if (!col %in% names(df)) df[[col]] <- NA_character_
     }
-    if (!"identity_scope_reviewed" %in% names(df)) df$identity_scope_reviewed <- FALSE
+    if (!"identity_scope_reviewed" %in% names(df)) {
+      df$identity_scope_reviewed <- FALSE
+    }
     df$identity_scope[i] <- decision$scope
     df$identity_conflict[i] <- decision$conflict
     df$identity_scope_reviewed[i] <- TRUE
     evidence_columns <- identity_evidence_columns(df)
     applied <- identity_fingerprint_v2(df, i, evidence_columns)
-    record <- c(strip_ledger_fields(list(decision))[[1]], list(version = "2", evidence_columns = evidence_columns,
-                              membership = membership, applied_fingerprint = applied))
+    record <- c(
+      strip_ledger_fields(list(decision))[[1]],
+      list(version = "2", evidence_columns = evidence_columns, membership = membership, applied_fingerprint = applied)
+    )
     df$identity_decision_fingerprint[i] <- applied
     df$identity_decision_record[i] <- as.character(jsonlite::toJSON(record, auto_unbox = TRUE, null = "null"))
   }
   df$identity_decision_current <- identity_decision_current_rows(df)
   state$resolution_state <- df
   state$identity_decisions <- strip_ledger_fields(identity_decisions)
-  if (on_drift == "report") state$identity_drift <- dplyr::bind_rows(drift)
+  if (on_drift == "report") {
+    state$identity_drift <- dplyr::bind_rows(drift)
+  }
   state
 }
 

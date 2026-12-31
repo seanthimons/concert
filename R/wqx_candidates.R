@@ -1,8 +1,19 @@
 # WQX dictionary identifiers are attributed review evidence, never lookup votes.
 wqx_candidate_fields <- function() {
-  c("wqx_input_name", "wqx_name", "wqx_match_tier", "wqx_match_distance", "wqx_alias_type",
-    "wqx_cas", "wqx_cas_status", "wqx_cas_raw", "wqx_cas_provenance",
-    "wqx_cas_dtxsid_candidates", "wqx_cas_candidate_names", "wqx_cas_lookup_status")
+  c(
+    "wqx_input_name",
+    "wqx_name",
+    "wqx_match_tier",
+    "wqx_match_distance",
+    "wqx_alias_type",
+    "wqx_cas",
+    "wqx_cas_status",
+    "wqx_cas_raw",
+    "wqx_cas_provenance",
+    "wqx_cas_dtxsid_candidates",
+    "wqx_cas_candidate_names",
+    "wqx_cas_lookup_status"
+  )
 }
 
 wqx_dictionary_candidates <- function(matches, lookup_fn = validate_and_lookup_cas) {
@@ -30,17 +41,29 @@ wqx_dictionary_candidates <- function(matches, lookup_fn = validate_and_lookup_c
   )
   eligible <- evidence$wqx_cas_status %in% "valid" & !is.na(evidence$wqx_cas)
   queries <- unique(evidence$wqx_cas[eligible])
-  if (!length(queries)) return(evidence)
+  if (!length(queries)) {
+    return(evidence)
+  }
   # The primary CAS helper retains its historical best-hit behavior elsewhere.
   # WQX explicitly requests every candidate and an outage/no-hit distinction.
-  lookup <- tryCatch({
-    if (identical(lookup_fn, validate_and_lookup_cas)) lookup_fn(queries, preserve_candidates = TRUE)
-    else lookup_fn(queries)
-  }, error = function(e) NULL)
+  lookup <- tryCatch(
+    {
+      if (identical(lookup_fn, validate_and_lookup_cas)) {
+        lookup_fn(queries, preserve_candidates = TRUE)
+      } else {
+        lookup_fn(queries)
+      }
+    },
+    error = function(e) NULL
+  )
   evidence$wqx_cas_lookup_status[eligible] <- "unavailable"
-  if (!is.data.frame(lookup)) return(evidence)
+  if (!is.data.frame(lookup)) {
+    return(evidence)
+  }
   key <- intersect(c("original_cas", "validated_cas", "searchValue"), names(lookup))
-  if (!length(key) || !"dtxsid" %in% names(lookup)) return(evidence)
+  if (!length(key) || !"dtxsid" %in% names(lookup)) {
+    return(evidence)
+  }
   if (!nrow(lookup)) {
     evidence$wqx_cas_lookup_status[eligible] <- "not_found"
     return(evidence)
@@ -66,7 +89,9 @@ wqx_dictionary_candidates <- function(matches, lookup_fn = validate_and_lookup_c
       }
     }
     status <- if (any(usable)) "candidate" else "not_found"
-    if (any(!is.na(ids) & nzchar(ids) & !usable)) status <- "unavailable"
+    if (any(!is.na(ids) & nzchar(ids) & !usable)) {
+      status <- "unavailable"
+    }
     if ("lookup_status" %in% names(lookup)) {
       observed <- as.character(lookup$lookup_status[rows])
       if (any(observed %in% c("unavailable", "error", "failed", "timeout"))) status <- "unavailable"

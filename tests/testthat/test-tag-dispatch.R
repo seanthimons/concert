@@ -170,7 +170,6 @@ test_that("classify_tags handles all tag types correctly", {
   expect_equal(length(result$chemical_tags), 3)
   expect_equal(unlist(result$chemical_tags, use.names = FALSE), c("Name", "CASRN", "Other"))
 
-
   # Numeric: 9 types
   expect_equal(length(result$numeric_tags), 9)
   expect_equal(

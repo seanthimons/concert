@@ -1,0 +1,10 @@
+# Rules with findings when air and jarl were first enforced. Remove a rule once its findings are fixed.
+[lint]
+ignore = [
+  "implicit_assignment",
+  "true_false_symbol",
+  "undesirable_operator",
+  "unreachable_code",
+  "unused_function",
+  "vector_logic",
+]

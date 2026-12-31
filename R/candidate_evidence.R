@@ -190,7 +190,7 @@ candidate_relationship <- function(report) {
     pair & keys & a == b & ak != bk ~ "inconsistent_structure",
     pair & a == b ~ "same_structure",
     keys & ak == bk ~ "same_full_key",
-    keys & substr(ak, 1, 14) != substr(bk, 1, 14) ~ "different_connectivity",
+    keys & !startsWith(ak, substr(bk, 1, 14)) ~ "different_connectivity",
     pair & stereo(a) == stereo(b) ~ "stereo_difference",
     keys ~ "same_first_block",
     TRUE ~ "insufficient_structure"

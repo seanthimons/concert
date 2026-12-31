@@ -3,7 +3,10 @@ media_artifact_version <- function() "envharmonizer-v0.1.1"
 
 verify_media_file <- function(path, hash) {
   if (!file.exists(path) || !identical(digest::digest(file = path, algo = "sha256"), hash)) {
-    stop(sprintf("Media artifact hash mismatch: %s. Restore the pinned v0.1.1 artifacts.", basename(path)), call. = FALSE)
+    stop(
+      sprintf("Media artifact hash mismatch: %s. Restore the pinned v0.1.1 artifacts.", basename(path)),
+      call. = FALSE
+    )
   }
 }
 
@@ -12,10 +15,21 @@ envharmonizer_release_url <- function() {
 }
 
 envharmonizer_release_files <- function() {
-  c("concert_media_map.csv", "matrix_terms.csv", "matrix_edges.csv",
-    "analytical_terms.csv", "analytical_synonyms.csv",
-    "table-manifest.json", "release-manifest.json", "SHA256SUMS", "README.md",
-    "DATA_LICENSE.md", "AMOS-ATTRIBUTION.md", "ECOTOX-ATTRIBUTION.md", "ECOTOX-REVIEW.md")
+  c(
+    "concert_media_map.csv",
+    "matrix_terms.csv",
+    "matrix_edges.csv",
+    "analytical_terms.csv",
+    "analytical_synonyms.csv",
+    "table-manifest.json",
+    "release-manifest.json",
+    "SHA256SUMS",
+    "README.md",
+    "DATA_LICENSE.md",
+    "AMOS-ATTRIBUTION.md",
+    "ECOTOX-ATTRIBUTION.md",
+    "ECOTOX-REVIEW.md"
+  )
 }
 
 envharmonizer_cache_root <- function() {
@@ -24,16 +38,24 @@ envharmonizer_cache_root <- function() {
 
 envharmonizer_cache_valid <- function(path) {
   manifest_path <- file.path(path, "table-manifest.json")
-  if (!all(file.exists(file.path(path, envharmonizer_release_files()))) ||
-      !identical(digest::digest(file = manifest_path, algo = "sha256"), envharmonizer_manifest_sha256())) {
+  if (
+    !all(file.exists(file.path(path, envharmonizer_release_files()))) ||
+      !identical(digest::digest(file = manifest_path, algo = "sha256"), envharmonizer_manifest_sha256())
+  ) {
     return(FALSE)
   }
   tables <- jsonlite::read_json(manifest_path)$tables
   csvs <- grep("\\.csv$", envharmonizer_release_files(), value = TRUE)
-  all(vapply(csvs, function(csv) {
-    identical(digest::digest(file = file.path(path, csv), algo = "sha256"),
-      tables[[sub("\\.csv$", "", csv)]]$csv_sha256)
-  }, logical(1)))
+  all(vapply(
+    csvs,
+    function(csv) {
+      identical(
+        digest::digest(file = file.path(path, csv), algo = "sha256"),
+        tables[[sub("\\.csv$", "", csv)]]$csv_sha256
+      )
+    },
+    logical(1)
+  ))
 }
 
 envharmonizer_manifest_sha256 <- function() "1e9f4bffe5f691e456af4e685e4ef6a87f3fe33af937d238786153cfca0f3c5f"
@@ -59,10 +81,14 @@ ensure_envharmonizer_tables <- function(root = envharmonizer_cache_root()) {
   tryCatch(
     utils::download.file(envharmonizer_release_url(), archive, mode = "wb", quiet = TRUE),
     error = function(e) {
-      stop(sprintf(
-        "Could not download envharmonizer tables from %s (%s). Media and method harmonization need network access on first run.",
-        envharmonizer_release_url(), conditionMessage(e)
-      ), call. = FALSE)
+      stop(
+        sprintf(
+          "Could not download envharmonizer tables from %s (%s). Media and method harmonization need network access on first run.",
+          envharmonizer_release_url(),
+          conditionMessage(e)
+        ),
+        call. = FALSE
+      )
     }
   )
   verify_media_file(archive, "56da987c0fb72e08915df5b7ecf1d099fdb03c5828fa1cc85debcceefe61daca")
@@ -84,20 +110,29 @@ load_envharmonizer_tables <- function(keys, source_dir = ensure_envharmonizer_ta
   path <- file.path(source_dir, "envharmonizer-0.1.1")
   verify_media_file(file.path(path, "table-manifest.json"), envharmonizer_manifest_sha256())
   manifest <- jsonlite::read_json(file.path(path, "table-manifest.json"))
-  stopifnot(identical(manifest$package_version, "0.1.1"),
-    identical(manifest$csv_na, "__ENVHARMONIZER_MISSING__"))
+  stopifnot(identical(manifest$package_version, "0.1.1"), identical(manifest$csv_na, "__ENVHARMONIZER_MISSING__"))
   tables <- lapply(names(keys), function(name) {
     spec <- manifest$tables[[name]]
     file <- file.path(path, paste0(name, ".csv"))
     verify_media_file(file, spec$csv_sha256)
     types <- unlist(spec$columns)
-    if (!all(types %in% c("c", "l", "i", "d"))) stop("Unsupported envharmonizer manifest types.", call. = FALSE)
-    tbl <- readr::read_csv(file, na = manifest$csv_na, trim_ws = FALSE,
-      col_types = paste(types, collapse = ""), show_col_types = FALSE)
+    if (!all(types %in% c("c", "l", "i", "d"))) {
+      stop("Unsupported envharmonizer manifest types.", call. = FALSE)
+    }
+    tbl <- readr::read_csv(
+      file,
+      na = manifest$csv_na,
+      trim_ws = FALSE,
+      col_types = paste(types, collapse = ""),
+      show_col_types = FALSE
+    )
     key <- keys[[name]]
-    if (nrow(readr::problems(tbl)) || nrow(tbl) != spec$rows ||
+    if (
+      nrow(readr::problems(tbl)) ||
+        nrow(tbl) != spec$rows ||
         !identical(names(tbl), names(types)) ||
-        (length(key) && (anyDuplicated(tbl[key]) || anyNA(tbl[key])))) {
+        (length(key) && (anyDuplicated(tbl[key]) || anyNA(tbl[key])))
+    ) {
       stop(paste("Malformed envharmonizer artifact:", name), call. = FALSE)
     }
     tibble::as_tibble(as.data.frame(tbl))
@@ -107,12 +142,16 @@ load_envharmonizer_tables <- function(keys, source_dir = ensure_envharmonizer_ta
 }
 
 load_published_media_tables <- function(source_dir = ensure_envharmonizer_tables()) {
-  tables <- load_envharmonizer_tables(list(concert_media_map = "term", matrix_terms = "term_id",
-    matrix_edges = c("child_id", "parent_id", "relation")), source_dir)
+  tables <- load_envharmonizer_tables(
+    list(concert_media_map = "term", matrix_terms = "term_id", matrix_edges = c("child_id", "parent_id", "relation")),
+    source_dir
+  )
   map <- tables$concert_media_map
-  if (!all(map$term_id %in% tables$matrix_terms$term_id) ||
+  if (
+    !all(map$term_id %in% tables$matrix_terms$term_id) ||
       !all(na.omit(map$media_category) %in% valid_media_routing_categories()) ||
-      !identical(map$media_category, map$concert_unit_route)) {
+      !identical(map$media_category, map$concert_unit_route)
+  ) {
     stop("Malformed media identity or routing annotations.", call. = FALSE)
   }
   tables
