@@ -61,6 +61,7 @@ ui <- page_sidebar(
   sidebar = sidebar(
     id = "main_sidebar",
     width = 300,
+    uiOutput("project_resume"),
     concert::mod_file_upload_ui("upload"),
     hr(),
     h6("Import Configuration", class = "text-muted"),
@@ -351,6 +352,10 @@ server <- function(input, output, session) {
   }
 
   reset_all_downstream <- function() {
+    if (!is.null(data_store$project)) {
+      concert:::start_project_draft(data_store)
+      data_store$enrichment_cache <- data_store$enrichment_failed <- data_store$parent_cache <- NULL
+    }
     data_store$cleaning_audit <- NULL
     data_store$cleaned_data <- NULL
     data_store$cleaning_steps <- NULL
@@ -419,6 +424,7 @@ server <- function(input, output, session) {
 
   # Phase 33: Granular cascade reset functions per D-09
   reset_chemical_downstream <- function() {
+    concert:::start_project_draft(data_store)
     data_store$cleaning_audit <- NULL
     data_store$cleaned_data <- NULL
     data_store$cleaning_steps <- NULL
@@ -594,6 +600,7 @@ server <- function(input, output, session) {
   concert::mod_harmonize_server("harmonize", data_store)
 
   concert::mod_review_results_server("results", data_store)
+  concert:::watch_project_session(data_store, input, output, session, show_tab_with_pulse)
 }
 
 # Run application

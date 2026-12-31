@@ -480,6 +480,7 @@ mod_clean_data_server <- function(id, data_store, on_cleaning_complete = NULL) {
             new_tags <- pipeline_result$new_tags
 
             incProgress(0.8, detail = "Finalizing cleaning...")
+            start_project_draft(data_store)
             data_store$cleaned_data <- df
             data_store$cleaning_steps <- normalize_cleaning_step_mask(cleaning_mask)
             data_store$cleaning_audit <- audit_combined
@@ -1567,6 +1568,7 @@ mod_clean_data_server <- function(id, data_store, on_cleaning_complete = NULL) {
             cas_cols = cas_cols
           )
 
+          start_project_draft(data_store)
           data_store$cleaned_data <- result$cleaned_data
           data_store$cleaning_audit <- dplyr::bind_rows(
             data_store$cleaning_audit %||% empty_cleaning_audit(),

@@ -88,6 +88,25 @@ testthat::test_that("retrying a split child keeps its own chemistry through revi
         concert:::restore_project_review(data_store, TRUE)
         testthat::expect_identical(data_store$resolution_state$consensus_dtxsid, expected)
       })
+      stopifnot(unlink(input_path) == 0L)
+      shiny::testServer(project_app(), {
+        session$flushReact()
+        session$setInputs(resume_project_review = 1L)
+        expected <- c(NA, "DTXSID90000002", NA)
+        testthat::expect_identical(data_store$script_baseline_state$consensus_dtxsid, expected)
+        testthat::expect_identical(data_store$resolution_state$consensus_dtxsid, expected)
+        testthat::expect_identical(data_store$cleaned_data$multi_analyte_part_index, c(1L, 2L, NA_integer_))
+        session$setInputs(`cleaning-run_pipeline` = 1L)
+        session$setInputs(`cleaning-step_names` = TRUE, `cleaning-run_checked` = 1L)
+        testthat::expect_null(data_store$resolution_state)
+        testthat::expect_null(data_store$toxval_output)
+        saved <- project_session_index(p)
+        testthat::expect_identical(saved$draft$details$stage, "cleaned")
+        testthat::expect_identical(
+          load_project_session(p, saved, "review")$review$resolution_state$consensus_dtxsid,
+          expected
+        )
+      })
       list()
     })
   )

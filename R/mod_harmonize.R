@@ -1997,7 +1997,8 @@ mod_harmonize_server <- function(id, data_store) {
       data_store$unit_map_working,
       {
         if (
-          !is.null(prev_unit_map()) &&
+          !isTRUE(data_store$restoring_project) &&
+            !is.null(prev_unit_map()) &&
             !identical(prev_unit_map(), data_store$unit_map_working)
         ) {
           # Mark stale instead of clearing - allows batch edits
@@ -2022,7 +2023,8 @@ mod_harmonize_server <- function(id, data_store) {
       data_store$corrections_working,
       {
         if (
-          !is.null(prev_corrections()) &&
+          !isTRUE(data_store$restoring_project) &&
+            !is.null(prev_corrections()) &&
             !identical(prev_corrections(), data_store$corrections_working)
         ) {
           # Mark stale instead of clearing

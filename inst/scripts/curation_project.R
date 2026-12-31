@@ -1065,7 +1065,7 @@ check_session_index <- function(project, expected) {
   }
 }
 
-save_project_session <- function(project, expected, slot, head, details, parts) {
+save_project_session <- function(project, expected, slot, head, details, parts, finish_draft = TRUE) {
   con <- project_db(project)
   stopifnot(slot %in% c("draft", "review"), is.list(parts), !anyDuplicated(names(parts)), !"manifest" %in% names(parts))
   blobs <- lapply(parts, encode_session_section)
@@ -1102,7 +1102,7 @@ save_project_session <- function(project, expected, slot, head, details, parts) 
         ON CONFLICT(actor,slot,section) DO UPDATE SET payload=excluded.payload, checksum=excluded.checksum",
       params = list(rep(project$actor, length(blobs)), rep(slot, length(blobs)), names(blobs), unname(blobs), hashes)
     )
-    if (slot == "review") {
+    if (slot == "review" && finish_draft) {
       DBI::dbExecute(con, "DELETE FROM browser_state WHERE actor=? AND slot='draft'", params = list(project$actor))
     }
     project_session_index(project)
