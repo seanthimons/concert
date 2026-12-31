@@ -1015,6 +1015,147 @@ project_stamp <- function(view) {
   digest::digest(list(view$id, view$head$revision, view$fields, view$records), "sha256")
 }
 
+# An optional table in state.sqlite keeps an in-progress upload separate from
+# the last reviewed result. Each save replaces only dirty sections and their
+# checksummed manifest. It never advances the shared decision revision.
+encode_session_section <- function(value) {
+  codec <- if (getRversion() >= "4.5.0" && "zstd" %in% names(extSoftVersion())) "zstd" else "gzip"
+  memCompress(serialize(value, NULL, version = 3L), codec)
+}
+
+session_digest <- function(bytes) digest::digest(bytes, "sha256", serialize = FALSE)
+
+decode_session_section <- function(bytes, checksum) {
+  if (!identical(session_digest(bytes), checksum)) {
+    stop("Session checksum mismatch")
+  }
+  unserialize(memDecompress(bytes, "unknown"))
+}
+
+project_session_index <- function(project) {
+  con <- project_db(project)
+  if (!DBI::dbExistsTable(con, "browser_state")) {
+    return(list())
+  }
+  rows <- DBI::dbGetQuery(
+    con,
+    "SELECT slot, payload, checksum FROM browser_state
+    WHERE actor=? AND section='manifest' ORDER BY slot",
+    params = list(project$actor)
+  )
+  index <- list()
+  for (i in seq_len(nrow(rows))) {
+    item <- decode_session_section(rows$payload[[i]], rows$checksum[i])
+    if (
+      !identical(item$version, 1L) ||
+        !identical(item$id, project$id) ||
+        !identical(item$actor, project$actor) ||
+        !identical(item$slot, rows$slot[i])
+    ) {
+      stop("Unexpected project session")
+    }
+    index[[item$slot]] <- item
+  }
+  index
+}
+
+check_session_index <- function(project, expected) {
+  if (!identical(project_session_index(project), expected)) {
+    stop("A newer session was saved in another browser. Reopen the project to resume it.")
+  }
+}
+
+save_project_session <- function(project, expected, slot, head, details, parts) {
+  con <- project_db(project)
+  stopifnot(slot %in% c("draft", "review"), is.list(parts), !anyDuplicated(names(parts)), !"manifest" %in% names(parts))
+  blobs <- lapply(parts, encode_session_section)
+  checks <- expected[[slot]]$checks %||% list()
+  checks[names(blobs)] <- lapply(blobs, session_digest)
+  manifest <- list(
+    version = 1L,
+    id = project$id,
+    actor = project$actor,
+    slot = slot,
+    generation = project_request(),
+    head = head,
+    details = details,
+    checks = checks
+  )
+  blobs$manifest <- encode_session_section(manifest)
+  hashes <- c(unlist(checks[names(parts)], use.names = FALSE), session_digest(blobs$manifest))
+  sqlite_write(con, {
+    if (!identical(head, store_head(con))) {
+      stop("Stale project. Reload before saving the session.")
+    }
+    DBI::dbExecute(
+      con,
+      "CREATE TABLE IF NOT EXISTS browser_state (
+      actor TEXT NOT NULL, slot TEXT NOT NULL CHECK(slot IN ('draft','review')),
+      section TEXT NOT NULL, payload BLOB NOT NULL, checksum TEXT NOT NULL,
+      PRIMARY KEY(actor,slot,section)
+    ) STRICT, WITHOUT ROWID"
+    )
+    check_session_index(project, expected)
+    DBI::dbExecute(
+      con,
+      "INSERT INTO browser_state VALUES(?,?,?,?,?)
+        ON CONFLICT(actor,slot,section) DO UPDATE SET payload=excluded.payload, checksum=excluded.checksum",
+      params = list(rep(project$actor, length(blobs)), rep(slot, length(blobs)), names(blobs), unname(blobs), hashes)
+    )
+    if (slot == "review") {
+      DBI::dbExecute(con, "DELETE FROM browser_state WHERE actor=? AND slot='draft'", params = list(project$actor))
+    }
+    project_session_index(project)
+  })
+}
+
+load_project_session <- function(project, expected, slot) {
+  con <- project_db(project)
+  item <- expected[[slot]]
+  if (is.null(item)) {
+    stop("No saved project session")
+  }
+  rows <- DBI::dbWithTransaction(con, {
+    check_session_index(project, expected)
+    DBI::dbGetQuery(
+      con,
+      "SELECT section, payload, checksum FROM browser_state
+      WHERE actor=? AND slot=? AND section!='manifest'",
+      params = list(project$actor, slot)
+    )
+  })
+  if (!setequal(rows$section, names(item$checks))) {
+    stop("Incomplete project session")
+  }
+  result <- list()
+  for (i in seq_len(nrow(rows))) {
+    name <- rows$section[i]
+    if (!identical(item$checks[[name]], rows$checksum[i])) {
+      stop("Session checksum mismatch")
+    }
+    result[[name]] <- decode_session_section(rows$payload[[i]], rows$checksum[i])
+  }
+  result
+}
+
+verify_project_sessions <- function(project) {
+  con <- project_db(project)
+  if (!DBI::dbExistsTable(con, "browser_state")) {
+    return(invisible(NULL))
+  }
+  for (actor in DBI::dbGetQuery(con, "SELECT DISTINCT actor FROM browser_state")$actor) {
+    project$actor <- actor
+    index <- project_session_index(project)
+    slots <- DBI::dbGetQuery(con, "SELECT DISTINCT slot FROM browser_state WHERE actor=?", params = list(actor))$slot
+    if (!setequal(slots, names(index))) {
+      stop("Incomplete project session")
+    }
+    for (slot in slots) {
+      load_project_session(project, index, slot)
+    }
+  }
+}
+
 # Keep the output lease on a separate database. It serializes writers to
 # this directory without locking the review ledger during curation. A killed
 # writer releases its lease automatically. Respect the legacy directory guard.
@@ -1046,6 +1187,11 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
   }
   binding <- list(
     head = function() store_head(project_db(project)),
+    source = project$source,
+    view = function() project_view(project),
+    session_index = function() project_session_index(project),
+    save_session = function(...) save_project_session(project, ...),
+    load_session = function(...) load_project_session(project, ...),
     output_lease = project_output_lease,
     review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
     review_headless = function(state, drift) review_project(project, state, accept_changed, drift),
@@ -1177,6 +1323,7 @@ verify_project_backup_files <- function(database, directory, original, source, i
   stopifnot(scalar_sql(con, "PRAGMA integrity_check") == "ok", !nrow(DBI::dbGetQuery(con, "PRAGMA foreign_key_check")))
   p <- list(db = con, path = directory, source = source, id = id, pid = Sys.getpid())
   view <- project_view(p)
+  verify_project_sessions(p)
   config <- jsonlite::parse_json(view$head$settings)
   if (!identical(config$id, id) || !identical(config$source, source)) {
     stop("Unexpected backup project")
