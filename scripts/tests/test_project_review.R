@@ -348,3 +348,39 @@ testthat::test_that("keeping a row unresolved is durable without claiming an acc
     })
   )
 })
+
+testthat::test_that("a second writer cannot leave a stale download available while an export finishes", {
+  local_registry()
+  case <- review_case(withr::local_tempdir())
+  p <- case$project
+  other <- open_curation_project(p$path, p$source, "second reviewer")
+  withr::defer(close_curation_project(other))
+  store <- project_store(case$state)
+  store$raw <- case$state$clean_data
+  updated <- concert:::set_row_flags(case$state$resolution_state, 2L, "FOLLOW-UP", "inspect")
+  fields <- list(flags = project_flags(updated, list(chemical = "Name")))
+  writer <- function(sheets, path) {
+    writexl::write_xlsx(sheets, path)
+    save_project_fields(other, project_view(other), fields, "Review flags")
+  }
+  with_curation_project(
+    p,
+    shiny::testServer(concert::mod_review_results_server, args = list(data_store = store), {
+      session$flushReact()
+      before <- store$project_view
+      testthat::expect_true(file.exists(output$download_csv))
+      withr::with_options(list(concert.xlsx_writer = writer), {
+        testthat::expect_error(output$download_curated, class = "shiny.silent.error")
+      })
+      testthat::expect_identical(store$project_view, before)
+      testthat::expect_identical(project_view(other)$head$revision, before$head$revision + 1L)
+      testthat::expect_error(output$download_csv, class = "shiny.silent.error")
+      testthat::expect_error(output$download_replay_script, class = "shiny.silent.error")
+      session$elapse(1200)
+      testthat::expect_identical(store$project_view, project_view(other))
+      testthat::expect_identical(utils::read.csv(output$download_csv)$row_flag, updated$row_flag)
+      curated <- readxl::read_xlsx(output$download_curated, sheet = "Curated Data")
+      testthat::expect_identical(curated$row_flag, updated$row_flag)
+    })
+  )
+})

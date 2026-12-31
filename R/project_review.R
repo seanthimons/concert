@@ -74,16 +74,28 @@ watch_project_review <- function(store, session) {
   })
 }
 
-check_project_review <- function(store) {
+check_project_review <- function(store, expected = store$project_view$head) {
   if (!is.null(store$project)) {
     current <- tryCatch(store$project$head(), error = conditionMessage)
-    if (is.character(current) || !identical(store$project_view$head, current)) {
+    if (is.character(current) || !identical(expected, current)) {
       message <- if (is.character(current)) current else "Stale project. Reload the current review first."
       notify_user(message, type = "error", duration = NULL)
       shiny::req(FALSE)
     }
   }
   invisible(TRUE)
+}
+
+# Shiny serves the temporary file only after the content callback succeeds.
+# Do not hold a writer lock during a download or release a superseded review.
+review_download_handler <- function(store, filename, content) {
+  shiny::downloadHandler(filename, function(file) {
+    expected <- store$project_view$head
+    check_project_review(store, expected)
+    value <- content(file)
+    check_project_review(store, expected)
+    invisible(value)
+  })
 }
 
 save_project_review <- function(store, fields, reason, review = NULL) {

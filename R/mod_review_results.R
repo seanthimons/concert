@@ -2385,7 +2385,8 @@ mod_review_results_server <- function(id, data_store) {
     })
 
     # CSV download handler
-    output$download_csv <- downloadHandler(
+    output$download_csv <- review_download_handler(
+      data_store,
       filename = function() {
         file_base <- if (!is.null(data_store$file_info)) {
           tools::file_path_sans_ext(data_store$file_info$name)
@@ -3468,7 +3469,8 @@ mod_review_results_server <- function(id, data_store) {
       showNotification("Script copied", type = "message", duration = 2)
     })
 
-    output$download_replay_script <- downloadHandler(
+    output$download_replay_script <- review_download_handler(
+      data_store,
       filename = function() {
         file_base <- if (!is.null(data_store$file_info) && !is.null(data_store$file_info$name)) {
           tools::file_path_sans_ext(data_store$file_info$name)
@@ -3483,7 +3485,8 @@ mod_review_results_server <- function(id, data_store) {
     )
 
     # Export Functionality
-    output$download_curated <- downloadHandler(
+    output$download_curated <- review_download_handler(
+      data_store,
       filename = function() {
         # Generate filename with timestamp
         file_base <- if (!is.null(data_store$file_info)) {
@@ -3495,7 +3498,6 @@ mod_review_results_server <- function(id, data_store) {
       },
       content = function(file) {
         req(data_store$resolution_state, data_store$consensus_summary)
-        check_project_review(data_store)
 
         # Validate curated data size before export
         tryCatch(
@@ -4029,7 +4031,8 @@ mod_review_results_server <- function(id, data_store) {
     })
     outputOptions(output, "harmonization_completed", suspendWhenHidden = FALSE)
 
-    output$download_toxval <- downloadHandler(
+    output$download_toxval <- review_download_handler(
+      data_store,
       filename = function() {
         file_base <- if (!is.null(data_store$file_info)) {
           tools::file_path_sans_ext(data_store$file_info$name)
@@ -4040,7 +4043,6 @@ mod_review_results_server <- function(id, data_store) {
       },
       content = function(file) {
         req(data_store$toxval_output)
-        check_project_review(data_store)
         toxval <- refresh_toxval_identity(
           data_store$toxval_output,
           data_store$resolution_state,

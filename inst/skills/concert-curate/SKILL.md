@@ -57,7 +57,7 @@ Wrap `curate_headless()` the same way for a one-off export. For freshness checks
 in_review_project(function(p) concert::run_app(host = "127.0.0.1"))
 ```
 
-Upload the same source, apply the same tags and run curation. The app replays saved decisions against the current evidence. It checks for committed revisions every second. If another reviewer saves first, reload and check the evidence before editing again. An input or tag change requires explicit review. For an intentional update, make a backup and use `accept_changed = TRUE` for that headless run only. Scope checks and evidence drift still apply. The upload limit stays at 50 MiB.
+Upload the same source, apply the same tags and run curation. The app replays saved decisions against the current evidence. It checks for committed revisions every second. If another reviewer saves first, reload and check the evidence before editing again. If the revision changes while Shiny prepares a download, wait for the review to refresh and request the file again. An input or tag change requires explicit review. For an intentional update, make a backup and use `accept_changed = TRUE` for that headless run only. Scope checks and evidence drift still apply. The upload limit stays at 50 MiB.
 
 ### Exchange decisions
 
