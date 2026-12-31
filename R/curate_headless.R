@@ -32,7 +32,9 @@
 #'   are already handled internally by `run_curation_pipeline()`.
 #' @param header_row Integer or NULL. If NULL (default), frontmatter detection
 #'   runs automatically. If an integer, that row number is used as the header
-#'   row (manual override).
+#'   row (manual override). A run of rows such as `1:2` reads a header that
+#'   spans several rows and joins its labels ("Result" over "Min" becomes
+#'   `result_min`). Rows count from the first non-blank row of the sheet.
 #' @param reference_lists Named list of reference data. If NULL (default), the
 #'   package-bundled reference cache is loaded automatically. If provided, must
 #'   contain keys: `stop_words`, `functional_categories`, `block_patterns`,
@@ -180,6 +182,8 @@
 #' @importFrom arrow write_parquet
 #' @param ignored_identifier_cols Retained identifier columns deliberately
 #'   treated as metadata. These columns never supply identity evidence.
+#' @param sheet Character or NULL. Excel worksheet to read. NULL (default) reads
+#'   the first visible sheet. Ignored for CSV files.
 curate_headless <- function(
   input_path,
   output_path,
@@ -223,7 +227,8 @@ curate_headless <- function(
   cache_dir = NULL,
   refresh_cache = FALSE,
   offline = FALSE,
-  strict = FALSE
+  strict = FALSE,
+  sheet = NULL
 ) {
   previous <- options(concert.lookup_session = lookup_session(offline, strict))
   on.exit(options(previous), add = TRUE)
@@ -250,7 +255,8 @@ curate_headless <- function(
       activate_all_references = activate_all_references,
       site_manifest = site_manifest,
       site_alias_map = site_alias_map,
-      ignored_identifier_cols = ignored_identifier_cols
+      ignored_identifier_cols = ignored_identifier_cols,
+      sheet = sheet
     )
     joined_names <- candidate_source_joins(state)
     state <- stage_clean(

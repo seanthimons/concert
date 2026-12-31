@@ -4,15 +4,21 @@
 \alias{safely_read_file}
 \title{Safely read a file with multiple fallback strategies}
 \usage{
-safely_read_file(filepath, file_ext)
+safely_read_file(filepath, file_ext, sheet = NULL)
 }
 \arguments{
 \item{filepath}{Character. Path to the file to read}
 
 \item{file_ext}{Character. File extension (csv, xlsx, xls)}
+
+\item{sheet}{Character or NULL. Excel worksheet to read. NULL reads the first
+visible sheet. Ignored for CSV files.}
 }
 \value{
-A tibble with the raw file contents (no header parsing)
+A tibble with the raw file contents (no header parsing). Excel reads
+carry the sheet name in \code{attr(x, "sheet")} and, for \code{.xlsx}, the merged
+cell ranges in \code{attr(x, "merges")}. Merged cells are not filled here;
+\code{\link[=extract_clean_data]{extract_clean_data()}} does that.
 }
 \description{
 Safely read a file with multiple fallback strategies

@@ -84,9 +84,15 @@ mod_detection_info_server <- function(id, data_store) {
               # Right column
               tags$div(
                 tags$dl(
+                  if (!is.null(det$sheet)) {
+                    tagList(tags$dt("Sheet:"), tags$dd(det$sheet))
+                  },
                   tags$dt("Header Row:"),
                   tags$dd(
-                    tags$span(class = "badge bg-info", det$header_row)
+                    tags$span(
+                      class = "badge bg-info",
+                      paste(range(det$header_rows %||% det$header_row) |> unique(), collapse = " to ")
+                    )
                   ),
 
                   tags$dt(class = "mt-3", "Data Start Row:"),

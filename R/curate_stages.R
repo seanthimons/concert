@@ -25,7 +25,8 @@ stage_ingest <- function(
   activate_all_references = FALSE,
   site_manifest = NULL,
   site_alias_map = NULL,
-  ignored_identifier_cols = character()
+  ignored_identifier_cols = character(),
+  sheet = NULL
 ) {
   if (!file.exists(input_path)) {
     stop(sprintf("curate_headless: file not found: %s", input_path))
@@ -70,7 +71,7 @@ stage_ingest <- function(
   }
 
   message(sprintf("[headless] Reading file: %s", basename(input_path)))
-  raw_df <- safely_read_file(input_path, file_ext)
+  raw_df <- safely_read_file(input_path, file_ext, sheet)
 
   if (!is.null(header_row)) {
     detection <- detect_data_start(raw_df, mode = "manual", manual_row = header_row)
@@ -79,16 +80,13 @@ stage_ingest <- function(
   }
 
   message(sprintf(
-    "[headless] Detection: method=%s, confidence=%.2f, header_row=%d",
+    "[headless] Detection: method=%s, confidence=%.2f, header_row=%s",
     detection$method,
     detection$confidence,
-    detection$header_row
+    script_literal(detection$header_rows)
   ))
 
-  clean_data <- extract_clean_data(raw_df, detection)
-  clean_data <- handle_merged_cells(clean_data)
-  clean_data <- janitor::clean_names(clean_data)
-  clean_data <- janitor::remove_empty(clean_data, which = c("rows", "cols"))
+  clean_data <- extract_ingested_table(raw_df, detection)
   assert_no_source_result_flag(clean_data, "curate_headless input")
 
   site_alias_map_for_export <- build_site_alias_map(site_context_alias_source(site_alias_map, site_manifest))

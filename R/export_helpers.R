@@ -246,6 +246,15 @@ build_export_sheets <- function(
     )
   )
 
+  if (!is.null(detection$sheet)) {
+    config_sheet <- dplyr::bind_rows(config_sheet, tibble::tibble(key = "sheet", value = detection$sheet))
+  }
+  if (length(detection$header_rows) > 1) {
+    config_sheet <- dplyr::bind_rows(
+      config_sheet,
+      tibble::tibble(key = "header_rows", value = paste(detection$header_rows, collapse = ","))
+    )
+  }
   if (!is.null(baseline_diff_rows)) {
     config_sheet <- dplyr::bind_rows(
       config_sheet,

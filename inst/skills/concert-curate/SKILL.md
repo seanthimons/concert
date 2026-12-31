@@ -67,7 +67,7 @@ Inside `in_review_project(function(p) { ... })`, set `previous` to the trusted p
 
 ```r
 s <- previous$state
-v <- store$project_checkpoint(p, store$project_view(p), input_path, s$tag_map)
+v <- store$project_checkpoint(p, store$project_view(p), input_path, s$tag_map, sheet = s$detection$sheet)
 if (!is.null(flags)) v <- store$import_project_flags(p, v, s, flags)
 v <- store$import_project_decisions(p, v, s$identity_decision_input, ledger)
 store$export_project_decisions(p, fresh_jsonl_path)

@@ -589,6 +589,115 @@ test_that("column tags and selection persist across a detection-mode switch that
   expect_match(html, '<option value="Result" selected>', fixed = TRUE)
 })
 
+test_that("tags for columns that no longer exist are dropped on a detection-mode switch", {
+  store <- create_test_store()
+  resets <- 0L
+  reset <- function() resets <<- resets + 1L
+  shiny::testServer(mod_file_upload_server, args = list(data_store = store, reset_all_downstream = reset), {
+    upload_csv(session, write_frontmatter_csv())
+    store$column_tags <- list(chemical_name = "Name", cas_number = "CASRN")
+    store$numeric_tags <- list(result = "Result")
+    store$metadata_tags <- list(result = "Media")
+    store$study_type_tags <- list(result = "Study Type")
+    store$ignored_identifier_cols <- "cas_number"
+
+    session$setInputs(detection_mode = "manual", manual_header_row = 1L)
+    tagged <- c(
+      names(store$column_tags),
+      names(store$numeric_tags),
+      names(store$metadata_tags),
+      names(store$study_type_tags),
+      store$ignored_identifier_cols
+    )
+    expect_setequal(setdiff(tagged, names(store$clean)), character())
+    expect_null(store$column_tags)
+    expect_gt(resets, 0L)
+  })
+})
+
+test_that("a table change waits for confirmation when results would be lost", {
+  store <- create_test_store()
+  shiny::testServer(mod_file_upload_server, args = list(data_store = store, reset_all_downstream = function() {}), {
+    upload_csv(session, write_frontmatter_csv())
+    before <- store$clean
+    store$cleaned_data <- before
+
+    session$setInputs(detection_mode = "manual", manual_header_row = 1L)
+    expect_identical(store$clean, before)
+    session$setInputs(cancel_table = 1L)
+    expect_identical(store$clean, before)
+
+    session$setInputs(manual_header_row = 2L)
+    session$setInputs(manual_header_row = 1L)
+    session$setInputs(confirm_table = 1L)
+    expect_equal(store$detection$header_row, 1L)
+    expect_false("chemical_name" %in% names(store$clean))
+  })
+})
+
+upload_workbook <- function(session, path) {
+  session$setInputs(detection_mode = "auto")
+  file <- data.frame(name = basename(path), size = file.info(path)$size, type = "", datapath = path)
+  suppressWarnings(session$setInputs(file_upload = file))
+}
+
+test_that("choosing a sheet loads it, re-runs detection and keeps matching tags", {
+  store <- create_test_store()
+  shiny::testServer(mod_file_upload_server, args = list(data_store = store, reset_all_downstream = function() {}), {
+    upload_workbook(session, test_path("fixtures", "merged_cells.xlsx"))
+    expect_equal(store$detection$sheet, "Site A")
+    expect_match(output$sheet_picker$html, "Archive (hidden)", fixed = TRUE)
+    expect_match(output$file_info$html, "Site A", fixed = TRUE)
+    store$column_tags <- list(chemical = "Name", casrn = "CASRN")
+
+    session$setInputs(sheet = "Site B")
+    expect_equal(store$clean$chemical, c("Benzene", "Toluene"))
+    expect_equal(store$detection$header_rows, 1:2)
+    expect_equal(store$column_tags, list(chemical = "Name", casrn = "CASRN"))
+    expect_match(output$file_info$html, "Site B", fixed = TRUE)
+
+    session$setInputs(sheet = "Report")
+    expect_equal(store$detection$header_rows, 3L)
+    expect_equal(names(store$clean), c("chemical", "casrn", "value", "units", "site"))
+
+    # A header of several rows can be set by hand
+    session$setInputs(sheet = "Site A")
+    session$setInputs(detection_mode = "manual", manual_header_row = 1L, manual_header_depth = 2L)
+    expect_equal(store$detection$header_rows, 1:2)
+    expect_equal(store$detection$method, "manual")
+  })
+})
+
+test_that("changing the header of a restored session keeps its sheet and stays manual", {
+  config <- tibble::tibble(key = c("header_row", "sheet"), value = c("1", "Site B"))
+  raw <- tibble::tibble(chemical = c("Lead", "Zinc", "Tin"), value = c("1", "2", "3"))
+  store <- create_test_store()
+  shiny::testServer(mod_file_upload_server, args = list(data_store = store, reset_all_downstream = function() {}), {
+    session$setInputs(detection_mode = "auto")
+    restored <- hydrate_session_state(list(raw_data = raw, config = config))$state
+    for (field in c("raw", "clean", "detection")) {
+      store[[field]] <- restored[[field]]
+    }
+    expect_equal(store$detection$sheet, "Site B")
+    session$setInputs(detection_mode = "manual", manual_header_row = 1L, manual_header_depth = 1L)
+    expect_equal(store$detection$method, "manual")
+    expect_equal(store$detection$sheet, "Site B")
+  })
+})
+
+test_that("a workbook with one sheet shows no sheet selector", {
+  skip_if_not_installed("writexl")
+  path <- tempfile(fileext = ".xlsx")
+  on.exit(unlink(path))
+  writexl::write_xlsx(data.frame(chemical = c("Lead", "Zinc"), casrn = c("7439-92-1", "7440-66-6"), value = 1:2), path)
+  store <- create_test_store()
+  shiny::testServer(mod_file_upload_server, args = list(data_store = store, reset_all_downstream = function() {}), {
+    upload_workbook(session, path)
+    expect_equal(store$clean$chemical, c("Lead", "Zinc"))
+    expect_error(output$sheet_picker, class = "shiny.silent.error")
+  })
+})
+
 # Clean/audit tables run in server mode so only the visible page reaches the
 # browser. Before this change the whole cleaned table (19.6 MB at 50k rows)
 # was sent to the client.

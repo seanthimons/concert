@@ -16,6 +16,7 @@ restore_project_review <- function(store, refresh = FALSE) {
       input_path = store$file_info$datapath,
       file_info = store$file_info,
       clean_data = store$clean,
+      detection = store$detection,
       tag_map = project_tag_map(store),
       merged_chemical_tags = store$column_tags,
       resolution_state = store$script_baseline_state,

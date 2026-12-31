@@ -15,5 +15,7 @@ extract_clean_data(raw_df, detection)
 Cleaned data frame with proper headers
 }
 \description{
-Extract clean data based on detection results
+Merged ranges recorded by \code{\link[=safely_read_file]{safely_read_file()}} are resolved here: a label
+merged across columns names each of them, labels stacked over a column are
+joined, and a value merged down a column is repeated on each row it covers.
 }

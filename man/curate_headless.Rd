@@ -47,7 +47,8 @@ curate_headless(
   cache_dir = NULL,
   refresh_cache = FALSE,
   offline = FALSE,
-  strict = FALSE
+  strict = FALSE,
+  sheet = NULL
 )
 }
 \arguments{
@@ -79,7 +80,9 @@ are already handled internally by \code{run_curation_pipeline()}.}
 
 \item{header_row}{Integer or NULL. If NULL (default), frontmatter detection
 runs automatically. If an integer, that row number is used as the header
-row (manual override).}
+row (manual override). A run of rows such as \code{1:2} reads a header that
+spans several rows and joins its labels ("Result" over "Min" becomes
+\code{result_min}). Rows count from the first non-blank row of the sheet.}
 
 \item{reference_lists}{Named list of reference data. If NULL (default), the
 package-bundled reference cache is loaded automatically. If provided, must
@@ -232,6 +235,9 @@ update the user cache without clearing unrelated entries.}
 
 \item{strict}{Block export and completion on failed or unverified searches.
 The resulting \code{concert_verification_error} carries a \code{recovery} table.}
+
+\item{sheet}{Character or NULL. Excel worksheet to read. NULL (default) reads
+the first visible sheet. Ignored for CSV files.}
 }
 \value{
 Invisibly returns a list including \code{recovery}, the outstanding lookups.

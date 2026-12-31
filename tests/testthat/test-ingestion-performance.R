@@ -48,3 +48,13 @@ test_that("100k-row xlsx reads in budget", {
   writexl::write_xlsx(ingestion_benchmark_data(1e5), xlsx)
   expect_faster_than(read_excel_robust(xlsx), 30)
 })
+
+test_that("sheet and merge lookup stay cheap on a large sheet", {
+  skip_on_cran()
+  # A 70 MB worksheet with no merges; the whole read takes a few seconds
+  path <- test_path("..", "..", "data", "uat", "sswqs.xlsx")
+  skip_if_not(file.exists(path), "UAT data not shipped with the built package")
+  expect_faster_than(info <- excel_sheet_info(path), 5)
+  expect_faster_than(refs <- read_merge_refs(path, info$part[[1]]), 10)
+  expect_length(refs, 0)
+})
