@@ -1,23 +1,7 @@
 
 
 
-## concert 0.7.8 (2026-12-31)
-
-#### CI
-
-- release on push only when commits since the last tag ship a change
-  (#230)
-  ([cc232d6](https://github.com/seanthimons/concert/tree/cc232d6ce43deec99d1b8fdb30dfd91c5b5affcd))
-
-#### Other changes
-
-- bump version to 0.7.8 \[skip ci\]
-  ([c95de8b](https://github.com/seanthimons/concert/tree/c95de8b5c06aa1043eaa50192a0300a8396bcf7b))
-
-Full set of changes:
-[`v0.7.7...v0.7.8`](https://github.com/seanthimons/concert/compare/v0.7.7...v0.7.8)
-
-## concert 0.7.7 (2026-12-31)
+## concert 0.8.0 (2026-12-31)
 
 #### New features
 
@@ -255,11 +239,20 @@ Full set of changes:
 
 #### CI
 
+- release on push only when commits since the last tag ship a change
+  (#230)
+  ([cc232d6](https://github.com/seanthimons/concert/tree/cc232d6ce43deec99d1b8fdb30dfd91c5b5affcd))
+- enforce air formatting and jarl linting
+  ([6c69270](https://github.com/seanthimons/concert/tree/6c692709989d036fa3a80975d798b9024603579e))
 - bump baseline pins to v2.5.0
   ([f0407fc](https://github.com/seanthimons/concert/tree/f0407fc5c7f798e0388e413571a05d7a92164866))
 
 #### Docs
 
+- show how to reproduce the formatting and lint checks (#228)
+  ([d1e9032](https://github.com/seanthimons/concert/tree/d1e9032e3f5e473c85df88e3d2231095d2d19b9c))
+- update NEWS.md for v0.7.8 \[skip ci\]
+  ([3fe8deb](https://github.com/seanthimons/concert/tree/3fe8deba4d68abc90e871e8d9cfc76771d2833c8))
 - update NEWS.md for v0.7.7 \[skip ci\]
   ([59ea552](https://github.com/seanthimons/concert/tree/59ea5522064d7dfce2973e37b7c36af1c93b9537))
 - record the existing Shiny reset after CAS extraction (#119)
@@ -309,15 +302,29 @@ Full set of changes:
 - show verified DuckDB publication and executable review queries (#185)
   ([7d654e8](https://github.com/seanthimons/concert/tree/7d654e83572aac559b379f3e5f872fe1b0f23913))
 
+#### Style
+
+- preserve subclass handling and repeated labels under lint checks
+  (#228)
+  ([ec16ad6](https://github.com/seanthimons/concert/tree/ec16ad68cd9dc6cf6dd31563b423e5c69e3ab340))
+- reconcile formatting with local reviews and WQX replay (#228)
+  ([5246fd7](https://github.com/seanthimons/concert/tree/5246fd7b5e3edf93e8438d12a0004a1e2aac952e))
+- format with air and apply jarl fixes
+  ([8eb217b](https://github.com/seanthimons/concert/tree/8eb217bd6683641f29b835edb0a482d4814634bc))
+
 #### Other changes
 
+- bump version to 0.8.0 \[skip ci\]
+  ([ac061a9](https://github.com/seanthimons/concert/tree/ac061a940cdb352189a3a3bc7035cbfc01a256ea))
+- bump version to 0.7.8 \[skip ci\]
+  ([c95de8b](https://github.com/seanthimons/concert/tree/c95de8b5c06aa1043eaa50192a0300a8396bcf7b))
 - bump version to 0.7.7 \[skip ci\]
   ([76665db](https://github.com/seanthimons/concert/tree/76665dbc003c4a761a586ca53b5407853ba65f38))
 - integrate current curation and review helpers (#195)
   ([81f2218](https://github.com/seanthimons/concert/tree/81f22182dc7d9320a489c98f945b9ca856928afb))
 
 Full set of changes:
-[`v0.7.6...v0.7.7`](https://github.com/seanthimons/concert/compare/v0.7.6...v0.7.7)
+[`v0.7.6...v0.8.0`](https://github.com/seanthimons/concert/compare/v0.7.6...v0.8.0)
 
 ## concert 0.7.6 (2026-12-29)
 
