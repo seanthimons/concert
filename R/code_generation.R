@@ -1122,26 +1122,32 @@ apply_review_override_function <- function(resolution_state, review_overrides) {
 #' @return Updated resolution state.
 #' @export
 apply_review_overrides <- function(resolution_state, review_overrides = NULL) {
-  sync_wqx_consensus_name(replay_review_overrides(resolution_state, review_overrides))
-}
-
-# Replay scripts carry wqx_override_name but not consensus_name, which
-# reviewed_wqx_rows() and the ToxVal mapper read (#195).
-sync_wqx_consensus_name <- function(df) {
-  if (!all(c("consensus_status", "wqx_override_name") %in% names(df))) return(df)
-  rows <- which(df$consensus_status %in% "wqx" & !is.na(df$wqx_override_name) & nzchar(df$wqx_override_name))
-  if (length(rows)) {
-    if (!"consensus_name" %in% names(df)) df$consensus_name <- NA_character_
-    df$consensus_name[rows] <- df$wqx_override_name[rows]
-  }
-  df
-}
-
-replay_review_overrides <- function(resolution_state, review_overrides = NULL) {
   if (!review_overrides_present(review_overrides)) {
     return(resolution_state)
   }
 
+  updated <- replay_review_overrides(resolution_state, review_overrides)
+  if (!all(c("consensus_status", "wqx_override_name") %in% names(updated))) {
+    return(updated)
+  }
+
+  # Replay scripts carry the WQX pick separately. Leave existing names alone
+  # when the replay only edits another field or another row.
+  changed <- changed_cell_mask(resolution_state, updated, "wqx_override_name") |
+    changed_cell_mask(resolution_state, updated, "consensus_status")
+  pick <- updated$wqx_override_name
+  rows <- which(changed & updated$consensus_status %in% "wqx" & !is.na(pick))
+  rows <- rows[nzchar(trimws(pick[rows]))]
+  if (length(rows)) {
+    if (!"consensus_name" %in% names(updated)) {
+      updated$consensus_name <- NA_character_
+    }
+    updated$consensus_name[rows] <- pick[rows]
+  }
+  updated
+}
+
+replay_review_overrides <- function(resolution_state, review_overrides) {
   if (is.function(review_overrides)) {
     return(apply_review_override_function(resolution_state, review_overrides))
   }

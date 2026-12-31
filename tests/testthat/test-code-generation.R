@@ -254,9 +254,11 @@ test_that("generate_concert_script emits content-matched rows_update tables", {
 
 test_that("build_review_overrides returns NULL for no-change sessions", {
   baseline <- init_resolution_state(tibble::tibble(
-    consensus_status = "agree",
-    consensus_dtxsid = "DTXSID1",
-    consensus_source = "consensus"
+    consensus_status = c("agree", "wqx"),
+    consensus_dtxsid = c("DTXSID1", NA_character_),
+    consensus_source = c("consensus", "manual_wqx"),
+    consensus_name = c("Lead", "Original"),
+    wqx_override_name = c(NA_character_, "pH")
   ))
 
   expect_null(build_review_overrides(baseline, baseline))
@@ -1246,8 +1248,41 @@ test_that("generate_concert_script embeds non-default desalt workflows", {
 })
 
 test_that("replayed manual WQX override carries the name into consensus_name", {
-  df <- tibble::tibble(consensus_status = c("wqx", "agree"), consensus_name = c("Old", "Lead"),
-    wqx_override_name = c(NA_character_, NA_character_))
+  df <- tibble::tibble(
+    consensus_status = c("wqx", "agree", "wqx"),
+    consensus_name = c("Old", "Lead", "Retain"),
+    wqx_override_name = c(NA_character_, NA_character_, "Existing")
+  )
   replayed <- apply_review_overrides(df, data.frame(row = 1L, column = "wqx_override_name", value = "pH"))
-  expect_equal(replayed$consensus_name, c("pH", "Lead"))
+  expect_equal(replayed$consensus_name, c("pH", "Lead", "Retain"))
+  note <- data.frame(row = 2L, column = "review_note", value = "Checked")
+  expect_identical(apply_review_overrides(df, note)$consensus_name, df$consensus_name)
+})
+
+test_that("only nonblank picks on WQX rows populate a missing consensus name", {
+  baseline <- tibble::tibble(consensus_status = c("wqx", "agree", "wqx", "wqx"))
+  edits <- data.frame(row = 1:4, column = "wqx_override_name", value = c("pH", "Lead", "  ", NA_character_))
+  replayed <- apply_review_overrides(baseline, edits)
+  expect_identical(replayed$consensus_name, c("pH", NA_character_, NA_character_, NA_character_))
+})
+
+test_that("generated WQX replay updates only the rows whose pick changed", {
+  baseline <- init_resolution_state(tibble::tibble(
+    chemical = c("Acidity", "Solids", "Lead", "Clarity"),
+    consensus_status = c("wqx", "wqx", "agree", "error"),
+    consensus_name = c("Original", "Retain", "Lead", NA_character_),
+    wqx_override_name = c(NA_character_, "Existing", NA_character_, "Turbidity")
+  ))
+  final <- baseline
+  final$wqx_override_name[1] <- "pH"
+  final$consensus_status[4] <- "wqx"
+  spec <- build_review_overrides(baseline, final, tag_map = list(chemical = "Name"))
+  script <- new.env(parent = globalenv())
+  eval(parse(text = review_overrides_function_literal(spec)), envir = script)
+
+  reordered <- baseline[c(4, 2, 1, 3), ]
+  for (overrides in list(spec, script$apply_review_overrides)) {
+    replayed <- apply_review_overrides(reordered, overrides)
+    expect_identical(replayed$consensus_name, c("Turbidity", "Retain", "pH", "Lead"))
+  }
 })
