@@ -221,3 +221,68 @@ test_that("recorded PubChem evidence is part of a worker request and its recover
   options(concert.pubchem_evidence = list(Unknownone = new.env()))
   expect_error(prepare_curation_job(store), "plain")
 })
+
+test_that("a timed-out synonym never discards confirmed PubChem CIDs or a sibling link", {
+  root <- withr::local_tempdir()
+  queries <- character()
+  ids <- list()
+  run <- function() {
+    checkpoint_run(
+      root,
+      add_pubchem_candidates(
+        tibble::tibble(name = "Synthetic name", consensus_status = "error", consensus_dtxsid = NA_character_),
+        "name",
+        search_fn = function(query, ...) {
+          queries <<- c(queries, query)
+          tibble::tibble(cid = c(10L, 11L))
+        },
+        synonyms_fn = function(cid, ...) {
+          ids <<- c(ids, list(cid))
+          if (length(ids) == 1L) {
+            cid <- cid[1L]
+          }
+          tibble::tibble(cid = cid, synonym = paste0("DTXSID", cid))
+        }
+      )
+    )
+  }
+  expect_identical(run()$value$pubchem_lookup_status, "synonyms_error")
+  second <- run()$value
+  expect_identical(second$pubchem_dtxsid_candidates, "10:DTXSID10; 11:DTXSID11")
+  expect_identical(queries, "Synthetic name")
+  expect_identical(ids, list(10:11, 11L))
+  expect_identical(run()$value, second)
+})
+
+test_that("a failed parent transformation retries without resolving the same structure again", {
+  root <- withr::local_tempdir()
+  requests <- list()
+  transformations <- 0L
+  lookup <- function(ids) {
+    requests <<- c(requests, list(ids))
+    tibble::tibble(dtxsid = ids, smiles = "CCO.Cl", name = "A", casrn = NA_character_)
+  }
+  standardize <- function(smiles, workflow) {
+    transformations <<- transformations + 1L
+    if (transformations == 1L) {
+      stop("timeout")
+    }
+    list(list(sid = "DTXSID90000009", smiles = "CCO"))
+  }
+  ids <- paste0("DTXSID9000000", 1:3)
+  run <- function() {
+    checkpoint_run(
+      root,
+      add_structure_parents(
+        tibble::tibble(consensus_dtxsid = ids),
+        workflows = "ms-ready",
+        lookup_fn = lookup,
+        stdize_fn = standardize
+      )
+    )
+  }
+  expect_identical(run()$value$data$parent_status_ms_ready, rep("error", 3L))
+  expect_identical(run()$value$data$parent_status_ms_ready, rep("parent", 3L))
+  expect_identical(requests, list(ids[1:2], ids[3L]))
+  expect_identical(transformations, 2L)
+})

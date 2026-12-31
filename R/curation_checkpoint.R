@@ -86,6 +86,10 @@ checkpoint_groups <- function(keys) {
   split(keys, ceiling(seq_along(keys) / width))
 }
 
+checkpoint_batch_size <- function(maximum) {
+  min(maximum, getOption("concert.curation_checkpoint")$width %||% maximum)
+}
+
 open_curation_checkpoint <- function(
   signature,
   nrows,
