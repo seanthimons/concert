@@ -565,6 +565,18 @@ test_that("a NULL unit map is fine when no unit conversion runs", {
   expect_equal(nrow(result$toxval_output), 1)
 })
 
+test_that("ToxVal mapping respects subclass extraction even when rows are already in order", {
+  curated <- as.data.frame(curated_fixture)
+  class(curated) <- c("curated_source", "data.frame")
+  testthat::local_mocked_s3_method("[", "curated_source", function(x, i, j, ..., drop = FALSE) {
+    class(x) <- "data.frame"
+    x$name <- paste("Extracted", x$name)
+    x[i, , drop = drop]
+  })
+  mapped <- map_to_toxval_schema(curated, harmonized_fixture)
+  expect_identical(mapped$name, paste("Extracted", curated_fixture$name))
+})
+
 test_that("ToxVal mapping meets the time budget for distinct measurement rows", {
   skip_on_cran()
   n <- 12000L

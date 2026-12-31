@@ -66,6 +66,15 @@ testthat::test_that("ordered blocks reproduce all ordinary workbook entries, inc
   testthat::expect_identical(readxl::read_excel(fast, range = "AA45002:AA45002", col_names = "value")[[1]], "last")
 })
 
+testthat::test_that("only plain data frames and tibbles use the parallel writer", {
+  sheets <- workbook_fixture()
+  testthat::expect_true(streamable_workbook(sheets))
+  sheets$IDs <- tibble::as_tibble(sheets$IDs)
+  testthat::expect_true(streamable_workbook(sheets))
+  class(sheets$IDs) <- c("custom_sheet", class(sheets$IDs))
+  testthat::expect_false(streamable_workbook(sheets))
+})
+
 testthat::test_that("special values late in a sheet fall back without changing the workbook", {
   root <- withr::local_tempdir()
   data <- workbook_fixture()

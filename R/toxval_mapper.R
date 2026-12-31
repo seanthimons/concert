@@ -81,9 +81,11 @@ map_to_toxval_schema <- function(
     stop("map_to_toxval_schema: harmonized_data$orig_row_id contains invalid row indexes.")
   }
 
+  # Subclasses can implement their own row extraction.
+  classes <- class(curated_data)
   row_data <- if (
     identical(row_idx, seq_len(nrow(curated_data))) &&
-      (identical(class(curated_data), "data.frame") || identical(class(curated_data), c("tbl_df", "tbl", "data.frame")))
+      (identical(classes, "data.frame") || identical(classes, c("tbl_df", "tbl", "data.frame")))
   ) {
     curated_data
   } else {
