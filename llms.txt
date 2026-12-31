@@ -666,6 +666,12 @@ devtools::load_all()
 After deliberately changing dependencies, run `renv::snapshot()` and
 commit `renv.lock`. `renv::status()` checks for drift.
 
+Pull requests run `air format --check .` and `jarl check .`. To
+reproduce these checks locally, use the versions pinned in the
+[pre-commit
+configuration](https://seanthimons.github.io/concert/.pre-commit-config.yaml).
+Run `air format` on the files you edited before committing.
+
 Routine CI runs the locked review and module-rendering tests on Windows
 with R 4.6.1 and the dependencies in `renv.lock`, plus commit and secret
 checks. The Linux, Windows, and macOS package-check matrix runs only
