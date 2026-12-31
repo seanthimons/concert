@@ -254,7 +254,7 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
             prior_decisions <- data_store$identity_decisions %||% list()
             if (!is.null(data_store$project)) {
               # Replay one authoritative history on the new automated baseline.
-              prior_baseline <- prior_state <- data_store$project_view <- NULL
+              prior_baseline <- prior_state <- NULL
               prior_decisions <- list()
             }
             prior_flags <- list()
@@ -344,10 +344,26 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
               notify_user(degraded, type = "warning", duration = NULL)
             }
 
-            # Store results
-            data_store$consensus_data <- pipeline_result$results
-            data_store$source_identifier_evidence <- pipeline_result$source_identifier_evidence
-            data_store$identifier_diagnostics <- pipeline_result$identifier_diagnostics
+            # Keep both the displayed review and its project view intact until
+            # enrichment, replay and the final freshness check have succeeded.
+            candidate <- new.env(parent = emptyenv())
+            inputs <- c(
+              "project",
+              "file_info",
+              "clean",
+              "column_tags",
+              "numeric_tags",
+              "metadata_tags",
+              "study_type_tags"
+            )
+            for (key in inputs) {
+              candidate[[key]] <- data_store[[key]]
+            }
+            candidate$enrichment_cache <- data_store$enrichment_cache
+            candidate$enrichment_failed <- character()
+            candidate$consensus_data <- pipeline_result$results
+            candidate$source_identifier_evidence <- pipeline_result$source_identifier_evidence
+            candidate$identifier_diagnostics <- pipeline_result$identifier_diagnostics
             synonym_diagnostics <- pipeline_result$synonym_diagnostics
             if (!is.null(synonym_diagnostics) && nrow(synonym_diagnostics) > 0) {
               notify_user(
@@ -356,20 +372,20 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
                 duration = NULL
               )
             }
-            data_store$consensus_summary <- pipeline_result$consensus_summary
-            data_store$resolution_state <- pipeline_result$results
-            data_store$dtxsid_cols <- find_dtxsid_cols(pipeline_result$results)
-            data_store$priority_order <- data_store$dtxsid_cols
-            data_store$review_visible_cols <- NULL
+            candidate$consensus_summary <- pipeline_result$consensus_summary
+            candidate$resolution_state <- pipeline_result$results
+            candidate$dtxsid_cols <- find_dtxsid_cols(pipeline_result$results)
+            candidate$priority_order <- candidate$dtxsid_cols
+            candidate$review_visible_cols <- NULL
 
             # Store in curation_results for backward compatibility with Review tab
-            data_store$curation_results <- pipeline_result$results
+            candidate$curation_results <- pipeline_result$results
 
             # Generate backward-compatible report from new summaries
-            data_store$curation_report <- list(
+            candidate$curation_report <- list(
               total_rows = nrow(pipeline_result$results),
-              cas_columns = sum(data_store$column_tags == "CASRN"),
-              name_columns = sum(data_store$column_tags == "Name"),
+              cas_columns = sum(candidate$column_tags == "CASRN"),
+              name_columns = sum(candidate$column_tags == "Name"),
               cas_validated = pipeline_result$search_summary$n_cas_valid,
               cas_invalid = pipeline_result$dedup_summary$n_cas - pipeline_result$search_summary$n_cas_valid,
               names_exact_match = pipeline_result$search_summary$n_exact,
@@ -377,14 +393,12 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
               names_no_match = pipeline_result$search_summary$n_miss
             )
 
-            data_store$curation_status <- "completed"
-
             # --- Enrichment: auto-trigger after curation ---
             tryCatch(
               {
                 all_unique_dtxsids <- collect_candidate_dtxsids(
-                  data_store$resolution_state,
-                  data_store$dtxsid_cols
+                  candidate$resolution_state,
+                  candidate$dtxsid_cols
                 )
 
                 if (length(all_unique_dtxsids) > 0) {
@@ -397,17 +411,17 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
                 }
 
                 postprocess_result <- postprocess_curation_candidates(
-                  resolution_state = data_store$resolution_state,
-                  column_tags = data_store$column_tags,
-                  dtxsid_cols = data_store$dtxsid_cols,
-                  enrichment_cache = data_store$enrichment_cache,
+                  resolution_state = candidate$resolution_state,
+                  column_tags = candidate$column_tags,
+                  dtxsid_cols = candidate$dtxsid_cols,
+                  enrichment_cache = candidate$enrichment_cache,
                   synonym_queries = attr(pipeline_result, "synonym_queries")
                 )
 
-                data_store$resolution_state <- postprocess_result$resolution_state
-                data_store$enrichment_cache <- postprocess_result$enrichment_cache
-                data_store$enrichment_failed <- postprocess_result$enrichment_failed
-                data_store$consensus_summary <- postprocess_result$consensus_summary
+                candidate$resolution_state <- postprocess_result$resolution_state
+                candidate$enrichment_cache <- postprocess_result$enrichment_cache
+                candidate$enrichment_failed <- postprocess_result$enrichment_failed
+                candidate$consensus_summary <- postprocess_result$consensus_summary
 
                 if (postprocess_result$n_dtxsids > 0) {
                   if (postprocess_result$n_failed > 0) {
@@ -451,7 +465,7 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
               }
             )
 
-            data_store$script_baseline_state <- data_store$resolution_state
+            candidate$script_baseline_state <- candidate$resolution_state
 
             # Re-apply any review corrections captured before the re-run so a
             # deliberate re-curation does not silently discard them. The pure
@@ -459,7 +473,7 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
             # still diffs corrections against it.
             if (review_overrides_present(prior_overrides)) {
               reapplied <- tryCatch(
-                apply_review_overrides(data_store$script_baseline_state, prior_overrides),
+                apply_review_overrides(candidate$script_baseline_state, prior_overrides),
                 error = function(e) {
                   notify_user(
                     paste("Review corrections could not be re-applied:", conditionMessage(e)),
@@ -470,10 +484,10 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
                 }
               )
               if (!is.null(reapplied)) {
-                data_store$resolution_state <- reapplied
-                data_store$consensus_data <- reapplied
-                data_store$curation_results <- reapplied
-                data_store$consensus_summary <- recalc_consensus_summary(reapplied)
+                candidate$resolution_state <- reapplied
+                candidate$consensus_data <- reapplied
+                candidate$curation_results <- reapplied
+                candidate$consensus_summary <- recalc_consensus_summary(reapplied)
                 notify_user(
                   "Re-applied existing review corrections to the new curation results.",
                   type = "message",
@@ -492,7 +506,7 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
             }
 
             for (record in prior_flags) {
-              row <- tryCatch(gui_identity_row(data_store$resolution_state, record$selector), error = function(e) {
+              row <- tryCatch(gui_identity_row(candidate$resolution_state, record$selector), error = function(e) {
                 notify_user(
                   paste("Source flags could not be re-applied:", conditionMessage(e)),
                   type = "warning",
@@ -502,34 +516,40 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
               })
               if (!is.null(row)) {
                 for (col in names(record$values)) {
-                  if (!col %in% names(data_store$resolution_state)) {
-                    data_store$resolution_state[[col]] <- NA_character_
+                  if (!col %in% names(candidate$resolution_state)) {
+                    candidate$resolution_state[[col]] <- NA_character_
                   }
-                  data_store$resolution_state[[col]][row] <- record$values[[col]]
+                  candidate$resolution_state[[col]][row] <- record$values[[col]]
                 }
               }
             }
-            data_store$consensus_data <- data_store$resolution_state
-            data_store$curation_results <- data_store$resolution_state
+            candidate$consensus_data <- candidate$resolution_state
+            candidate$curation_results <- candidate$resolution_state
 
             if (length(prior_decisions)) {
               scoped <- reapply_curation_identity_decisions(
-                data_store$resolution_state,
+                candidate$resolution_state,
                 prior_baseline,
-                data_store$script_baseline_state,
+                candidate$script_baseline_state,
                 prior_state,
                 prior_decisions
               )
-              data_store$resolution_state <- scoped$resolution_state
-              data_store$consensus_data <- scoped$resolution_state
-              data_store$curation_results <- scoped$resolution_state
-              data_store$consensus_summary <- recalc_consensus_summary(scoped$resolution_state)
+              candidate$resolution_state <- scoped$resolution_state
+              candidate$consensus_data <- scoped$resolution_state
+              candidate$curation_results <- scoped$resolution_state
+              candidate$consensus_summary <- recalc_consensus_summary(scoped$resolution_state)
               for (message in scoped$messages) {
                 notify_user(message, type = "warning", duration = NULL)
               }
             }
 
-            restore_project_review(data_store)
+            restore_project_review(candidate)
+
+            check_project_review(candidate)
+            for (key in setdiff(names(candidate), inputs)) {
+              data_store[[key]] <- candidate[[key]]
+            }
+            data_store$curation_status <- "completed"
 
             # Show tier breakdown notification
             notification_msg <- sprintf(
