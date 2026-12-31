@@ -185,6 +185,8 @@
 <li>Track the file with <code>format = "file"</code>. Use the mapping’s <code>dtxsid</code> for accepted identities and preserve flags and missing IDs.</li>
 </ol>
 <p><code>mapping.csv</code> gives the current result for each curated row. To investigate why an ID was accepted or left blank, start with <code>identity_review.csv</code>. The optional JSON Lines ledger records individual review decisions over time. One row can have several ledger entries, and automatic matches may have none.</p>
+<p>To query a run or compare two runs in SQL, save an <a href="inst/skills/concert-curate/SKILL.html#optional-read-only-duckdb-snapshots">optional read-only DuckDB snapshot</a> at an explicit path. The decision ledger stays unchanged.</p>
+<p>To share review decisions between Shiny and headless runs, use an <a href="inst/skills/concert-curate/SKILL.html#optional-local-review-projects">optional local SQLite project</a>. The guide covers migration from JSONL, verified backups with compressed Parquet archives and the optional parallel Excel writer. Existing workflows keep their current storage unless you opt in.</p>
 <p>See the <a href="vignettes/headless-curation.Rmd#using-concert-with-targets">working example for <code>_targets.R</code></a> and the <a href="vignettes/headless-curation.Rmd#review-evidence-and-accepted-identities">guide to review evidence</a>.</p>
 </div>
 <div class="section level3">
@@ -301,6 +303,7 @@
 <div class="section level3">
 <h3 id="curation-benchmarks">Curation benchmarks<a class="anchor" aria-label="anchor" href="#curation-benchmarks"></a>
 </h3>
+<p>The <a href="docs/benchmarks/session-119/README.html">100k and 1M row comparison</a> covers Shiny rendering, headless processing, SQLite review projects, parallel Excel export, backup sizes and recovery. See the <a href="docs/benchmarks/session-175/README.html">original storage spike</a> for the cache and upload decisions. You can <a href="docs/benchmarks/session-119/methods.html">reproduce the comparison</a> with synthetic data.</p>
 <p>Use a fresh R session with the build under test installed. Pass a Chemical Janitor or Stratum decisions file and a new directory for each measurement. The benchmark writes private review files, measured stage times, first and final review times, and Linux process peak RSS when available. Stages overlap and the parent process measurement excludes separate workers.</p>
 <div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/source.html" class="external-link">source</a></span><span class="op">(</span><span class="st">"scripts/benchmark_curation.R"</span><span class="op">)</span></span>

@@ -326,6 +326,18 @@ investigate why an ID was accepted or left blank, start with
 review decisions over time. One row can have several ledger entries, and
 automatic matches may have none.
 
+To query a run or compare two runs in SQL, save an [optional read-only
+DuckDB
+snapshot](https://seanthimons.github.io/concert/inst/skills/concert-curate/SKILL.html#optional-read-only-duckdb-snapshots)
+at an explicit path. The decision ledger stays unchanged.
+
+To share review decisions between Shiny and headless runs, use an
+[optional local SQLite
+project](https://seanthimons.github.io/concert/inst/skills/concert-curate/SKILL.html#optional-local-review-projects).
+The guide covers migration from JSONL, verified backups with compressed
+Parquet archives and the optional parallel Excel writer. Existing
+workflows keep their current storage unless you opt in.
+
 See the [working example for
 `_targets.R`](https://seanthimons.github.io/concert/vignettes/headless-curation.Rmd#using-concert-with-targets)
 and the [guide to review
@@ -665,6 +677,16 @@ locally for the full regression suite; package archives currently
 exclude `tests/`, so package checks do not run those tests.
 
 ### Curation benchmarks
+
+The [100k and 1M row
+comparison](https://seanthimons.github.io/concert/docs/benchmarks/session-119/README.md)
+covers Shiny rendering, headless processing, SQLite review projects,
+parallel Excel export, backup sizes and recovery. See the [original
+storage
+spike](https://seanthimons.github.io/concert/docs/benchmarks/session-175/README.md)
+for the cache and upload decisions. You can [reproduce the
+comparison](https://seanthimons.github.io/concert/docs/benchmarks/session-119/methods.md)
+with synthetic data.
 
 Use a fresh R session with the build under test installed. Pass a
 Chemical Janitor or Stratum decisions file and a new directory for each
