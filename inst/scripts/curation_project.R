@@ -102,6 +102,7 @@ open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
   }
   if (kind == "cache") {
     attr(con, "concert_lookup_pid") <- Sys.getpid()
+    attr(con, "concert_lookup_path") <- normalizePath(path, mustWork = TRUE)
   }
   ready <- TRUE
   con
@@ -264,6 +265,7 @@ lookup_methods <- function(con, allow_bypass) {
     })
   }
   list(
+    worker = list(path = attr(con, "concert_lookup_path", exact = TRUE), allow_bypass = allow_bypass),
     read_chemical_cache = function(path, queries = NULL, refresh = concert:::.lookup_cache$refresh) {
       access(cache_read(con, path, queries, refresh), list(queried = character(), rows = NULL))
     },
@@ -924,7 +926,14 @@ import_project_flags <- function(project, view, state, row_flags) {
 
 # This is also the Shiny replay path. An unedited Shiny upload already has
 # a complete automated baseline and needs no second postprocessing pass.
-review_project <- function(project, state, accept_changed = FALSE, on_identity_drift = "stop", shiny = FALSE) {
+review_project <- function(
+  project,
+  state,
+  accept_changed = FALSE,
+  on_identity_drift = "stop",
+  shiny = FALSE,
+  prepare = FALSE
+) {
   view <- project_view(project)
   input <- state$input_path
   dispatch <- state$project_dispatch
@@ -961,7 +970,11 @@ review_project <- function(project, state, accept_changed = FALSE, on_identity_d
     }
     if (length(state$unmatched_decisions)) stop("Unmatched project decisions. Review the source scope.")
   }
-  state$project_view <- project_checkpoint(project, view, input, state$tag_map, accept_changed, source)
+  state$project_view <- if (prepare) {
+    view
+  } else {
+    project_checkpoint(project, view, input, state$tag_map, accept_changed, source)
+  }
   if (!is.null(dispatch)) {
     state$project_dispatch$head <- state$project_view$head
   }
@@ -1292,6 +1305,7 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
     }
   }
   binding <- list(
+    worker = project[c("path", "id", "source", "actor")],
     head = function() store_head(project_db(project)),
     source = project$source,
     view = function() project_view(project),
@@ -1303,6 +1317,11 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
       read_search_journal(project_db(project), project_search_key(project, signature), TRUE)
     },
     output_lease = project_output_lease,
+    preview = function(state, refresh) review_project(project, state, shiny = TRUE, prepare = TRUE),
+    confirm = function(view, input, tags, source, detection) {
+      check_head(view)
+      project_checkpoint(project, view, input, tags, isTRUE(accept_changed), source)
+    },
     review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
     review_headless = function(state, drift) review_project(project, state, accept_changed, drift),
     harmonize = function(state, ...) harmonize_project(project, state, ...),

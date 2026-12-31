@@ -13,18 +13,20 @@ project_dispatch <- function(project, input) {
   list(head = project$head(), sha256 = digest::digest(file = input, algo = "sha256"))
 }
 
-restore_project_review <- function(store, refresh = FALSE, dispatch = NULL) {
+restore_project_review <- function(store, refresh = FALSE, dispatch = NULL, prepare = FALSE) {
   if (is.null(store$project)) {
     return(invisible(NULL))
   }
   if (is.null(store$script_baseline_state) || is.null(store$file_info$datapath)) {
     stop("Run curation on the project source before restoring a review.", call. = FALSE)
   }
-  state <- store$project$review(
+  replay <- if (prepare) store$project$preview else store$project$review
+  state <- replay(
     list(
       input_path = store$file_info$datapath,
       project_dispatch = dispatch,
       file_info = store$file_info,
+      detection = store$detection,
       clean_data = store$clean,
       tag_map = project_tag_map(store),
       merged_chemical_tags = store$column_tags,
