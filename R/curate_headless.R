@@ -241,6 +241,8 @@ curate_headless <- function(
       ))
     }
 
+    project <- getOption("concert.local_project")
+    dispatch <- project_dispatch(project, input_path)
     state <- stage_ingest(
       input_path = input_path,
       tag_map = tag_map,
@@ -252,6 +254,7 @@ curate_headless <- function(
       site_alias_map = site_alias_map,
       ignored_identifier_cols = ignored_identifier_cols
     )
+    state$project_dispatch <- dispatch
     joined_names <- candidate_source_joins(state)
     state <- stage_clean(
       state,
@@ -294,7 +297,6 @@ curate_headless <- function(
     )
     recovery <- recovery_queue(state)
     verify_search(recovery, if (write_files) paste0(output_path, ".recovery.csv"))
-    project <- getOption("concert.local_project")
     if (!is.null(project)) {
       project$stamp(state$project_view)
     }

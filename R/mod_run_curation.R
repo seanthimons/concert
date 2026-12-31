@@ -242,6 +242,7 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
             # The cleaning pipeline normally supplies lineage. Direct curation
             # must use the same stable source-row numbering, including for the
             # original-content lookup; preserve IDs already supplied by import.
+            dispatch <- project_dispatch(data_store$project, data_store$file_info$datapath)
             source <- curation_input(data_store)
             original_data <- source$original_data
             input_data <- source$clean_data
@@ -543,7 +544,7 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
               }
             }
 
-            restore_project_review(candidate)
+            restore_project_review(candidate, dispatch = dispatch)
 
             check_project_review(candidate)
             for (key in setdiff(names(candidate), inputs)) {

@@ -1063,6 +1063,7 @@ curate_iterate <- function(
   if (!is.null(project)) {
     check_project_inputs(d)
   }
+  dispatch <- if (!check_lock) project_dispatch(project, d$input_path)
   lock_path <- file.path(out_dir, "run_lock.json")
   # Hashed before the run, so a file that changes while it runs makes the lock stale, not wrong.
   lock <- run_lock(decisions_path, d)
@@ -1131,7 +1132,8 @@ curate_iterate <- function(
     if (wait_for_parents) {
       state$desalt <- FALSE
     }
-    session_review(
+    state$project_dispatch <- dispatch
+    reviewed <- session_review(
       state,
       accept_suggestions = d$accept_suggestions,
       review_picks = d$review_picks,
@@ -1141,6 +1143,10 @@ curate_iterate <- function(
       identity_decisions = d$identity_decisions,
       on_identity_drift = "report"
     )
+    # A first review can commit this run's own source checkpoint. Deferred
+    # PubChem replay must use precisely that revision, even after a later edit.
+    dispatch <<- reviewed$project_dispatch
+    reviewed
   }
 
   published <- NULL

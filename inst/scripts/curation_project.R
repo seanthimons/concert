@@ -922,6 +922,14 @@ import_project_flags <- function(project, view, state, row_flags) {
 review_project <- function(project, state, accept_changed = FALSE, on_identity_drift = "stop", shiny = FALSE) {
   view <- project_view(project)
   input <- state$input_path
+  dispatch <- state$project_dispatch
+  if (
+    !is.null(dispatch) &&
+      (!identical(dispatch$head, view$head) ||
+        !identical(dispatch$sha256, digest::digest(file = input, algo = "sha256")))
+  ) {
+    stop("Stale project or input changed during curation. Re-run against the current source.")
+  }
   source <- state$file_info$name %||% basename(input)
   if (!identical(source, project$source)) {
     stop("Unexpected project source")
@@ -949,6 +957,9 @@ review_project <- function(project, state, accept_changed = FALSE, on_identity_d
     if (length(state$unmatched_decisions)) stop("Unmatched project decisions. Review the source scope.")
   }
   state$project_view <- project_checkpoint(project, view, input, state$tag_map, accept_changed, source)
+  if (!is.null(dispatch)) {
+    state$project_dispatch$head <- state$project_view$head
+  }
   state
 }
 
@@ -1050,7 +1061,11 @@ project_run_name <- function(id) {
 prepare_project_snapshot <- function(project, iteration, lock, decisions, key, run_id = project_request()) {
   name <- project_run_name(run_id)
   view <- iteration$state$project_view
-  if (!identical(view, project_view(project))) {
+  dispatch <- iteration$state$project_dispatch
+  if (
+    !identical(view, project_view(project)) ||
+      (!is.null(dispatch) && !identical(dispatch$head, view$head))
+  ) {
     stop("Stale project revision")
   }
   if (!identical(basename(iteration$state$input_path), project$source)) {
