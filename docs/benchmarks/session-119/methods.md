@@ -136,10 +136,11 @@ the million-row case.
 
 ```bash
 export R_LIBS="$work/candidate:$deps"
+mkdir "$work/storage"
 for rows in 100000 1000000; do
   for step in prepare 1 2 3 edit-1 edit-2 edit-3; do
     Rscript --vanilla scripts/session-benchmark/project-retention.R \
-      "$work/storage-$rows" "$rows" "$step"
+      "$work/storage/$rows" "$rows" "$step"
   done
 done
 ```
@@ -158,6 +159,15 @@ from another connection and replay. They check a retry produces exactly one
 record, leaves the repeated name on row 1,020 alone and preserves the original
 decision history. These timings exclude loading the input checkpoint and
 opening the connections.
+
+Combine all browser visits and project trials into a fresh directory.
+The collector verifies the variant, page sequence, row count, trial number,
+edit target and publication status before emitting the three CSV files.
+
+```bash
+Rscript --vanilla scripts/session-benchmark/project-report.R \
+  "$work/browser-results" "$work/storage" "$work/project-results"
+```
 
 Run the package tests and the installed workflow checks separately.
 

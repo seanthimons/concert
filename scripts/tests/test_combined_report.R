@@ -20,3 +20,41 @@ testthat::test_that("the fivefold target and the cost of storage use separate ma
   testthat::expect_error(summarize_combined_runs(runs[runs$variant != "control", ]))
   testthat::expect_error(summarize_combined_runs(rbind(runs, runs[1, ])))
 })
+
+source("scripts/session-benchmark/project-report.R", local = TRUE)
+
+testthat::test_that("browser timings require three complete visits on the specified backend", {
+  folder <- withr::local_tempdir()
+  file <- file.path(folder, "100000-project.json")
+  page <- function(page) list(page = page, rows = 25L, frame_ms = page + 9.5)
+  visit <- list(delivery_ms = 1200, first = page(0L), pages = lapply(c(1L, 10L, 39L, 2L, 0L), page))
+  result <- list(version = "1.2", rows = 100000L, backend = "project", runs = rep(list(visit), 3L))
+  read <- function(record) {
+    jsonlite::write_json(record, file, auto_unbox = TRUE)
+    read_browser_visits(folder, 100000L, "project")
+  }
+  report <- read(result)
+  testthat::expect_equal(report$first_view_ms, rep(1209.5, 3))
+  testthat::expect_equal(report$page_39_ms, rep(48.5, 3))
+  testthat::expect_error(read(within(result, rows <- NULL)))
+  testthat::expect_error(read(within(result, backend <- "ordinary")))
+  testthat::expect_error(read(within(result, runs <- runs[1:2])))
+  result$runs[[3]]$pages[[5]]$rows <- 24L
+  testthat::expect_error(read(result))
+})
+
+testthat::test_that("a single edit keeps the padded key and a mismatched trial cannot enter the report", {
+  folder <- withr::local_tempdir()
+  trial <- file.path(folder, "100000", "edit-2")
+  dir.create(trial, recursive = TRUE)
+  edit <- data.frame(rows = 100000L, trial = 2L, target = "00000020", decisions = 1L, verified = TRUE)
+  read <- function(record) {
+    utils::write.csv(record, file.path(trial, "results.csv"), row.names = FALSE)
+    read_project_trial(folder, 100000L, 2L, edit = TRUE)
+  }
+  testthat::expect_identical(read(edit), edit)
+  testthat::expect_error(read(within(edit, decisions <- NULL)))
+  testthat::expect_error(read(within(edit, trial <- 1L)))
+  testthat::expect_error(read(within(edit, verified <- FALSE)))
+  testthat::expect_error(read(rbind(edit, edit)))
+})
