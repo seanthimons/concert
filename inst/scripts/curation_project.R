@@ -1156,6 +1156,112 @@ verify_project_sessions <- function(project) {
   }
 }
 
+# Search evidence belongs to a specific input, plan and runtime. It is part
+# of project backup, independent of the disposable cross-project lookup cache.
+# Row zero is a small manifest. Its digest is also the compare-and-swap token.
+read_search_journal <- function(con, key, summary_only = FALSE) {
+  if (!DBI::dbExistsTable(con, "search_journal")) {
+    return(NULL)
+  }
+  sql <- "SELECT seq, payload, checksum FROM search_journal WHERE job=?"
+  rows <- DBI::dbGetQuery(con, paste(sql, if (summary_only) "AND seq=0" else "ORDER BY seq"), params = list(key))
+  if (!nrow(rows)) {
+    return(NULL)
+  }
+  info <- decode_session_section(rows$payload[[1]], rows$checksum[1])
+  if (!identical(rows$seq[1], 0L) || !identical(info$key, key) || !identical(info$version, 1L)) {
+    stop("Invalid search checkpoint")
+  }
+  if (summary_only) {
+    return(info$progress)
+  }
+  if (!identical(rows$seq, seq.int(0L, info$count))) {
+    stop("Incomplete search checkpoint")
+  }
+  batches <- vector("list", info$count)
+  previous <- key
+  for (i in seq_len(info$count)) {
+    part <- decode_session_section(rows$payload[[i + 1L]], rows$checksum[i + 1L])
+    if (!identical(part$previous, previous)) {
+      stop("Search checkpoint order mismatch")
+    }
+    batches[[i]] <- part$batch
+    previous <- rows$checksum[i + 1L]
+  }
+  if (!identical(info$last, previous)) {
+    stop("Search checkpoint checksum mismatch")
+  }
+  list(batches = batches, info = info, token = rows$checksum[1])
+}
+
+project_search_key <- function(project, signature) {
+  digest::digest(list(project$id, project$actor, signature), "sha256")
+}
+
+open_project_search <- function(project, signature, reset = FALSE) {
+  con <- project_db(project)
+  key <- project_search_key(project, signature)
+  sqlite_write(con, {
+    DBI::dbExecute(
+      con,
+      "CREATE TABLE IF NOT EXISTS search_journal (
+      job TEXT NOT NULL, seq INTEGER NOT NULL, payload BLOB NOT NULL, checksum TEXT NOT NULL,
+      PRIMARY KEY(job,seq)
+    ) STRICT, WITHOUT ROWID"
+    )
+    if (reset) {
+      DBI::dbExecute(con, "DELETE FROM search_journal WHERE job=?", params = list(key))
+    }
+    if (!nrow(DBI::dbGetQuery(con, "SELECT 1 FROM search_journal WHERE job=? LIMIT 1", params = list(key)))) {
+      bytes <- encode_session_section(list(version = 1L, key = key, epoch = project_request(), count = 0L, last = key))
+      DBI::dbExecute(
+        con,
+        "INSERT INTO search_journal VALUES(?,0,?,?)",
+        params = list(key, list(bytes), session_digest(bytes))
+      )
+    }
+  })
+  saved <- read_search_journal(con, key)
+  info <- saved$info
+  token <- saved$token
+  append <- function(batch) {
+    con <- project_db(project)
+    body <- encode_session_section(list(previous = info$last, batch = batch))
+    updated <- info
+    updated$count <- info$count + 1L
+    updated$last <- session_digest(body)
+    updated$progress <- batch$progress
+    manifest <- encode_session_section(updated)
+    checksum <- session_digest(manifest)
+    sqlite_write(con, {
+      changed <- DBI::dbExecute(
+        con,
+        "UPDATE search_journal SET payload=?,checksum=? WHERE job=? AND seq=0 AND checksum=?",
+        params = list(list(manifest), checksum, key, token)
+      )
+      if (changed != 1L) {
+        stop("Stale search checkpoint. Resume the latest saved progress.")
+      }
+      DBI::dbExecute(
+        con,
+        "INSERT INTO search_journal VALUES(?,?,?,?)",
+        params = list(key, updated$count, list(body), updated$last)
+      )
+    })
+    info <<- updated
+    token <<- checksum
+  }
+  list(batches = saved$batches, append = append)
+}
+
+verify_project_searches <- function(con) {
+  if (DBI::dbExistsTable(con, "search_journal")) {
+    for (key in DBI::dbGetQuery(con, "SELECT DISTINCT job FROM search_journal")$job) {
+      read_search_journal(con, key)
+    }
+  }
+}
+
 # Keep the output lease on a separate database. It serializes writers to
 # this directory without locking the review ledger during curation. A killed
 # writer releases its lease automatically. Respect the legacy directory guard.
@@ -1192,6 +1298,10 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
     session_index = function() project_session_index(project),
     save_session = function(...) save_project_session(project, ...),
     load_session = function(...) load_project_session(project, ...),
+    open_search = function(signature, reset = FALSE) open_project_search(project, signature, reset),
+    search_progress = function(signature) {
+      read_search_journal(project_db(project), project_search_key(project, signature), TRUE)
+    },
     output_lease = project_output_lease,
     review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
     review_headless = function(state, drift) review_project(project, state, accept_changed, drift),
@@ -1324,6 +1434,7 @@ verify_project_backup_files <- function(database, directory, original, source, i
   p <- list(db = con, path = directory, source = source, id = id, pid = Sys.getpid())
   view <- project_view(p)
   verify_project_sessions(p)
+  verify_project_searches(con)
   config <- jsonlite::parse_json(view$head$settings)
   if (!identical(config$id, id) || !identical(config$source, source)) {
     stop("Unexpected backup project")

@@ -5,17 +5,40 @@ chemical_cache_path <- function(source, context = NULL) {
   if (isTRUE(root)) {
     root <- tools::R_user_dir("concert", "cache")
   }
-  if (identical(root, FALSE)) {
+  private <- identical(root, FALSE)
+  if (private && is.null(getOption("concert.curation_checkpoint"))) {
     return(NULL)
   }
   if (is.null(context)) {
     key <- switch(source, pubchem = "pubchem_burl", resolver = , structure_parents = "chemi_burl", "ctx_burl")
     context <- getOption(paste0("ComptoxR.", key), Sys.getenv(key))
   }
-  file.path(root, "chemicals-v1", paste0(source, "-", digest::digest(context), ".rds"))
+  name <- paste0(source, "-", digest::digest(context), ".rds")
+  if (private) {
+    return(structure(name, private = TRUE))
+  }
+  file.path(root, "chemicals-v1", name)
 }
 
 read_chemical_cache <- function(path, queries = NULL, refresh = .lookup_cache$refresh) {
+  if (is.null(path) || is.null(queries) || is.null(getOption("concert.curation_checkpoint"))) {
+    return(read_shared_chemicals(path, queries, refresh))
+  }
+  source <- basename(path)
+  saved <- checkpoint_read(source, queries)
+  shared <- read_shared_chemicals(path, setdiff(queries, saved$queried), refresh)
+  if (length(shared$queried)) {
+    checkpoint_answers(source, shared$queried, shared$rows)
+    saved$queried <- c(saved$queried, shared$queried)
+    if (NROW(shared$rows)) saved$rows <- bind_lookup_rows(saved$rows, shared$rows)
+  }
+  saved
+}
+
+read_shared_chemicals <- function(path, queries, refresh) {
+  if (isTRUE(attr(path, "private"))) {
+    return(list(queried = character(), rows = NULL))
+  }
   store <- getOption("concert.lookup_store")
   if (!is.null(store)) {
     return(store$read_chemical_cache(path, queries, refresh))
@@ -43,6 +66,12 @@ read_chemical_cache <- function(path, queries = NULL, refresh = .lookup_cache$re
 # Merge just this response under a short writer lock. A busy or read-only
 # cache must never prevent a search. Readers see only completed checkpoints.
 checkpoint_chemicals <- function(path, queried, rows, invalidate = character()) {
+  if (!is.null(path)) {
+    checkpoint_answers(basename(path), queried, rows)
+  }
+  if (isTRUE(attr(path, "private"))) {
+    return(invisible(NULL))
+  }
   store <- getOption("concert.lookup_store")
   if (!is.null(store)) {
     return(store$checkpoint_chemicals(path, queried, rows, invalidate))
@@ -70,7 +99,7 @@ checkpoint_chemicals <- function(path, queried, rows, invalidate = character()) 
         return(invisible(NULL))
       }
       on.exit(unlink(lock, recursive = TRUE), add = TRUE)
-      old <- read_chemical_cache(path)
+      old <- read_shared_chemicals(path, NULL, FALSE)
       if (length(invalidate)) {
         if (!any(old$queried %in% invalidate)) {
           return(invisible(NULL))

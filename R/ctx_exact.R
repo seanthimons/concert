@@ -29,6 +29,9 @@ ctx_cached_names <- function(values, label) {
   if (!is.finite(limit) || limit < 1 || limit != floor(limit)) {
     stop("Invalid CTX batch limit.")
   }
+  if (!is.null(getOption("concert.curation_checkpoint"))) {
+    limit <- min(limit, checkpoint_width())
+  }
   fetch <- if (length(values) > limit) {
     function(query) ctx_batch_post(query, limit)
   } else {
@@ -150,7 +153,21 @@ ctx_batch_post <- function(query, limit) {
     if (any(status == 401L)) {
       stop("CompTox rejected the exact search credentials.")
     }
-    results[window] <- Map(ctx_batch_rows, responses, chunks[window])
+    results[window] <- Map(
+      function(response, keys) {
+        decoded <- ctx_batch_rows(response, keys)
+        # Commit each validated echo (including explicit null-ID misses)
+        # before decoding the next response. Omitted echoes remain retryable.
+        if (NROW(decoded) && !is.null(getOption("concert.curation_checkpoint"))) {
+          part <- decoded
+          part$.query <- part$searchValue
+          checkpoint_answers(basename(chemical_cache_path("search_equal_bulk")), part$.query, part)
+        }
+        decoded
+      },
+      responses,
+      chunks[window]
+    )
     # A 403 can affect one body while the same key succeeds for another.
     if (all(status == 403L)) {
       break
