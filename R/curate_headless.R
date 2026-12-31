@@ -297,10 +297,14 @@ curate_headless <- function(
     )
     recovery <- recovery_queue(state)
     verify_search(recovery, if (write_files) paste0(output_path, ".recovery.csv"))
-    if (!is.null(project)) {
-      project$stamp(state$project_view)
+    result <- if (!is.null(project) && write_files) {
+      export_project(project, state, output_path, format)
+    } else {
+      if (!is.null(project)) {
+        project$stamp(state$project_view)
+      }
+      stage_export(state, output_path = output_path, format = format, write_files = write_files)
     }
-    result <- stage_export(state, output_path = output_path, format = format, write_files = write_files)
     result$recovery <- recovery
     result$tie_shadow <- state$tie_shadow
     result$cas_evidence <- state$cas_evidence

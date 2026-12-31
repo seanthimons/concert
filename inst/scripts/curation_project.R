@@ -1013,16 +1013,25 @@ project_stamp <- function(view) {
 # The application reads these callbacks once per session. Each browser keeps
 # its own expected revision, even when several sessions use this R process.
 with_curation_project <- function(project, code, accept_changed = FALSE) {
+  check_head <- function(view) {
+    if (!identical(view$id, project$id) || !identical(view$head, store_head(project_db(project)))) {
+      stop("Stale project. Replay before exporting.")
+    }
+  }
   binding <- list(
     head = function() store_head(project_db(project)),
     review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
     review_headless = function(state, drift) review_project(project, state, accept_changed, drift),
     harmonize = function(state, ...) harmonize_project(project, state, ...),
     stamp = function(view = project_view(project)) {
-      if (!identical(view$id, project$id) || !identical(view$head, store_head(project_db(project)))) {
-        stop("Stale project. Replay before exporting.")
-      }
+      check_head(view)
       project_stamp(view)
+    },
+    publish = function(view, promote) {
+      sqlite_write(project_db(project), {
+        check_head(view)
+        promote()
+      })
     },
     flags = project_flags,
     save = function(view, fields, reason, df = NULL, review = NULL) {

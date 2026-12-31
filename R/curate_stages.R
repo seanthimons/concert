@@ -977,6 +977,18 @@ stage_harmonize <- function(
   state
 }
 
+curation_output_paths <- function(output_path, harmonize, format) {
+  base <- sub("\\.xlsx$", "", output_path, ignore.case = TRUE)
+  paths <- list(xlsx = output_path)
+  if (isTRUE(harmonize)) {
+    if (format %in% c("parquet", "both")) {
+      paths$parquet <- paste0(base, "_toxval.parquet")
+    }
+    if (format %in% c("csv", "both")) paths$csv <- paste0(base, "_toxval.csv")
+  }
+  paths
+}
+
 #' Stage 6: write outputs and build the result list
 #'
 #' @param state State list from [stage_harmonize()].
@@ -1024,18 +1036,14 @@ stage_export <- function(state, output_path = NULL, format = "parquet", write_fi
     write_curation_output(output_path, "xlsx", sheets = sheets)
     message(sprintf("[headless] Output written to: %s", output_path))
 
-    if (isTRUE(state$harmonize)) {
-      toxval_base <- sub("\\.xlsx$", "", output_path, ignore.case = TRUE)
-      if (format %in% c("parquet", "both")) {
-        parquet_path <- paste0(toxval_base, "_toxval.parquet")
-        write_curation_output(parquet_path, "parquet", toxval_tibble = state$toxval_output)
-        message(sprintf("[headless] Parquet written: %s", basename(parquet_path)))
-      }
-      if (format %in% c("csv", "both")) {
-        csv_path <- paste0(toxval_base, "_toxval.csv")
-        write_curation_output(csv_path, "csv", toxval_tibble = state$toxval_output)
-        message(sprintf("[headless] CSV written: %s", basename(csv_path)))
-      }
+    paths <- curation_output_paths(output_path, state$harmonize, format)
+    if (!is.null(paths$parquet)) {
+      write_curation_output(paths$parquet, "parquet", toxval_tibble = state$toxval_output)
+      message(sprintf("[headless] Parquet written: %s", basename(paths$parquet)))
+    }
+    if (!is.null(paths$csv)) {
+      write_curation_output(paths$csv, "csv", toxval_tibble = state$toxval_output)
+      message(sprintf("[headless] CSV written: %s", basename(paths$csv)))
     }
   }
 
