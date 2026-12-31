@@ -352,8 +352,8 @@ server <- function(input, output, session) {
   }
 
   reset_all_downstream <- function() {
+    concert:::start_project_draft(data_store)
     if (!is.null(data_store$project)) {
-      concert:::start_project_draft(data_store)
       data_store$enrichment_cache <- data_store$enrichment_failed <- data_store$parent_cache <- NULL
     }
     data_store$cleaning_audit <- NULL

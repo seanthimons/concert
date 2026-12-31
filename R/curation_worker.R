@@ -153,7 +153,17 @@ curation_controller <- function(store, session) {
     for (msg in notices) {
       notify_user(curation_message(msg$message), type = msg$type, duration = msg$duration)
     }
-    if (!is.null(complete)) complete()
+    # A follow-up such as Unicode QC can fail independently of the review
+    # that was already verified and published above.
+    if (!is.null(complete)) {
+      tryCatch(complete(), error = function(e) {
+        notify_user(
+          paste("Curation finished, but a follow-up step failed:", curation_message(conditionMessage(e))),
+          type = "warning",
+          duration = NULL
+        )
+      })
+    }
   }
 
   shiny::observe(

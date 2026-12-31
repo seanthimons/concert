@@ -258,6 +258,7 @@ run_curation_job <- function(data_store, source, job, progress_callback) {
   candidate$dtxsid_cols <- find_dtxsid_cols(pipeline_result$results)
   candidate$priority_order <- candidate$dtxsid_cols
   candidate$review_visible_cols <- NULL
+  candidate$qc_results <- NULL
 
   # Store in curation_results for backward compatibility with Review tab
   candidate$curation_results <- pipeline_result$results
@@ -275,7 +276,7 @@ run_curation_job <- function(data_store, source, job, progress_callback) {
   )
 
   # --- Enrichment: auto-trigger after curation ---
-  tryCatch(
+  enriched <- tryCatch(
     {
       postprocess_result <- postprocess_curation_candidates(
         resolution_state = candidate$resolution_state,
@@ -314,6 +315,7 @@ run_curation_job <- function(data_store, source, job, progress_callback) {
           )
         }
       }
+      TRUE
     },
     error = function(e) {
       log_condition("post-curation enrichment", e, level = "warning")
@@ -323,6 +325,7 @@ run_curation_job <- function(data_store, source, job, progress_callback) {
         type = "warning",
         duration = 8
       )
+      FALSE
     }
   )
 
@@ -353,7 +356,7 @@ run_curation_job <- function(data_store, source, job, progress_callback) {
   list(
     fields = as.list(candidate)[setdiff(names(candidate), inputs)],
     notices = notices,
-    incomplete = !is.null(degraded) || length(candidate$enrichment_failed) > 0L
+    incomplete = !enriched || !is.null(degraded) || length(candidate$enrichment_failed) > 0L
   )
 }
 

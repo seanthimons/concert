@@ -38,6 +38,12 @@ testthat::test_that("a failed rerun never replaces a reviewed project or publish
       }
       concert:::empty_postprocess_result(resolution_state, NULL, character())
     },
+    perform_unicode_qc = function(...) {
+      if (service$mode == "qc") {
+        stop("Injected QC failure")
+      }
+      list(rows_with_non_ascii = 0L)
+    },
     notify_user = function(message, ...) service$seen <- c(service$seen, message),
     .package = "concert"
   )
@@ -101,6 +107,14 @@ testthat::test_that("a failed rerun never replaces a reviewed project or publish
       suppressWarnings(session$setInputs(`curation-run_curation` = 5L))
       testthat::expect_true(any(grepl("Enrichment failed", service$seen)))
       testthat::expect_identical(data_store$curation_status, "completed")
+      testthat::expect_false(is.null(data_store$pending_search))
+      service$mode <- "qc"
+      session$setInputs(`curation-resume_curation` = 1L)
+      testthat::expect_true(any(grepl("Injected QC failure", service$seen)))
+      testthat::expect_identical(data_store$curation_status, "completed")
+      testthat::expect_null(data_store$curation_error)
+      testthat::expect_null(data_store$pending_search)
+      testthat::expect_null(data_store$qc_results)
       testthat::expect_identical(project_view(p), current)
     })
   )
