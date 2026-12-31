@@ -46,3 +46,35 @@ test_that("direct retry matches original IDs, protects pins and rejects stale se
     expect_false(store$resolution_state$name_lookup_failed[3])
   })
 })
+
+test_that("unanswered retries stay retryable and refresh only the selected enrichment", {
+  source <- tibble::tibble(name = c("Alpha synthetic", "Beta synthetic"), original_row_id = 1:2)
+  tags <- list(name = "Name")
+  state <- withr::with_options(
+    list(concert.lookup_session = lookup_session(TRUE, FALSE)),
+    suppressWarnings(run_curation_pipeline(source, tags, original_data = source)$results)
+  )
+  store <- new.env(parent = emptyenv())
+  store$clean <- source
+  store$column_tags <- tags
+  store$script_baseline_state <- store$resolution_state <- state
+  ids <- c("DTXSID90000001", "DTXSID90000002")
+  store$enrichment_cache <- tibble::tibble(dtxsid = ids, preferredName = c("A", "B"))
+  store$enrichment_failed <- ids
+  request <- retry_request(store, 1L, tags)
+  fresh <- state[1L, ]
+  expect_true(fresh$name_lookup_failed)
+  post <- empty_postprocess_result(fresh, NULL, character())
+  apply_curation_retry(store, request, list(results = fresh), post)
+  expect_identical(store$resolution_state$consensus_status[1], "error")
+  expect_identical(store$enrichment_cache$preferredName, c("A", "B"))
+  request <- retry_request(store, 1L, tags)
+  fresh$name_lookup_failed <- FALSE
+  fresh$consensus_dtxsid <- ids[1L]
+  fresh$consensus_status <- "single"
+  post <- empty_postprocess_result(fresh, tibble::tibble(dtxsid = ids[1L], preferredName = "updated"), character())
+  apply_curation_retry(store, request, list(results = fresh), post)
+  expect_identical(store$enrichment_failed, ids[2L])
+  cache <- store$enrichment_cache
+  expect_identical(cache$preferredName[match(ids, cache$dtxsid)], c("updated", "B"))
+})

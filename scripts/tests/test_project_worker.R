@@ -171,3 +171,67 @@ testthat::test_that("disconnect stops the child, and a restored private upload r
     })
   )
 })
+
+testthat::test_that("a stopped selected retry resumes on the saved occurrence in a new browser", {
+  root <- withr::local_tempdir()
+  path <- file.path(root, "input.csv")
+  write_session_input(path, 5L)
+  p <- open_curation_project(file.path(root, "project"), basename(path), "tester", TRUE)
+  withr::defer(close_curation_project(p))
+  api <- local_search_service()
+  api$block <- 1L
+  shared <- file.path(root, "shared")
+  db <- open_sqlite_store(file.path(root, "lookups.sqlite"), "cache", TRUE)
+  withr::defer(DBI::dbDisconnect(db))
+  withr::local_options(list(concert.chemical_cache = shared, concert.lookup_store = lookup_methods(db, FALSE)))
+  app <- new.env(parent = globalenv())
+  sys.source(system.file("app", "app.R", package = "concert", mustWork = TRUE), app)
+  with_curation_project(
+    p,
+    shiny::testServer(app$server, {
+      withr::with_options(
+        list(concert.lookup_session = concert:::lookup_session(TRUE, FALSE)),
+        submit_input(session, path)
+      )
+      pump_worker(session, data_store, function() !isTRUE(data_store$curation_busy))
+      testthat::expect_identical(data_store$curation_status, "completed")
+      testthat::expect_false(is.null(data_store$pending_search))
+      before <- data_store$resolution_state
+      session$setInputs(`results-filter_errors` = 1L)
+      session$setInputs(`results-curation_table_selected_rows` = 2L)
+      session$setInputs(`results-retag_selected` = 1L)
+      session$setInputs(`results-apply_retag_trigger` = list(tags = data_store$column_tags, t = 1L))
+      pump_worker(session, data_store, function() length(api$calls) == 1L)
+      testthat::expect_identical(tolower(api$calls[[1L]]), "analyte 0002")
+      session$setInputs(`results-cancel_curation` = 1L)
+      testthat::expect_false(api$child$is_alive())
+      testthat::expect_identical(data_store$resolution_state, before)
+      testthat::expect_match(output[["results-retry_progress"]]$html, "Resume selected rows")
+    })
+  )
+  api$release()
+  api$release <- NULL
+  httpuv::service(100L)
+  unlink(path)
+  with_curation_project(
+    p,
+    shiny::testServer(app$server, {
+      session$flushReact()
+      session$setInputs(resume_project_review = 1L)
+      testthat::expect_equal(data_store$pending_search$rows, 2L)
+      session$setInputs(`results-resume_curation` = 1L)
+      pump_worker(session, data_store, function() !isTRUE(data_store$curation_busy))
+      testthat::expect_identical(data_store$curation_status, "completed")
+      testthat::expect_identical(data_store$resolution_state$consensus_dtxsid, c(NA, "DTXSID90000002", NA, NA, NA))
+      testthat::expect_identical(
+        data_store$resolution_state$consensus_dtxsid,
+        data_store$script_baseline_state$consensus_dtxsid
+      )
+      testthat::expect_null(data_store$pending_search)
+      testthat::expect_identical(tolower(unlist(api$calls)), rep("analyte 0002", 2L))
+      testthat::expect_false(dir.exists(shared))
+      cached <- cache_read(db, concert:::chemical_cache_path("search_equal_bulk"))
+      testthat::expect_identical(tolower(cached$queried), "analyte 0002")
+    })
+  )
+})

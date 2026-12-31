@@ -92,8 +92,12 @@ apply_curation_retry <- function(store, request, result, post) {
     stop("Unexpected retry row count.", call. = FALSE)
   }
   fresh <- fresh[idx, , drop = FALSE]
-  failed <- request$state$consensus_status[rows] == "error" & fresh$consensus_status == "error"
-  fresh$consensus_status[which(failed)] <- "unresolvable"
+  # Only an authoritative second miss can resolve an error. A timeout or
+  # an offline retry still belongs in the retryable set.
+  missed <- request$state$consensus_status[rows] == "error" &
+    fresh$consensus_status == "error" &
+    identity_col(fresh, "verification_status") %in% "verified_no_match"
+  fresh$consensus_status[which(missed)] <- "unresolvable"
   updated <- replace_retry_evidence(request$state, fresh, rows, names(cleaned))
   baseline <- request$baseline
   if (!is.null(baseline)) {
@@ -110,12 +114,22 @@ apply_curation_retry <- function(store, request, result, post) {
   }
   evidence <- dplyr::bind_rows(evidence, incoming)
   summary <- recalc_consensus_summary(updated)
+  cache <- post$enrichment_cache
+  refreshed <- intersect(collect_candidate_dtxsids(result$results), cache$dtxsid)
+  failed <- union(setdiff(store$enrichment_failed, refreshed), post$enrichment_failed)
+  # Failed IDs were omitted from the worker input so they could be retried.
+  # Keep partial details for the IDs this selection did not replace.
+  previous <- store$enrichment_cache
+  if (NROW(previous)) {
+    keep <- !previous$dtxsid %in% cache$dtxsid
+    if (any(keep)) cache <- dplyr::bind_rows(cache, previous[keep, ])
+  }
   store$source_identifier_evidence <- evidence
   store$script_baseline_state <- baseline
   store$resolution_state <- store$consensus_data <- store$curation_results <- updated
   store$dtxsid_cols <- find_dtxsid_cols(updated)
   store$consensus_summary <- summary
-  store$enrichment_cache <- post$enrichment_cache
-  store$enrichment_failed <- union(store$enrichment_failed, post$enrichment_failed)
+  store$enrichment_cache <- cache
+  store$enrichment_failed <- failed
   updated$consensus_status[rows]
 }
