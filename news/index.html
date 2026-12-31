@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">concert</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.7</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.7.8</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -37,9 +37,21 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/seanthimons/concert/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/seanthimons/concert/blob/v0.7.8/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.7.8" id="concert-078-2026-12-31">concert 0.7.8 (2026-12-31)<a class="anchor" aria-label="anchor" href="#concert-078-2026-12-31"></a></h2>
+<div class="section level4">
+<h4 id="ci-0-7-8">CI<a class="anchor" aria-label="anchor" href="#ci-0-7-8"></a></h4>
+<ul><li>release on push only when commits since the last tag ship a change (<a href="https://github.com/seanthimons/concert/issues/230" class="external-link">#230</a>) (<a href="https://github.com/seanthimons/concert/tree/cc232d6ce43deec99d1b8fdb30dfd91c5b5affcd" class="external-link">cc232d6</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="other-changes-0-7-8">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-7-8"></a></h4>
+<ul><li>bump version to 0.7.8 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/c95de8b5c06aa1043eaa50192a0300a8396bcf7b" class="external-link">c95de8b</a>)</li>
+</ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.7.7...v0.7.8" class="external-link"><code>v0.7.7...v0.7.8</code></a></p>
+</div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.7.7" id="concert-077-2026-12-31">concert 0.7.7 (2026-12-31)<a class="anchor" aria-label="anchor" href="#concert-077-2026-12-31"></a></h2>
 <div class="section level4">
@@ -61,7 +73,9 @@
 </ul></div>
 <div class="section level4">
 <h4 id="bug-fixes-0-7-7">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-7-7"></a></h4>
-<ul><li>withhold downloads when another reviewer changes the project (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/402a22ee66f3f6317f81cd4e0f2d69ceb752443c" class="external-link">402a22e</a>)</li>
+<ul><li>apply the same WQX name in the app and replay (<a href="https://github.com/seanthimons/concert/issues/193" class="external-link">#193</a>, <a href="https://github.com/seanthimons/concert/issues/195" class="external-link">#195</a>) (<a href="https://github.com/seanthimons/concert/tree/c99d5cfc58d2d7924b0f741bae14dbc2d25b8c10" class="external-link">c99d5cf</a>)</li>
+<li>update consensus names only for changed WQX picks (<a href="https://github.com/seanthimons/concert/issues/195" class="external-link">#195</a>) (<a href="https://github.com/seanthimons/concert/tree/9ce840fc9c2400e6bc3a13f112caeab6e561146a" class="external-link">9ce840f</a>)</li>
+<li>withhold downloads when another reviewer changes the project (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/402a22ee66f3f6317f81cd4e0f2d69ceb752443c" class="external-link">402a22e</a>)</li>
 <li>refuse inherited SQLite connections before the first lookup (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/c6119c395ea9abb10fbcb26ca214b3bc2480a975" class="external-link">c6119c3</a>)</li>
 <li>retain unresolved Shiny reviews without marking them accepted (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/70c1af0ef95eb990c3afcc28b1bc1af1dc6b2d95" class="external-link">70c1af0</a>)</li>
 <li>resume interrupted snapshot registration on an identical revision (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/d6f7f8cc1bd9af43ae45a5fb12cccaf5ac5f86f5" class="external-link">d6f7f8c</a>)</li>
@@ -143,7 +157,8 @@
 </ul></div>
 <div class="section level4">
 <h4 id="docs-0-7-7">Docs<a class="anchor" aria-label="anchor" href="#docs-0-7-7"></a></h4>
-<ul><li>record the existing Shiny reset after CAS extraction (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/586bf329f19c3c2dc46d6fe65925646e36c3d3ed" class="external-link">586bf32</a>)</li>
+<ul><li>update NEWS.md for v0.7.7 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/59ea5522064d7dfce2973e37b7c36af1c93b9537" class="external-link">59ea552</a>)</li>
+<li>record the existing Shiny reset after CAS extraction (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/586bf329f19c3c2dc46d6fe65925646e36c3d3ed" class="external-link">586bf32</a>)</li>
 <li>report where local Shiny projects reach fivefold speedups (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/d467c4a3025cd0e9f15fcb1e9b3e9ee79989897b" class="external-link">d467c4a</a>)</li>
 <li>reproduce matched local sessions and complete project restores (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/d696438a6c565d3b5ce744eb2f43e33153fe7d9c" class="external-link">d696438</a>)</li>
 <li>show local review, migration, archive and restore workflows (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/4517edbf8b347763a717ef25436742ae814579b9" class="external-link">4517edb</a>)</li>
@@ -167,6 +182,7 @@
 <div class="section level4">
 <h4 id="other-changes-0-7-7">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-7-7"></a></h4>
 <ul><li>bump version to 0.7.7 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/76665dbc003c4a761a586ca53b5407853ba65f38" class="external-link">76665db</a>)</li>
+<li>integrate current curation and review helpers (<a href="https://github.com/seanthimons/concert/issues/195" class="external-link">#195</a>) (<a href="https://github.com/seanthimons/concert/tree/81f22182dc7d9320a489c98f945b9ca856928afb" class="external-link">81f2218</a>)</li>
 </ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.7.6...v0.7.7" class="external-link"><code>v0.7.6...v0.7.7</code></a></p>
 </div>
 </div>
@@ -508,6 +524,11 @@
 <li>write a run lock and a mapping table from curate_iterate() and take the workbook path as an argument, so a project needs no wrapper to trial-run, detect a stale result or read the mapping (<a href="https://github.com/seanthimons/concert/tree/5a93f6694e2806aa0d486769cf9cecb31fddb014" class="external-link">5a93f66</a>)</li>
 <li>keep identity decisions in a ledger file that concert records, re-confirms and withdraws, so a project needs no recorder script (<a href="https://github.com/seanthimons/concert/tree/a12cbc3231fc7b53505a64122b23e373a9780988" class="external-link">a12cbc3</a>)</li>
 <li>report identity decisions whose evidence changed as pending rows, so curate_iterate() finishes the run instead of stopping at the first one (<a href="https://github.com/seanthimons/concert/tree/32a8d235e948df868a9788712aae51ae3a7a420b" class="external-link">32a8d23</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="bug-fixes-0-7-0">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-7-0"></a></h4>
+<ul><li>copy a replayed manual WQX override’s name into consensus_name, so a replayed row reports the chosen characteristic (<a href="https://github.com/seanthimons/concert/tree/975b738fed3f037cc6836535f0a2e2b10518f96e" class="external-link">975b738</a>)</li>
+<li>set consensus_name when the app applies a manual WQX override, so the row reports the chosen characteristic (<a href="https://github.com/seanthimons/concert/tree/dda040ac1b4f620650ce3871955ab24f2fbffec9" class="external-link">dda040a</a>)</li>
 </ul></div>
 <div class="section level4">
 <h4 id="performance-0-7-0">Performance<a class="anchor" aria-label="anchor" href="#performance-0-7-0"></a></h4>

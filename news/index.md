@@ -1,5 +1,21 @@
 # Changelog
 
+## concert 0.7.8 (2026-12-31)
+
+#### CI
+
+- release on push only when commits since the last tag ship a change
+  ([\#230](https://github.com/seanthimons/concert/issues/230))
+  ([cc232d6](https://github.com/seanthimons/concert/tree/cc232d6ce43deec99d1b8fdb30dfd91c5b5affcd))
+
+#### Other changes
+
+- bump version to 0.7.8 \[skip ci\]
+  ([c95de8b](https://github.com/seanthimons/concert/tree/c95de8b5c06aa1043eaa50192a0300a8396bcf7b))
+
+Full set of changes:
+[`v0.7.7...v0.7.8`](https://github.com/seanthimons/concert/compare/v0.7.7...v0.7.8)
+
 ## concert 0.7.7 (2026-12-31)
 
 #### New features
@@ -49,6 +65,13 @@
 
 #### Bug fixes
 
+- apply the same WQX name in the app and replay
+  ([\#193](https://github.com/seanthimons/concert/issues/193),
+  [\#195](https://github.com/seanthimons/concert/issues/195))
+  ([c99d5cf](https://github.com/seanthimons/concert/tree/c99d5cfc58d2d7924b0f741bae14dbc2d25b8c10))
+- update consensus names only for changed WQX picks
+  ([\#195](https://github.com/seanthimons/concert/issues/195))
+  ([9ce840f](https://github.com/seanthimons/concert/tree/9ce840fc9c2400e6bc3a13f112caeab6e561146a))
 - withhold downloads when another reviewer changes the project
   ([\#119](https://github.com/seanthimons/concert/issues/119))
   ([402a22e](https://github.com/seanthimons/concert/tree/402a22ee66f3f6317f81cd4e0f2d69ceb752443c))
@@ -271,6 +294,8 @@
 
 #### Docs
 
+- update NEWS.md for v0.7.7 \[skip ci\]
+  ([59ea552](https://github.com/seanthimons/concert/tree/59ea5522064d7dfce2973e37b7c36af1c93b9537))
 - record the existing Shiny reset after CAS extraction
   ([\#119](https://github.com/seanthimons/concert/issues/119))
   ([586bf32](https://github.com/seanthimons/concert/tree/586bf329f19c3c2dc46d6fe65925646e36c3d3ed))
@@ -337,6 +362,9 @@
 
 - bump version to 0.7.7 \[skip ci\]
   ([76665db](https://github.com/seanthimons/concert/tree/76665dbc003c4a761a586ca53b5407853ba65f38))
+- integrate current curation and review helpers
+  ([\#195](https://github.com/seanthimons/concert/issues/195))
+  ([81f2218](https://github.com/seanthimons/concert/tree/81f22182dc7d9320a489c98f945b9ca856928afb))
 
 Full set of changes:
 [`v0.7.6...v0.7.7`](https://github.com/seanthimons/concert/compare/v0.7.6...v0.7.7)
@@ -973,6 +1001,15 @@ Full set of changes:
 - report identity decisions whose evidence changed as pending rows, so
   curate_iterate() finishes the run instead of stopping at the first one
   ([32a8d23](https://github.com/seanthimons/concert/tree/32a8d235e948df868a9788712aae51ae3a7a420b))
+
+#### Bug fixes
+
+- copy a replayed manual WQX override’s name into consensus_name, so a
+  replayed row reports the chosen characteristic
+  ([975b738](https://github.com/seanthimons/concert/tree/975b738fed3f037cc6836535f0a2e2b10518f96e))
+- set consensus_name when the app applies a manual WQX override, so the
+  row reports the chosen characteristic
+  ([dda040a](https://github.com/seanthimons/concert/tree/dda040ac1b4f620650ce3871955ab24f2fbffec9))
 
 #### Performance
 
