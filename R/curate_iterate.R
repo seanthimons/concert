@@ -1101,19 +1101,21 @@ curate_iterate <- function(
     if (file.exists(file.path(out_dir, "cache", "identity_state.rds"))) {
       stop("Keep the ledger workspace intact. Use a separate output directory for the project.", call. = FALSE)
     }
-    # Reports, workbooks and RDS checkpoints are outside SQLite.
-    writer <- file.path(out_dir, ".concert-writing")
-    if (!dir.create(writer, mode = "0700", showWarnings = FALSE)) {
-      stop("Project output directory is busy. Use a separate output directory.", call. = FALSE)
-    }
-    on.exit(unlink(writer, recursive = TRUE, expand = FALSE), add = TRUE)
+    release <- project$output_lease(out_dir)
+    on.exit(release(), add = TRUE)
   }
   if (!is.null(output_path)) {
     d$output_path <- output_path
   }
+  output_path <- d$output_path %||% file.path(out_dir, "curated.xlsx")
+  if (!is.null(project)) {
+    recover_project_export(out_dir, output_path, d$harmonize, d$format)
+  }
   cache_dir <- file.path(out_dir, "cache")
   status_path <- file.path(out_dir, "status.md")
-  unlink(c(lock_path, file.path(out_dir, "mapping.csv")))
+  if (unlink(c(lock_path, if (is.null(project)) file.path(out_dir, "mapping.csv")), expand = FALSE) != 0L) {
+    stop("Cannot invalidate the previous run lock.", call. = FALSE)
+  }
   # Clear prior reports before running: a failure must not present old work as current.
   readr::write_csv(empty_review_reconciliation(), file.path(out_dir, "review_reconciliation.csv"))
   readr::write_csv(candidate_review_table(), file.path(out_dir, "candidate_review.csv"))
@@ -1352,22 +1354,28 @@ curate_iterate <- function(
       append = TRUE
     )
   }
+  if (!is.null(project) && strict && nrow(recovery)) {
+    project$publish(state$project_view, function() hold_project_mapping(out_dir))
+  }
   verify_search(recovery, file.path(out_dir, "recovery.csv"))
 
-  if (done) {
-    output_path <- d$output_path %||% file.path(out_dir, "curated.xlsx")
-    if (verbose) {
-      stage_export(state, output_path = output_path, format = d$format, write_files = TRUE)
+  lock$done <- done
+  publish <- function() {
+    if (!is.null(project)) {
+      export_project(project, state, output_path, d$format, out_dir, lock)
     } else {
-      suppressMessages(stage_export(state, output_path = output_path, format = d$format, write_files = TRUE))
+      if (done) {
+        stage_export(state, output_path = output_path, format = d$format, write_files = TRUE)
+        readr::write_csv(mapping_table(state), file.path(out_dir, "mapping.csv"), na = "")
+      }
+      jsonlite::write_json(lock, lock_path, auto_unbox = TRUE, pretty = TRUE)
     }
-    readr::write_csv(mapping_table(state), file.path(out_dir, "mapping.csv"), na = "")
   }
-  if (!is.null(project)) {
-    project$stamp(state$project_view)
+  if (verbose) {
+    publish()
+  } else {
+    suppressMessages(publish())
   }
-  # Last, so a lock exists only for a run whose outputs were all written.
-  jsonlite::write_json(c(lock, list(done = done)), lock_path, auto_unbox = TRUE, pretty = TRUE)
 
   message(sprintf(
     "[iterate] %s: %d pending (%s)",

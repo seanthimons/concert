@@ -26,6 +26,17 @@ sqlite_write <- function(con, expr) {
   value
 }
 
+check_sqlite_paths <- function(path) {
+  # Different names for one writable file can use different WALs. Inspect
+  # the links themselves so a dangling link cannot create a new target.
+  paths <- paste0(path, c("", "-wal", "-shm", "-journal"))
+  files <- fs::file_info(paths, follow = FALSE, fail = FALSE)
+  if (any(files$type %in% "symlink") || any(files$hard_links > 1L, na.rm = TRUE)) {
+    stop("Refusing linked database or journal paths")
+  }
+  paths
+}
+
 open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
   version <- if (kind == "local") 2L else 1L
   id <- switch(kind, cache = 17501L, project = 17502L, local = 11901L, stop("Unexpected database type"))
@@ -44,13 +55,7 @@ open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
     }
     on.exit(unlink(lock, recursive = TRUE, expand = FALSE))
   }
-  # Different names for one writable file can use different WALs. Inspect
-  # the links themselves so a dangling link cannot create a new target.
-  paths <- paste0(path, c("", "-wal", "-shm", "-journal"))
-  files <- fs::file_info(paths, follow = FALSE, fail = FALSE)
-  if (any(files$type %in% "symlink") || any(files$hard_links > 1L, na.rm = TRUE)) {
-    stop("Refusing linked database or journal paths")
-  }
+  paths <- check_sqlite_paths(path)
   if (create && any(file.exists(paths))) {
     stop("Use a fresh path. Preserve existing database files and journals for recovery.")
   }
@@ -1010,6 +1015,27 @@ project_stamp <- function(view) {
   digest::digest(list(view$id, view$head$revision, view$fields, view$records), "sha256")
 }
 
+# Keep the output lease on a separate database. It serializes writers to
+# this directory without locking the review ledger during curation. A killed
+# writer releases its lease automatically. Respect the legacy directory guard.
+project_output_lease <- function(out_dir) {
+  path <- file.path(out_dir, ".concert-writing")
+  busy <- "Project output directory is busy. Use a separate output directory."
+  if (dir.exists(path)) {
+    stop(busy)
+  }
+  check_sqlite_paths(path)
+  con <- DBI::dbConnect(RSQLite::SQLite(), path)
+  tryCatch(DBI::dbExecute(con, "BEGIN IMMEDIATE"), error = function(e) {
+    DBI::dbDisconnect(con)
+    stop(busy)
+  })
+  function() {
+    on.exit(DBI::dbDisconnect(con))
+    DBI::dbRollback(con)
+  }
+}
+
 # The application reads these callbacks once per session. Each browser keeps
 # its own expected revision, even when several sessions use this R process.
 with_curation_project <- function(project, code, accept_changed = FALSE) {
@@ -1020,6 +1046,7 @@ with_curation_project <- function(project, code, accept_changed = FALSE) {
   }
   binding <- list(
     head = function() store_head(project_db(project)),
+    output_lease = project_output_lease,
     review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
     review_headless = function(state, drift) review_project(project, state, accept_changed, drift),
     harmonize = function(state, ...) harmonize_project(project, state, ...),
