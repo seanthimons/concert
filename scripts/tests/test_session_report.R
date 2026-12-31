@@ -1,4 +1,5 @@
 source("scripts/session-benchmark/summary.R", local = TRUE)
+source("scripts/tests/session_report.R", local = TRUE)
 
 testthat::test_that("time savings use the matching release median and peaks include the slow outlier", {
   runs <- data.frame(
@@ -38,22 +39,7 @@ testthat::test_that("published stages reproduce the matched session times, media
   stages <- published_results("stages")
   testthat::expect_equal(nrow(runs), 108L)
   testthat::expect_equal(nrow(stages), 900L)
-  testthat::expect_true(all(stages$status == "ok"))
-  testthat::expect_equal(anyDuplicated(runs[c("mode", "rows", "variant", "trial", "phase")]), 0L)
-  testthat::expect_equal(runs$records, runs$rows + 100L * (runs$phase == "append"))
-  lookup <- c(cold = 3950L, warm = 0L, append = 395L)
-  testthat::expect_equal(runs$lookup_keys, unname(lookup[runs$phase]))
-  totals <- dplyr::summarise(
-    stages,
-    first_s = cumsum(elapsed)[stage == "review"],
-    first_cpu_s = cumsum(cpu)[stage == "review"],
-    total_s = sum(elapsed),
-    total_cpu_s = sum(cpu),
-    through_review_mib = cummax(rss_mib)[stage == "review"],
-    through_export_mib = cummax(rss_mib)[stage == "export"],
-    .by = c(mode, rows, variant, trial, phase)
-  )
-  testthat::expect_equal(totals, runs[names(totals)])
+  expect_session_totals(runs, stages)
   medians <- summarize_session_runs(runs)
   testthat::expect_equal(nrow(medians), 36L)
   testthat::expect_true(all(medians$trials == 3L))
