@@ -1,8 +1,21 @@
 # The installed implementation handles all storage, state replay and export.
 # Only the external service fixtures in session.R are substituted.
 combined_session <- function(mode, input, root, measure, phase, variant) {
-  stopifnot(variant %in% c("control", "project", "indexed"))
+  stopifnot(variant %in% c("ordinary", "control", "project", "indexed"))
   scripts <- system.file("scripts", package = "concert", mustWork = TRUE)
+  if (variant == "ordinary") {
+    # Measure what an upgrade alone delivers, without loading optional components.
+    stopifnot(
+      file.exists(file.path(scripts, "curation_project.R")),
+      is.null(getOption("concert.xlsx_writer")),
+      is.null(getOption("concert.local_project")),
+      is.null(getOption("concert.lookup_store"))
+    )
+    result <- run_session(mode, input, root, measure)
+    result$streamed <- FALSE
+    result$writer_setup_s <- 0
+    return(result)
+  }
   source(file.path(scripts, "curation_project.R"), local = TRUE)
   source(file.path(scripts, "parallel_workbook.R"), local = TRUE)
   start <- proc.time()[["elapsed"]]

@@ -27,6 +27,7 @@ identifiers. The release and candidate receive identical service responses.
 | Variant | Processing and export | Review storage | Chemical responses |
 | --- | --- | --- | --- |
 | `release` | v0.7.6 | Ordinary session | RDS |
+| `ordinary` | Candidate with standard writer | Ordinary session | RDS |
 | `control` | Candidate with parallel writer | Ordinary session | RDS |
 | `project` | Same candidate | SQLite project | RDS |
 | `indexed` | Same candidate | SQLite project | Separate SQLite cache |
@@ -39,12 +40,12 @@ project and lookup store. They exclude R process startup, fixture generation,
 writer compilation and loading, independent output checks, user think time,
 network latency and browser painting. The process measurement also includes
 setup and parity hashing. It ends before the independent Python checks.
-The writer uses up to four threads and level-six compression. The serial
-release writer and parallel candidate use different CPU budgets. Compare
-CPU seconds alongside elapsed time.
+The parallel writer uses up to four threads and level-six compression.
+Compare CPU seconds alongside elapsed time because the standard and
+parallel writers use different CPU budgets.
 
-Measure 100,000 and 1,000,000 rows, two interfaces, four variants and
-three phases. Rotate the variant order across three trials for 144 runs.
+Measure 100,000 and 1,000,000 rows, two interfaces, five variants and
+three phases. Rotate the variant order across three trials for 180 runs.
 The primary comparison uses medians of whole sessions. First-review time
 sums measured stages through review. Take the maximum observed resource
 peak across trials. Disk includes open unlinked scratch files. The sampler
@@ -75,7 +76,8 @@ checks the following before accepting a phase.
 - [Headless search checkpoints](checkpoint-hashes.csv) against the release
   bytes. The ordinary review and project variants have the same search data.
 - Project revisions 1, 1 and 2 in phase order, the source digest and the
-  expected database layout. Candidate runs must use the streaming writer.
+  expected database layout. The three parallel variants must use the
+  streaming writer. The ordinary candidate must use its default writer.
 
 The driver writes aggregate CSV files to `$work/combined/report`.
 To rebuild just the report from all receipts, use a fresh directory.
@@ -86,7 +88,9 @@ R_LIBS="$work/candidate:$deps" Rscript --vanilla scripts/session-benchmark/summa
 ```
 
 Compute speedup as the matched release median divided by the candidate
-median. The fivefold budget is 20% of the release median. The storage
+median. The fivefold budget is 20% of the release median. Compare
+`ordinary` with the release to measure the default processing changes.
+Compare `control` with `ordinary` to isolate parallel export. The storage
 comparison subtracts the optimized control median in seconds. Positive
 values mean extra time. It includes the cost of opening a fresh RSQLite
 connection and checking a project. A difference of medians over three

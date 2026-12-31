@@ -18,7 +18,7 @@ spec = importlib.util.spec_from_file_location("session_profile", HERE / "profile
 profiler = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(profiler)
 PHASES = ("cold", "warm", "append")
-VARIANTS = ("control", "project", "indexed", "release")
+VARIANTS = ("ordinary", "control", "project", "indexed", "release")
 
 
 def reference_rows(file, **match):
@@ -63,7 +63,7 @@ def verify(work, mode, rows, phase, variant):
     if mode == "shiny":
         expected.update(page=25, groups=1000 + n - rows)
     if variant != "release":
-        expected.update(streamed=True)
+        expected.update(streamed=variant != "ordinary")
     if variant in ("project", "indexed"):
         expected.update(revision=2 if phase == "append" else 1)
     bad = [k for k, v in expected.items() if data.get(k) != v]

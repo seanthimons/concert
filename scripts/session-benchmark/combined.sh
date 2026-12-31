@@ -32,9 +32,9 @@ done
 
 for trial in 1 2 3; do
   case $trial in
-    1) order=(project control indexed release) ;;
-    2) order=(release indexed project control) ;;
-    3) order=(control release indexed project) ;;
+    1) order=(project control indexed release ordinary) ;;
+    2) order=(release ordinary project control indexed) ;;
+    3) order=(indexed release ordinary project control) ;;
   esac
   for size in 100000 1000000; do
     for mode in shiny headless; do

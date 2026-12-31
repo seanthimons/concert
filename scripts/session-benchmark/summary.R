@@ -115,14 +115,15 @@ summarize_session_runs <- function(runs) {
 
 # Report the release target separately from the incremental cost of local
 # storage. Require matched variants for each trial, including the RDS control.
+combined_variants <- c("release", "ordinary", "control", "project", "indexed")
+
 summarize_combined_runs <- function(runs) {
-  variants <- c("release", "control", "project", "indexed")
   groups <- c("mode", "rows", "phase", "trial")
   stopifnot(
     nrow(runs) > 0L,
-    all(runs$variant %in% variants),
+    all(runs$variant %in% combined_variants),
     !anyDuplicated(runs[c(groups, "variant")]),
-    nrow(runs) == length(variants) * nrow(unique(runs[groups])),
+    nrow(runs) == length(combined_variants) * nrow(unique(runs[groups])),
     all(runs$total_s > 0 & runs$first_s > 0)
   )
   extra <- dplyr::summarise(
@@ -149,7 +150,7 @@ session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3, co
     mode = c("headless", "shiny"),
     rows = sizes,
     variant = if (combined) {
-      c("release", "control", "project", "indexed")
+      combined_variants
     } else {
       c("release", "sqlite", "vectorized", "both")
     },
@@ -193,7 +194,9 @@ session_summary <- function(root, sizes = c(100000L, 1000000L), trials = 1:3, co
         paste(r$mode, r$rows, r$variant, r$trial, sep = "-"),
         paste0(r$phase, ".json")
       ))
-      stopifnot(identical(isTRUE(result$streamed), r$variant != "release"))
+      if (r$variant != "release") {
+        stopifnot(identical(result$streamed, r$variant != "ordinary"))
+      }
       data.frame(
         receipt[c("parts", "project_bytes", "lookup_bytes")],
         writer_setup_s = if (r$variant == "release") 0 else result$writer_setup_s
