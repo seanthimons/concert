@@ -3904,10 +3904,17 @@ mod_review_results_server <- function(id, data_store) {
       )
     })
 
+    retry_context <- reactiveVal(NULL)
     # Show re-tag modal
     observeEvent(input$retag_selected, {
       req(data_store$selected_error_rows, data_store$clean, data_store$column_tags)
 
+      retry_context(list(
+        rows = data_store$selected_error_rows,
+        state = data_store$resolution_state,
+        tags = data_store$column_tags,
+        view = data_store$project_view
+      ))
       n_selected <- length(data_store$selected_error_rows)
       original_cols <- names(data_store$clean)
 
@@ -3993,91 +4000,65 @@ mod_review_results_server <- function(id, data_store) {
         return()
       }
 
-      # Check if tags changed from original
-      tags_changed <- !identical(sort(names(new_tags)), sort(names(data_store$column_tags))) ||
-        !identical(new_tags[sort(names(new_tags))], data_store$column_tags[sort(names(data_store$column_tags))])
-
-      # Extract subset of clean data for selected rows
-      subset_data <- data_store$clean[selected_rows, , drop = FALSE]
-
-      # Run full curation pipeline on subset (button is in modal which is already closed)
-
-      withProgress(message = "Re-curating selected rows...", value = 0, {
-        retry_result <- tryCatch(
-          {
-            run_curation_pipeline(
-              clean_data = subset_data,
+      context <- retry_context()
+      retry_context(NULL)
+      if (
+        !identical(context$rows, selected_rows) ||
+          !identical(context$tags, data_store$column_tags) ||
+          !identical(context$state, data_store$resolution_state) ||
+          !identical(context$view, data_store$project_view)
+      ) {
+        notify_user("The selection changed. Open the retry dialog again.", type = "warning")
+        return()
+      }
+      tryCatch(
+        {
+          request <- retry_request(data_store, selected_rows, new_tags)
+          withProgress(message = "Re-curating selected rows...", value = 0, {
+            result <- run_curation_pipeline(
+              clean_data = request$input$clean_data,
               column_tags = new_tags,
+              original_data = request$input$original_data,
+              wqx_threshold = data_store$wqx_threshold %||% 0.85,
+              starts_with = isTRUE(data_store$starts_with),
               pubchem = isTRUE(data_store$pubchem),
               desalt = isTRUE(data_store$desalt),
-              original_data = subset_data,
-              ignored_identifier_cols = intersect(
-                data_store$ignored_identifier_cols %||% character(),
-                names(subset_data)
-              ),
-              progress_callback = function(stage, msg) {
-                incProgress(0.2, detail = msg)
-              }
+              ignored_identifier_cols = data_store$ignored_identifier_cols %||% character(),
+              progress_callback = function(stage, msg) incProgress(0.15, detail = msg)
             )
-          },
-          error = function(e) {
-            log_condition("selected-row re-curation", e)
-            notify_user(paste("Re-curation failed:", e$message), type = "error", duration = NULL)
-            NULL
-          }
-        )
-
-        if (!is.null(retry_result)) {
-          degraded <- search_failure_message(
-            search_failure_summary(retry_result),
-            "Re-curate these rows once the CompTox API recovers."
-          )
-          if (!is.null(degraded)) {
-            notify_user(degraded, type = "warning", duration = NULL)
-          }
-          incProgress(0.3, detail = "Merging results...")
-
-          # Merge retry results back into main state
-          updated_state <- merge_retry_results(
-            original_state = data_store$resolution_state,
-            retry_results = retry_result$results,
-            selected_row_indices = selected_rows,
-            tags_changed = tags_changed
-          )
-
-          data_store$resolution_state <- updated_state
-
-          # Update dtxsid_cols if new tag columns were added
-          if (tags_changed) {
-            data_store$dtxsid_cols <- grep("^dtxsid_", names(updated_state), value = TRUE)
-          }
-
-          # Count results
-          n_resolved <- sum(
-            updated_state$consensus_status[selected_rows] %in%
-              c("agree", "agree_caveat", "single", "manual"),
-            na.rm = TRUE
-          )
-          n_still_error <- sum(updated_state$consensus_status[selected_rows] == "unresolvable", na.rm = TRUE)
-
-          notify_user(
-            sprintf("Re-curation complete: %d resolved, %d unresolvable", n_resolved, n_still_error),
-            type = if (n_still_error > 0) "warning" else "message",
-            duration = 8
-          )
+            post <- postprocess_curation_candidates(
+              result$results,
+              new_tags,
+              enrichment_cache = data_store$enrichment_cache,
+              synonym_queries = attr(result, "synonym_queries")
+            )
+            degraded <- search_failure_message(
+              search_failure_summary(result),
+              "Re-curate these rows once the CompTox API recovers."
+            )
+            if (!is.null(degraded)) {
+              notify_user(degraded, type = "warning", duration = NULL)
+            }
+            statuses <- apply_curation_retry(data_store, request, result, post)
+            resolved <- sum(statuses %in% c("agree", "agree_caveat", "single", "manual"))
+            unresolved <- sum(statuses == "unresolvable", na.rm = TRUE)
+            notify_user(
+              sprintf("Re-curation complete: %d resolved, %d unresolvable", resolved, unresolved),
+              type = if (unresolved > 0) "warning" else "message",
+              duration = 8
+            )
+          })
+          data_store$error_filter_active <- FALSE
+          data_store$unassigned_untagged_filter_active <- FALSE
+          data_store$selected_error_rows <- NULL
+          updateActionButton(session, "filter_errors", label = "Show Errors")
+          updateActionButton(session, "filter_unassigned_untagged", label = "Show Untagged Unresolved")
+        },
+        error = function(e) {
+          log_condition("selected-row re-curation", e)
+          notify_user(paste("Re-curation failed:", e$message), type = "error", duration = NULL)
         }
-      })
-
-      # Reset filter and selection state
-      data_store$error_filter_active <- FALSE
-      data_store$unassigned_untagged_filter_active <- FALSE
-      data_store$selected_error_rows <- NULL
-      updateActionButton(session, "filter_errors", label = "Show Errors")
-      updateActionButton(session, "filter_unassigned_untagged", label = "Show Untagged Unresolved")
-
-      # Update consensus summary
-      updated_df <- data_store$resolution_state
-      data_store$consensus_summary <- recalc_consensus_summary(updated_df)
+      )
     })
 
     # Handle WQX Review button click - open modal with review options

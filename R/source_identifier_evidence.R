@@ -161,6 +161,9 @@ attach_source_identifier_evidence <- function(df, tags, lookup_fn = source_ident
   evidence <- source_identifier_evidence(df, tags, lookup_fn)
   if (!is.null(original_data) && nrow(evidence)) {
     lineage <- df$original_row_id %||% seq_len(nrow(df))
+    if ("original_row_id" %in% names(original_data) && "original_row_id" %in% names(df)) {
+      lineage <- match(lineage, original_data$original_row_id)
+    }
     for (col in intersect(unique(evidence$source_column), names(original_data))) {
       rows <- which(evidence$source_column == col)
       input_rows <- lineage[evidence$row_index[rows]]

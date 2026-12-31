@@ -242,11 +242,9 @@ mod_run_curation_server <- function(id, data_store, on_curation_complete = NULL)
             # The cleaning pipeline normally supplies lineage. Direct curation
             # must use the same stable source-row numbering, including for the
             # original-content lookup; preserve IDs already supplied by import.
-            original_data <- data_store$clean
-            if (!"original_row_id" %in% names(original_data)) {
-              original_data$original_row_id <- seq_len(nrow(original_data))
-            }
-            input_data <- data_store$cleaned_data %||% original_data
+            source <- curation_input(data_store)
+            original_data <- source$original_data
+            input_data <- source$clean_data
 
             # Guard against clobbering imported/manual review corrections on a
             # re-run: capture them as content-matched overrides so they can be
