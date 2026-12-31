@@ -1,6 +1,300 @@
 
 
 
+## concert 0.7.7 (2026-12-31)
+
+#### New features
+
+- archive analytical runs as verified Zstandard Parquet in project
+  backups (#119)
+  ([7b15f6e](https://github.com/seanthimons/concert/tree/7b15f6eb039c6c42ae5c117c64fc9ab398c95079))
+- verify imported flag rules against reviewed source rows (#119)
+  ([08e28aa](https://github.com/seanthimons/concert/tree/08e28aa71b306109844a1e12459abbe45cdbb943))
+- replay attached projects through the headless commands and standalone
+  scripts (#119)
+  ([10be1f2](https://github.com/seanthimons/concert/tree/10be1f2ed4ccef493bd5a6d8c2313f24f8f1db49))
+- back up live decisions and verify run files before restoring (#119)
+  ([05a55c0](https://github.com/seanthimons/concert/tree/05a55c0a6a6f053cdb56b313f048706ce405eba8))
+- publish sealed analytical runs against the reviewed project revision
+  (#119)
+  ([cb28ffb](https://github.com/seanthimons/concert/tree/cb28ffb244a0351787b068a5208f0cc9fc9c2caa))
+- support a separate scoped SQLite store for large chemical lookups
+  (#119)
+  ([9575c72](https://github.com/seanthimons/concert/tree/9575c72d6db7b61ced9e0496e177e0195c411c2f))
+- share review edits and harmonization settings across Shiny and scripts
+  (#119)
+  ([95ac28f](https://github.com/seanthimons/concert/tree/95ac28f114594f9f2f5ad4edac9ce61b1f1f00e4))
+- verify ledger imports, withdrawals and explicit reconfirmations (#119)
+  ([9ac66ba](https://github.com/seanthimons/concert/tree/9ac66baebded5b62a8231375b12709535dc91279))
+- replay and commit scoped identity choices with original evidence
+  checks (#119)
+  ([1d0d4ed](https://github.com/seanthimons/concert/tree/1d0d4edbaf0db71782dbf6fb2b4b0200b1ed38ed))
+- share a local SQLite project store with the recovery and publication
+  probes (#119)
+  ([71693c2](https://github.com/seanthimons/concert/tree/71693c24b9e785f0a1de4d874e30d7cba56d15ad))
+- identify older snapshots without retiring active or unfinished runs
+  (#185)
+  ([85eb8a5](https://github.com/seanthimons/concert/tree/85eb8a596d1d23a845d682683635329bdb25b9a0))
+- ship the explicit-path curation snapshot script with the package
+  (#185)
+  ([156aa34](https://github.com/seanthimons/concert/tree/156aa343ae690b090e6a0dbbe74cedc08756c80e))
+- verify compressed snapshot archives and restore SQL comparisons (#185)
+  ([5abbc94](https://github.com/seanthimons/concert/tree/5abbc94db64c959db9f8532af8dab8ad71821afd))
+- publish verified immutable DuckDB snapshots from explicit headless
+  runs (#185)
+  ([f6ce11b](https://github.com/seanthimons/concert/tree/f6ce11b0de30d13dbad7fce0c8905c48a3f47a24))
+
+#### Bug fixes
+
+- withhold downloads when another reviewer changes the project (#119)
+  ([402a22e](https://github.com/seanthimons/concert/tree/402a22ee66f3f6317f81cd4e0f2d69ceb752443c))
+- refuse inherited SQLite connections before the first lookup (#119)
+  ([c6119c3](https://github.com/seanthimons/concert/tree/c6119c395ea9abb10fbcb26ca214b3bc2480a975))
+- retain unresolved Shiny reviews without marking them accepted (#119)
+  ([70c1af0](https://github.com/seanthimons/concert/tree/70c1af0ef95eb990c3afcc28b1bc1af1dc6b2d95))
+- resume interrupted snapshot registration on an identical revision
+  (#119)
+  ([d6f7f8c](https://github.com/seanthimons/concert/tree/d6f7f8cc1bd9af43ae45a5fb12cccaf5ac5f86f5))
+- bind analytical publication to the review recorded in the run lock
+  (#119)
+  ([0d5786e](https://github.com/seanthimons/concert/tree/0d5786e8848bc5334356c420c362c2415a04c1cd))
+- reject invalid settings and executable overrides before commit or
+  replay (#119)
+  ([f55bcfe](https://github.com/seanthimons/concert/tree/f55bcfe1f638a71be716e8f8036e5f3caf878a08))
+- preserve the original empty review on workbook export (#119)
+  ([dfb7be7](https://github.com/seanthimons/concert/tree/dfb7be724f9283db3fb701bdceeb1c1a4ac1ba8e))
+- prevent recovery drills from overwriting a verified SQLite backup
+  (#175)
+  ([8690dde](https://github.com/seanthimons/concert/tree/8690dde5287135e5da6b70ca1d7bb7fe562e4091))
+- refuse saves and registrations over inconsistent decision checkpoints
+  (#175)
+  ([c1d3dc4](https://github.com/seanthimons/concert/tree/c1d3dc4ab05b500de5a775e0e40f3c004da01307))
+- reject linked database and journal paths in the SQLite trial (#175)
+  ([9986ac2](https://github.com/seanthimons/concert/tree/9986ac2b322a3ea127f2a4cc0af8d23512b98857))
+- retain untagged source IDs as snapshot metadata without changing
+  consensus (#185)
+  ([2c44fa5](https://github.com/seanthimons/concert/tree/2c44fa5e133f043d86b9289c582ad0aad7855615))
+- invalidate trial search checkpoints when later evidence changes a
+  match (#175)
+  ([e2a6709](https://github.com/seanthimons/concert/tree/e2a67092f3e96cd79a69743ed84e159c89737977))
+- retain the verified input hash when another run replaces its source
+  (#185)
+  ([b0f4ddb](https://github.com/seanthimons/concert/tree/b0f4ddbb72d9168bd026e1da43522197889f9b5f))
+- preserve journals that appear during snapshot creation (#185)
+  ([6c49e4d](https://github.com/seanthimons/concert/tree/6c49e4d8155689ea8a5b30a52ee2613844de9fad))
+- isolate snapshot checksum verification from caller variables (#185)
+  ([1fb0dde](https://github.com/seanthimons/concert/tree/1fb0dde41c63dedf9d0cf4d2fadafef4d8c27932))
+- reserve new benchmark databases and preserve orphan SQLite journals
+  (#175)
+  ([23c1a57](https://github.com/seanthimons/concert/tree/23c1a57ba186faa7625ae5e91c251105b346a135))
+- keep the input source key joinable in snapshot evidence (#185)
+  ([8ac8972](https://github.com/seanthimons/concert/tree/8ac897217b0fc31e6a92d9dc20fa65be64dd87dc))
+- protect exported runs with unfinished review from promotion and
+  retention (#185)
+  ([9b0c86e](https://github.com/seanthimons/concert/tree/9b0c86ec4311fb7289bf47024bd673fdb640af4e))
+- isolate and bound temporary DuckDB files across readers (#185)
+  ([a371386](https://github.com/seanthimons/concert/tree/a371386e8339b8bcf95b1fbdd0261e1e1971696d))
+- verify snapshot views, counts and journals and include legacy picks
+  (#185)
+  ([f980094](https://github.com/seanthimons/concert/tree/f980094d4efcf6ee279756887fb00d13ef5e12d5))
+
+#### Performance
+
+- save the validated Shiny decision without a second registry request
+  (#119)
+  ([94a6731](https://github.com/seanthimons/concert/tree/94a6731839aa567fcad9aee353e67913ce8a5d2e))
+- stream chemical units, qualifiers and UTF-8 text with exact XML
+  escaping (#119)
+  ([e4bd8d0](https://github.com/seanthimons/concert/tree/e4bd8d038b9f1528e2c0063408e10d0caea10b3b))
+- stream large workbooks in ordered parallel blocks with safe fallback
+  (#119)
+  ([8368269](https://github.com/seanthimons/concert/tree/83682693bd5bc77a268552fb73aaa4975d6fb656))
+- reuse elementwise conversions and source hashes for repeated values
+  (#119)
+  ([1bf10a8](https://github.com/seanthimons/concert/tree/1bf10a861b143f77e823e734fa2e7fe6121fae86))
+- combine qualifiers and reasons by column and skip one-to-one row
+  grouping (#119)
+  ([49f7670](https://github.com/seanthimons/concert/tree/49f76704f54fc604946c91d29927182eac5c2a36))
+- count unmapped Unicode characters by column (#119)
+  ([5f7449b](https://github.com/seanthimons/concert/tree/5f7449bfd77dbe5cfe5675e006df850e79ea1832))
+- page the Shiny cleaning and audit tables on the server (#119)
+  ([2a6587c](https://github.com/seanthimons/concert/tree/2a6587cc2666c9b3516f0c5b0a0c7cbf1417068f))
+- compare restored evidence in batches and count duplicate candidates
+  exactly (#185)
+  ([c1138df](https://github.com/seanthimons/concert/tree/c1138dfe0de13bd23df097ec0a6965cec4d9992c))
+- verify wide snapshots in bounded column batches without weakening
+  checksums (#185)
+  ([60fa2ad](https://github.com/seanthimons/concert/tree/60fa2ade6fa9b2ceccc3ac5a289808cd46b62859))
+- reuse column visibility until the review data changes (#175)
+  ([9b224a0](https://github.com/seanthimons/concert/tree/9b224a023d316d4c80697072a3f1b76718f1467d))
+- align source fields by column while preserving display priority (#175)
+  ([39d49bc](https://github.com/seanthimons/concert/tree/39d49bc2743a00325567f23e440ff2d00cd2a86c))
+
+#### Tests
+
+- verify session timings, project restores and review parity against
+  v0.7.6 (#119)
+  ([6df711f](https://github.com/seanthimons/concert/tree/6df711f8dea0e1e20378a0fcabd4bbd621ecbabd))
+- isolate the default upgrade from optional parallel Excel export (#119)
+  ([2426dbd](https://github.com/seanthimons/concert/tree/2426dbd17454c321308a112d9e63f6380d54f0a4))
+- repeat compact backups against both protected reviews (#119)
+  ([adee4da](https://github.com/seanthimons/concert/tree/adee4da0841079e06a26e0c9ad1d967ebc75b16f))
+- race reviewers against a pinned reader and restore the midpoint backup
+  (#119)
+  ([27284c7](https://github.com/seanthimons/concert/tree/27284c73b3306be65ce70b16ef4cf5766a73bc1b))
+- validate browser visits and independent archive and edit trials (#119)
+  ([4f353aa](https://github.com/seanthimons/concert/tree/4f353aa7c8e73faf5c3d20fb681f8acfed619d24))
+- measure first render and paging with a live local review project
+  (#119)
+  ([1791fb8](https://github.com/seanthimons/concert/tree/1791fb81e7d79a0670deed9f84ba447a6500b7f6))
+- separate review preparation, commit and replay on a second connection
+  (#119)
+  ([bd2bbf9](https://github.com/seanthimons/concert/tree/bd2bbf93c7d37750dfa2a58010e5b4e3e206ca1c))
+- verify complete project archives against two reviewed datasets (#119)
+  ([d97f433](https://github.com/seanthimons/concert/tree/d97f4339e4deabe04378dcb95df19b751f7941cb))
+- measure project backups and restored runs at a fixed revision (#119)
+  ([99163e6](https://github.com/seanthimons/concert/tree/99163e62abe803c46cbcfa7f80bf891457276170))
+- separate total speedups from the cost of project storage (#119)
+  ([4a6b260](https://github.com/seanthimons/concert/tree/4a6b2605e75337419592e6d554eff294d46217fd))
+- compare every existing review field after offline project migration
+  (#119)
+  ([e33d80a](https://github.com/seanthimons/concert/tree/e33d80ac1322e627ce3822ea81f11fcf5e44e856))
+- exercise independent reviewers, cache removal and interrupted commits
+  (#119)
+  ([33dc575](https://github.com/seanthimons/concert/tree/33dc5753d891daccb8f0f982e638aedf26982aa7))
+- measure combined sessions and verify every workbook part and
+  checkpoint (#119)
+  ([059e309](https://github.com/seanthimons/concert/tree/059e309647117b6d5726e27e765d7ea533b7d69f))
+- verify resolver and source warnings on fresh lookup, cache reuse and
+  replay (#175)
+  ([b85642a](https://github.com/seanthimons/concert/tree/b85642a16b112d94548b68ada8c14952dd1b00a5))
+- check reference cache fallbacks and typed Shiny cleaning inputs (#175)
+  ([3529333](https://github.com/seanthimons/concert/tree/35293337dc0d8a32947e98ccea9fad3208ecf3f1))
+- verify published session timings and parity without private inputs
+  (#175)
+  ([740b23b](https://github.com/seanthimons/concert/tree/740b23b745010065f662f46ce811a7d5f2f3dd79))
+- reproduce publication and restoration costs with per-process resource
+  checks (#175)
+  ([9455071](https://github.com/seanthimons/concert/tree/94550714d688b92b0208485718fd088a2cf06c2e))
+- measure the cost of checking shared evidence before reusing a search
+  (#175)
+  ([7c7d634](https://github.com/seanthimons/concert/tree/7c7d63459a134a25150cd7e7dfe0b72d4d0c4ec3))
+- verify source row lineage and the pinned-row warning during chemical
+  retries (#175)
+  ([0b923bb](https://github.com/seanthimons/concert/tree/0b923bb3a2d858c7c429a6ee17d1990998b1077b))
+- exercise worksheet limits and sheet-specific errors without skipped
+  fixtures (#175)
+  ([b5d94de](https://github.com/seanthimons/concert/tree/b5d94ded20296b3c6d0eaa85bfc18bb5b18c32a3))
+- separate review and export memory peaks from benchmark verification
+  (#175)
+  ([5361e34](https://github.com/seanthimons/concert/tree/5361e34ff1328215b191a2ffeb362171dc0c26c7))
+- calculate session savings against matched release medians and report
+  peaks (#175)
+  ([d71b62d](https://github.com/seanthimons/concert/tree/d71b62d7d31cba4a06095b08f862b289e0339ce0))
+- verify worksheet width boundaries and preserve a prior export on
+  failure (#175)
+  ([2c77e27](https://github.com/seanthimons/concert/tree/2c77e27fe58b2fb4122f8f1c6573e61c78bd9857))
+- separate the XLSX header boundary from the Shiny upload cap (#175)
+  ([30dc878](https://github.com/seanthimons/concert/tree/30dc8785ecd59a9b1dd68b2fb5c8397bb022bc13))
+- measure explicit opt-out, warm reuse and refresh with identical search
+  results (#175)
+  ([a5db77d](https://github.com/seanthimons/concert/tree/a5db77ded1a1f00e734b8972f059765d275e8bd3))
+- isolate damaged or locked lookup caches without losing responses
+  (#175)
+  ([a3a111e](https://github.com/seanthimons/concert/tree/a3a111eb3ba737101d29bb90364c6d23dd5af152))
+- reject incomplete runs and compare outputs before reporting timings
+  (#175)
+  ([7ddac06](https://github.com/seanthimons/concert/tree/7ddac06a5ceb2f1702e7bebf29d50531544ca7e5))
+- measure immutable publication and archive restoration on large runs
+  (#185)
+  ([bee3968](https://github.com/seanthimons/concert/tree/bee39683c5149876a55a72f1ea79bd2291eeeae9))
+- interleave real Shiny edits, headless replay and run publication
+  (#175)
+  ([240b90a](https://github.com/seanthimons/concert/tree/240b90ad204fe62cca82d4eae5d53da8792b6363))
+- isolate the cost of Shiny column changes and SQL grouping (#175)
+  ([a9db2e8](https://github.com/seanthimons/concert/tree/a9db2e8834c1e56995afd05169bbcd4fea7242b8))
+- measure lookup WAL growth and verify each persisted workbook (#175)
+  ([06b2f62](https://github.com/seanthimons/concert/tree/06b2f62e1791a4e92d9251af0fb1f6b7819fd7c7))
+- time real review pages in a reproducible Chromium session (#175)
+  ([1df28d5](https://github.com/seanthimons/concert/tree/1df28d5a490516cb9cdd640af285e250b5fa6e03))
+- compare analytical queries, Shiny invalidation and SQL grouping (#175)
+  ([b4111a6](https://github.com/seanthimons/concert/tree/b4111a64f5103837983f8b3b1d2f034c583938d7))
+- recover published runs and reject stale workers in a disposable
+  project (#175)
+  ([ddd8ffe](https://github.com/seanthimons/concert/tree/ddd8ffea52afe0e327bc985cab36fd7cc4efcb60))
+- compare raw CSV and workbook imports against release semantics (#175)
+  ([922734a](https://github.com/seanthimons/concert/tree/922734ae818a53af8ef8cb647d1739bbe52d9722))
+- compare isolated cache replays and measure browser rendering (#175)
+  ([f736cad](https://github.com/seanthimons/concert/tree/f736cad79e62c5fd6a134c9a16b20bc369094ed0))
+- exercise concurrent decision saves, cache updates and SQLite recovery
+  (#175)
+  ([e1aa96f](https://github.com/seanthimons/concert/tree/e1aa96f48734840afc66943442ad1a1fc6081f01))
+- profile installed Shiny and headless sessions with fixed chemical
+  responses (#175)
+  ([3cf3124](https://github.com/seanthimons/concert/tree/3cf312498d812357da92621748208ac4d569bc36))
+
+#### CI
+
+- bump baseline pins to v2.5.0
+  ([f0407fc](https://github.com/seanthimons/concert/tree/f0407fc5c7f798e0388e413571a05d7a92164866))
+
+#### Docs
+
+- record the existing Shiny reset after CAS extraction (#119)
+  ([586bf32](https://github.com/seanthimons/concert/tree/586bf329f19c3c2dc46d6fe65925646e36c3d3ed))
+- report where local Shiny projects reach fivefold speedups (#119)
+  ([d467c4a](https://github.com/seanthimons/concert/tree/d467c4a3025cd0e9f15fcb1e9b3e9ee79989897b))
+- reproduce matched local sessions and complete project restores (#119)
+  ([d696438](https://github.com/seanthimons/concert/tree/d696438a6c565d3b5ce744eb2f43e33153fe7d9c))
+- show local review, migration, archive and restore workflows (#119)
+  ([4517edb](https://github.com/seanthimons/concert/tree/4517edbf8b347763a717ef25436742ae814579b9))
+- compare verification time, memory and spill on the same million-row
+  restores (#175)
+  ([238e0cd](https://github.com/seanthimons/concert/tree/238e0cd6ada806663c7f4d0ebc259dad01670604))
+- record filesystem and rendering dependencies for benchmark
+  reproduction (#175)
+  ([494e0cc](https://github.com/seanthimons/concert/tree/494e0ccfa9dc657ef31f3bb23a9907ff6df65db2))
+- document source metadata parity in the pinned snapshot checks (#185)
+  ([f686b9f](https://github.com/seanthimons/concert/tree/f686b9f513eaef9373639563fa9381e3b9172275))
+- measure saves and lock failures with checkpoint validation enabled
+  (#175)
+  ([4cff5a5](https://github.com/seanthimons/concert/tree/4cff5a514bd1d19b4846a4db5be93f7f87c63f9d))
+- compare pinned reviews after correcting evidence invalidation (#175)
+  ([9f32eb1](https://github.com/seanthimons/concert/tree/9f32eb191a449d0ff1e648acdc1393077c0409c7))
+- quantify warm evidence checks for both lookup stores (#175)
+  ([c408a15](https://github.com/seanthimons/concert/tree/c408a15346222e962f79e1a85e6cddcf522ed6ea))
+- report snapshot publication costs and verified Parquet savings (#175)
+  ([b106e6f](https://github.com/seanthimons/concert/tree/b106e6fa23ff55ceebf8dc1f04c6964879000932))
+- record evidence invalidation and publication race safeguards (#175)
+  ([c4b3c8e](https://github.com/seanthimons/concert/tree/c4b3c8e2e890050e5081da0bed1d052dc095083e))
+- verify unchanged identities and evidence across twelve pinned replays
+  (#175)
+  ([5f7686f](https://github.com/seanthimons/concert/tree/5f7686f1d9aa9f82db3d8071eba0d3a78a038e94))
+- report session performance and the four backend decisions (#175)
+  ([a3faac7](https://github.com/seanthimons/concert/tree/a3faac73f82b8b300f65f28abca2e83d26122728))
+- publish matched Shiny and headless timings with export parity checks
+  (#175)
+  ([3154246](https://github.com/seanthimons/concert/tree/31542461d1285fd2bf55ff4c5f257b657992c377))
+- report decision races, interrupted saves and deployment limits (#175)
+  ([f8141e3](https://github.com/seanthimons/concert/tree/f8141e3ae71392c99e35cc0ee6f59f3d10f8156d))
+- report review, cache, ingestion and analytical performance with repeat
+  ranges (#175)
+  ([c1d3b83](https://github.com/seanthimons/concert/tree/c1d3b8392f592b80d997348e7cc066ecfd3b0d09))
+- reproduce the session matrix and isolated storage probes (#175)
+  ([05754a1](https://github.com/seanthimons/concert/tree/05754a14a995f47c4e5d9a0e3452174eca400444))
+- link the optional DuckDB workflow from headless curation (#185)
+  ([ba8d914](https://github.com/seanthimons/concert/tree/ba8d9140d1738b84e0865f61e2e4f6e0b5b26319))
+- show verified DuckDB publication and executable review queries (#185)
+  ([7d654e8](https://github.com/seanthimons/concert/tree/7d654e83572aac559b379f3e5f872fe1b0f23913))
+
+#### Other changes
+
+- bump version to 0.7.7 \[skip ci\]
+  ([76665db](https://github.com/seanthimons/concert/tree/76665dbc003c4a761a586ca53b5407853ba65f38))
+
+Full set of changes:
+[`v0.7.6...v0.7.7`](https://github.com/seanthimons/concert/compare/v0.7.6...v0.7.7)
+
 ## concert 0.7.6 (2026-12-29)
 
 #### New features
@@ -141,8 +435,15 @@
 - model explicit CompTox misses during deferred review
   ([21ca9bf](https://github.com/seanthimons/concert/tree/21ca9bfaad5e9456a4cccf9d94108658fe629f90))
 
+#### CI
+
+- bump the actions group across 1 directory with 6 updates
+  ([19e19c2](https://github.com/seanthimons/concert/tree/19e19c26ff4437f242427171fd20d5b8b1f6706f))
+
 #### Docs
 
+- update NEWS.md for v0.7.6 \[skip ci\]
+  ([2f2bdb8](https://github.com/seanthimons/concert/tree/2f2bdb8e9e44d7d3eadb59e639a5a9bd2e218234))
 - show live identity safeguards and formulation shadow checks
   ([0221ac2](https://github.com/seanthimons/concert/tree/0221ac2ff2f964c271ab27b9cc087ceadf9491e2))
 - explain independent CAS checks for isotope names
