@@ -34,43 +34,43 @@ pick_source_aligned_values <- function(df, prefix) {
 
   source <- if ("consensus_source" %in% names(df)) as.character(df$consensus_source) else rep(NA_character_, n)
   dtxsid <- if ("consensus_dtxsid" %in% names(df)) as.character(df$consensus_dtxsid) else rep(NA_character_, n)
-  dtxsid_cols <- find_dtxsid_cols(df)
+  related <- names(df)[startsWith(names(df), paste0(prefix, "_"))]
 
-  for (i in seq_len(n)) {
-    src <- source[i]
-
-    if (!is.na(src) && nzchar(src) && !src %in% c("consensus", "manual_entry")) {
-      source_col <- source_to_column(prefix, src)
-      if (!is.na(source_col) && source_col %in% names(df) && !is.na(df[[source_col]][i])) {
-        values[i] <- as.character(df[[source_col]][i])
-        next
-      }
+  # Only loop over available fields. Explicit source values take precedence,
+  # including an empty string. A missing value can still use the ID match.
+  labels <- c("Name", "dtxsid", substring(related, nchar(prefix) + 2L))
+  sources <- setdiff(intersect(labels, source), c("", "consensus", "manual_entry"))
+  for (src in sources) {
+    field <- source_to_column(prefix, src)
+    if (field %in% names(df)) {
+      column <- df[[field]]
+      take <- which(source == src & !is.na(column))
+      values[take] <- as.character(column[take])
     }
+  }
 
-    if (!is.na(dtxsid[i]) && length(dtxsid_cols) > 0) {
-      for (dc in dtxsid_cols) {
-        if (!is.na(df[[dc]][i]) && identical(as.character(df[[dc]][i]), dtxsid[i])) {
-          candidate_col <- source_field_column(dc, prefix)
-          if (candidate_col %in% names(df) && !is.na(df[[candidate_col]][i])) {
-            values[i] <- as.character(df[[candidate_col]][i])
-            break
-          }
-        }
-      }
+  # Registry order breaks ties. Leave metadata columns out of this pass.
+  for (dc in find_dtxsid_cols(df)) {
+    if (!anyNA(values)) {
+      break
     }
+    field <- source_field_column(dc, prefix)
+    if (field %in% names(df)) {
+      ids <- df[[dc]]
+      column <- df[[field]]
+      take <- which(is.na(values) & !is.na(ids) & as.character(ids) == dtxsid & !is.na(column))
+      values[take] <- as.character(column[take])
+    }
+  }
 
-    # Backward-compatible fallback for legacy rows/tests without consensus_source
-    # or rows that have no DTXSID-bearing source, e.g. WQX-only evidence.
-    if (is.na(values[i])) {
-      prefixed_cols <- if (prefix %in% names(df)) prefix else character(0)
-      prefixed_cols <- c(prefixed_cols, grep(paste0("^", prefix, "_"), names(df), value = TRUE))
-      for (pc in prefixed_cols) {
-        if (!is.na(df[[pc]][i])) {
-          values[i] <- as.character(df[[pc]][i])
-          break
-        }
-      }
+  # Legacy and WQX-only rows fall back to the first available field.
+  for (field in c(intersect(prefix, names(df)), related)) {
+    if (!anyNA(values)) {
+      break
     }
+    column <- df[[field]]
+    take <- which(is.na(values) & !is.na(column))
+    values[take] <- as.character(column[take])
   }
 
   values
@@ -780,7 +780,15 @@ review_empty_columns <- function(df) {
   if (nrow(df) == 0L) {
     return(character())
   }
-  empty <- names(df)[vapply(df, function(values) all(review_filter_blank(values)), logical(1))]
+  # Most columns are populated from the first row or consist entirely of NA.
+  # Only ambiguous columns need whitespace checks down to the last row.
+  is_empty <- function(values) {
+    if (isFALSE(review_filter_blank(values[1L]))) {
+      return(FALSE)
+    }
+    all(is.na(values)) || all(review_filter_blank(values))
+  }
+  empty <- names(df)[vapply(df, is_empty, logical(1))]
   required <- c("Resolution", ".review_row")
   if (any(df$consensus_status %in% c("error", "unresolvable"))) {
     required <- c(required, "consensus_dtxsid")
@@ -1964,6 +1972,8 @@ mod_review_results_ui <- function(id) {
 #' @export
 mod_review_results_server <- function(id, data_store) {
   moduleServer(id, function(input, output, session) {
+    watch_project_review(data_store, session)
+
     load_wqx_override_choices <- function() {
       tryCatch(
         {
@@ -2043,6 +2053,8 @@ mod_review_results_server <- function(id, data_store) {
           input$identity_scope_action, input$identity_scope_kind, input$identity_scope_conflict,
           input$identity_scope_id, input$identity_scope_correspondence, input$identity_scope_reason,
           input$identity_scope_reference)
+        if (!save_project_review(data_store, list(review_decision_evidence = result$review_decision_evidence),
+          "Source decision", result)) return()
         data_store$resolution_state <- result$resolution_state
         data_store$identity_decisions <- result$identity_decisions
         data_store$review_decision_evidence <- result$review_decision_evidence
@@ -2271,8 +2283,8 @@ mod_review_results_server <- function(id, data_store) {
       )
     })
 
-    # Column visibility dropdown
-    output$col_visibility_dropdown <- renderUI({
+    # A column toggle changes the selection, never the source frame.
+    review_columns <- reactive({
       req(data_store$resolution_state, data_store$column_tags, data_store$clean)
 
       df_names <- derive_review_display_column_names(names(data_store$resolution_state), data_store$qc_results)
@@ -2281,18 +2293,27 @@ mod_review_results_server <- function(id, data_store) {
         review_internal_hidden_cols(df_names, data_store$dtxsid_cols %||% character(0)),
         review_empty_columns(data_store$resolution_state)
       )
-      choices <- derive_review_column_choices(upload_col_names, df_names, internal_hidden)
+      list(
+        upload = upload_col_names,
+        display = df_names,
+        hidden = internal_hidden,
+        choices = derive_review_column_choices(upload_col_names, df_names, internal_hidden)
+      )
+    })
 
+    output$col_visibility_dropdown <- renderUI({
+      columns <- review_columns()
+      choices <- columns$choices
       if (length(choices) == 0) {
         return(tags$small(class = "text-muted", "No toggleable columns available"))
       }
 
       visible_cols <- reconcile_visible_review_columns(
         isolate(data_store$review_visible_cols),
-        upload_col_names,
+        columns$upload,
         data_store$column_tags,
-        df_names,
-        internal_hidden
+        columns$display,
+        columns$hidden
       )
 
       selected <- intersect(visible_cols, choices)
@@ -2322,21 +2343,14 @@ mod_review_results_server <- function(id, data_store) {
     })
 
     output$visible_cols_count <- renderText({
-      req(data_store$resolution_state, data_store$column_tags, data_store$clean)
-
-      df_names <- derive_review_display_column_names(names(data_store$resolution_state), data_store$qc_results)
-      upload_col_names <- names(data_store$clean)
-      internal_hidden <- c(
-        review_internal_hidden_cols(df_names, data_store$dtxsid_cols %||% character(0)),
-        review_empty_columns(data_store$resolution_state)
-      )
+      columns <- review_columns()
       selected_source <- if (!is.null(input$visible_cols)) input$visible_cols else data_store$review_visible_cols
       visible_cols <- reconcile_visible_review_columns(
         selected_source,
-        upload_col_names,
+        columns$upload,
         data_store$column_tags,
-        df_names,
-        internal_hidden
+        columns$display,
+        columns$hidden
       )
 
       paste0("(", length(visible_cols), ")")
@@ -2345,28 +2359,20 @@ mod_review_results_server <- function(id, data_store) {
     observeEvent(
       input$visible_cols,
       {
-        req(data_store$resolution_state, data_store$column_tags, data_store$clean)
-
-        df_names <- derive_review_display_column_names(names(data_store$resolution_state), data_store$qc_results)
-        upload_col_names <- names(data_store$clean)
-        internal_hidden <- c(
-          review_internal_hidden_cols(df_names, data_store$dtxsid_cols %||% character(0)),
-          review_empty_columns(data_store$resolution_state)
-        )
-        choices <- derive_review_column_choices(upload_col_names, df_names, internal_hidden)
-        data_store$review_visible_cols <- intersect(clean_column_names(input$visible_cols), choices)
+        columns <- review_columns()
+        data_store$review_visible_cols <- intersect(clean_column_names(input$visible_cols), columns$choices)
         hidden <- derive_hidden_review_columns(
           input$visible_cols,
-          upload_col_names,
+          columns$upload,
           data_store$column_tags,
-          df_names,
-          internal_hidden
+          columns$display,
+          columns$hidden
         )
         session$sendCustomMessage(
           "review-columns",
           list(
             id = session$ns("curation_table"),
-            columns = unique(c(hidden, internal_hidden))
+            columns = unique(c(hidden, columns$hidden))
           )
         )
       },
@@ -2379,7 +2385,8 @@ mod_review_results_server <- function(id, data_store) {
     })
 
     # CSV download handler
-    output$download_csv <- downloadHandler(
+    output$download_csv <- review_download_handler(
+      data_store,
       filename = function() {
         file_base <- if (!is.null(data_store$file_info)) {
           tools::file_path_sans_ext(data_store$file_info$name)
@@ -2701,6 +2708,9 @@ mod_review_results_server <- function(id, data_store) {
             updated_df <- data_store$resolution_state
             updated_df <- init_resolution_state(updated_df)
             updated_df$.pinned[group_rows] <- TRUE
+            if (!persist_review_edit(data_store, updated_df)) {
+              return()
+            }
             data_store$resolution_state <- updated_df
 
             showNotification(
@@ -2711,6 +2721,9 @@ mod_review_results_server <- function(id, data_store) {
             updated_df <- data_store$resolution_state
             for (r in group_rows) {
               updated_df <- resolve_row(updated_df, r, chosen_column, data_store$dtxsid_cols)
+            }
+            if (!persist_review_edit(data_store, updated_df)) {
+              return()
             }
             data_store$resolution_state <- updated_df
 
@@ -2976,6 +2989,7 @@ mod_review_results_server <- function(id, data_store) {
               data_store$script_baseline_state, updated_df, group_rows, data_store$column_tags,
               input$modal_review_disposition %||% "other", normalize_row_flag(input$modal_row_flag), input$modal_row_flag_reason,
               raw_data = data_store$clean)
+            if (!persist_review_edit(data_store, updated_df, evidence, flags = TRUE)) return()
             data_store$review_decision_evidence <- evidence
             data_store$review_row_flags <- gui_review_row_flags(updated_df, data_store$column_tags)
             data_store$resolution_state <- updated_df
@@ -3025,6 +3039,9 @@ mod_review_results_server <- function(id, data_store) {
         # Safety reinforcement: resolve_row (Plan 01) sets .resolution_method="manual"
         updated_df$.resolution_method[r] <- "manual"
       }
+      if (!persist_review_edit(data_store, updated_df)) {
+        return()
+      }
       data_store$resolution_state <- updated_df
       data_store$consensus_summary <- recalc_consensus_summary(updated_df)
 
@@ -3071,6 +3088,9 @@ mod_review_results_server <- function(id, data_store) {
             updated_df <- resolve_row(updated_df, r, suggested_col, data_store$dtxsid_cols)
             updated_df$.resolution_method[r] <- "suggested-accept"
           }
+          if (!persist_review_edit(data_store, updated_df)) {
+            return()
+          }
           data_store$resolution_state <- updated_df
           data_store$consensus_summary <- recalc_consensus_summary(updated_df)
 
@@ -3107,6 +3127,9 @@ mod_review_results_server <- function(id, data_store) {
       updated_df <- data_store$resolution_state
       updated_df <- init_resolution_state(updated_df)
       updated_df$.pinned[group_rows] <- TRUE
+      if (!persist_review_edit(data_store, updated_df)) {
+        return()
+      }
       data_store$resolution_state <- updated_df
       data_store$consensus_summary <- recalc_consensus_summary(updated_df)
 
@@ -3173,6 +3196,9 @@ mod_review_results_server <- function(id, data_store) {
           wqx_dictionary = wqx_dictionary
         )
 
+        if (!persist_review_edit(data_store, apply_result$resolution_state)) {
+          return()
+        }
         data_store$resolution_state <- apply_result$resolution_state
         if (apply_result$valid_rows > 0) {
           incProgress(0.1, detail = "Fetching details for picked DTXSIDs...")
@@ -3257,6 +3283,9 @@ mod_review_results_server <- function(id, data_store) {
           )
 
           # Update state
+          if (!persist_review_edit(data_store, updated_df)) {
+            return()
+          }
           data_store$resolution_state <- updated_df
 
           # The chain fills consensus_dtxsid and leaves the status as is, so
@@ -3298,6 +3327,9 @@ mod_review_results_server <- function(id, data_store) {
             data_store$dtxsid_cols
           )
 
+          if (!persist_review_edit(data_store, updated_df)) {
+            return()
+          }
           data_store$resolution_state <- updated_df
           data_store$consensus_summary <- recalc_consensus_summary(updated_df)
 
@@ -3316,6 +3348,7 @@ mod_review_results_server <- function(id, data_store) {
     })
 
     replay_script_text <- function() {
+      check_project_review(data_store)
       req(data_store$resolution_state)
       tags <- data_store$column_tags %||% list()
 
@@ -3333,11 +3366,15 @@ mod_review_results_server <- function(id, data_store) {
       )
 
       baseline_state <- data_store$script_baseline_state %||% data_store$resolution_state
-      review_overrides <- build_review_overrides(
-        baseline_state,
-        gui_identity_replay_state(data_store$resolution_state, data_store$identity_decisions),
-        tag_map = full_tag_map
-      )
+      review_overrides <- if (!is.null(data_store$project)) {
+        project_replay_overrides(data_store$project_view)
+      } else {
+        build_review_overrides(
+          baseline_state,
+          gui_identity_replay_state(data_store$resolution_state, data_store$identity_decisions),
+          tag_map = full_tag_map
+        )
+      }
       should_harmonize <- !is.null(data_store$harmonize_results) || !is.null(data_store$toxval_output)
 
       generate_concert_script(
@@ -3373,7 +3410,7 @@ mod_review_results_server <- function(id, data_store) {
           names(tags)[tags == "CASRN"][1],
           data_store$cleaning_audit
         ),
-        row_flags = data_store$review_row_flags
+        row_flags = if (is.null(data_store$project)) data_store$review_row_flags
       )
     }
 
@@ -3432,7 +3469,8 @@ mod_review_results_server <- function(id, data_store) {
       showNotification("Script copied", type = "message", duration = 2)
     })
 
-    output$download_replay_script <- downloadHandler(
+    output$download_replay_script <- review_download_handler(
+      data_store,
       filename = function() {
         file_base <- if (!is.null(data_store$file_info) && !is.null(data_store$file_info$name)) {
           tools::file_path_sans_ext(data_store$file_info$name)
@@ -3447,7 +3485,8 @@ mod_review_results_server <- function(id, data_store) {
     )
 
     # Export Functionality
-    output$download_curated <- downloadHandler(
+    output$download_curated <- review_download_handler(
+      data_store,
       filename = function() {
         # Generate filename with timestamp
         file_base <- if (!is.null(data_store$file_info)) {
@@ -3635,6 +3674,7 @@ mod_review_results_server <- function(id, data_store) {
             data_store$script_baseline_state, updated_df, selected_rows, data_store$column_tags,
             input$batch_review_disposition %||% "other", normalize_row_flag(input$batch_row_flag), input$batch_row_flag_reason,
             raw_data = data_store$clean)
+          if (!persist_review_edit(data_store, updated_df, evidence, flags = TRUE)) return()
           data_store$review_decision_evidence <- evidence
           data_store$review_row_flags <- gui_review_row_flags(updated_df, data_store$column_tags)
           data_store$resolution_state <- updated_df
@@ -3964,6 +4004,9 @@ mod_review_results_server <- function(id, data_store) {
         updated_df$consensus_status[r] <- "unresolvable"
         updated_df$needs_review[r] <- TRUE
       }
+      if (!persist_review_edit(data_store, updated_df)) {
+        return()
+      }
       data_store$resolution_state <- updated_df
       data_store$consensus_summary <- recalc_consensus_summary(updated_df)
 
@@ -3988,7 +4031,8 @@ mod_review_results_server <- function(id, data_store) {
     })
     outputOptions(output, "harmonization_completed", suspendWhenHidden = FALSE)
 
-    output$download_toxval <- downloadHandler(
+    output$download_toxval <- review_download_handler(
+      data_store,
       filename = function() {
         file_base <- if (!is.null(data_store$file_info)) {
           tools::file_path_sans_ext(data_store$file_info$name)

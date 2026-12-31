@@ -61,6 +61,10 @@ ambiguity_local_hits <- function(queries) {
 # Require the same family, not just two labels ending in a plural.
 # Plurals and inverted word order can describe the same registry class.
 ambiguity_family <- function(x) {
+  mapped <- map_repeated_text(x, ambiguity_family)
+  if (!is.null(mapped)) {
+    return(mapped)
+  }
   x <- tolower(trimws(x))
   x <- sub("^([a-z]+)s?, ([a-z]+)$", r"(\2 \1)", x)
   x <- sub("^polyacrylates?$", "acrylic polymer", x)

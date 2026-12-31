@@ -419,19 +419,30 @@ combine_nonempty_columns <- function(df, cols) {
     return(value)
   }
 
+  # Keep first occurrences in column order, even when cells contain the separator.
+  values <- lapply(cols, function(col) {
+    x <- df[[col]]
+    # Date and time formatting can depend on other entries in a vector.
+    text <- if (is.object(x) || !is.atomic(x)) {
+      vapply(seq_len(n), function(i) as.character(x[i]), character(1))
+    } else {
+      as.character(x)
+    }
+    value <- trimws(text)
+    value[is.na(value) | !nzchar(value)] <- NA_character_
+    value
+  })
   result <- rep(NA_character_, n)
-  for (i in seq_len(n)) {
-    values <- character(0)
-    for (col in cols) {
-      value <- as.character(df[[col]][i])
-      if (!is.na(value) && nzchar(trimws(value))) {
-        values <- c(values, trimws(value))
-      }
+  for (j in seq_along(values)) {
+    keep <- !is.na(values[[j]])
+    for (k in seq_len(j - 1L)) {
+      keep <- keep & !(values[[k]] == values[[j]]) %in% TRUE
     }
-    values <- unique(values)
-    if (length(values) > 0) {
-      result[i] <- paste(values, collapse = "; ")
-    }
+    result[keep] <- ifelse(
+      is.na(result[keep]),
+      values[[j]][keep],
+      paste(result[keep], values[[j]][keep], sep = "; ")
+    )
   }
   result
 }
@@ -439,11 +450,20 @@ combine_nonempty_columns <- function(df, cols) {
 combine_reason_flags <- function(flags) {
   n <- if (length(flags) == 0) 0L else length(flags[[1]])
   result <- rep(NA_character_, n)
-  for (i in seq_len(n)) {
-    reasons <- names(flags)[vapply(flags, function(flag) isTRUE(flag[i]), logical(1))]
-    if (length(reasons) > 0) {
-      result[i] <- paste(reasons, collapse = "; ")
+  for (j in seq_along(names(flags))) {
+    nm <- names(flags)[j]
+    x <- flags[[j]]
+    # Only logical TRUE counts. Preserve isTRUE() for nonstandard inputs.
+    hit <- if (is.logical(x) && !is.object(x) && length(x) == n) {
+      !is.na(x) & x
+    } else {
+      vapply(seq_len(n), function(i) isTRUE(x[i]), logical(1))
     }
+    result[hit] <- ifelse(
+      is.na(result[hit]),
+      nm,
+      paste(result[hit], nm, sep = "; ")
+    )
   }
   result
 }
@@ -512,32 +532,29 @@ combine_tagged_values <- function(df, cols, row_ids) {
   }
 
   result <- rep(NA_character_, length(row_ids))
-  for (i in seq_along(row_ids)) {
-    row_id <- row_ids[i]
-    values <- character(0)
-    if (is.na(row_id) || row_id < 1 || row_id > nrow(df)) {
-      next
-    }
-    for (col in cols) {
-      if (!col %in% names(df)) {
-        next
-      }
-      value <- as.character(df[[col]][row_id])
-      if (!is.na(value) && nzchar(trimws(value))) {
-        values <- c(values, trimws(value))
-      }
-    }
-    values <- unique(values)
-    if (length(values) > 0) {
-      result[i] <- paste(values, collapse = "; ")
-    }
+  cols <- intersect(cols, names(df))
+  valid <- !is.na(row_ids) & row_ids >= 1 & row_ids <= nrow(df)
+  if (length(cols) == 0 || !any(valid)) {
+    return(result)
   }
+  # as.integer() truncates like base `[`, and tibbles reject fractional rows.
+  result[valid] <- combine_nonempty_columns(
+    df[as.integer(row_ids[valid]), cols, drop = FALSE],
+    cols
+  )
   result
 }
 
 collapse_detection_to_rows <- function(expanded_detection, n_rows) {
   row_detection <- empty_row_detection(n_rows)
   if (nrow(expanded_detection) == 0) {
+    return(row_detection)
+  }
+
+  # A single measurement per source row needs no split or conflict reduction.
+  if (identical(expanded_detection$orig_row_id, seq_len(n_rows))) {
+    common <- intersect(names(row_detection), names(expanded_detection))
+    row_detection[common] <- expanded_detection[common]
     return(row_detection)
   }
 

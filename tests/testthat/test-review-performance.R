@@ -77,3 +77,56 @@ test_that("review server rendering handles an empty filtered result", {
     expect_null(data_store$selected_visible_rows)
   })
 })
+
+test_that("review column visibility scans the full source once per change", {
+  source(test_path("..", "..", "scripts", "benchmark_review_results.R"), local = TRUE)
+  df <- review_benchmark_data(40L)
+  store <- review_benchmark_store(df)
+  scans <- 0L
+  original <- review_empty_columns
+  testthat::local_mocked_bindings(
+    review_empty_columns = function(values) {
+      if (identical(names(values), names(df))) {
+        scans <<- scans + 1L
+      }
+      original(values)
+    }
+  )
+  shiny::testServer(mod_review_results_server, args = list(data_store = store), {
+    before <- output$col_visibility_dropdown$html
+    expect_false(grepl("Sample3", before, fixed = TRUE))
+    session$setInputs(visible_cols = c("Chemical", "Sample2"))
+    expect_true(nzchar(output$visible_cols_count))
+    session$setInputs(visible_cols = "Chemical")
+    expect_equal(scans, 1L)
+
+    updated <- data_store$resolution_state
+    values <- updated$Sample3
+    values[length(values)] <- "present"
+    updated$Sample3 <- values
+    data_store$resolution_state <- updated
+    session$flushReact()
+    expect_true(grepl("Sample3", output$col_visibility_dropdown$html, fixed = TRUE))
+    expect_equal(scans, 2L)
+  })
+})
+
+test_that("detecting empty columns checks late evidence and retains blank semantics", {
+  n <- 100000L
+  blank <- rep_len(c(NA_character_, "", "  ", "\t\r\n"), n)
+  df <- data.frame(
+    consensus_status = "agree",
+    empty = blank,
+    missing = NA_real_,
+    empty_factor = factor(blank),
+    late = replace(blank, n, "last"),
+    late_factor = factor(replace(blank, n, "x")),
+    zero = 0,
+    flag = FALSE,
+    date = as.Date("2026-01-02"),
+    nonbreaking = "\u00a0",
+    stringsAsFactors = FALSE
+  )
+  expected <- names(df)[vapply(df, function(x) all(review_filter_blank(x)), logical(1))]
+  expect_identical(review_empty_columns(df), expected)
+})

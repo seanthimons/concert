@@ -254,6 +254,18 @@ parse_numeric_results <- function(values) {
     ))
   }
 
+  # Only unqualified decimals are independent of neighboring separator
+  # conventions. Preserve all original spellings and row indices on expansion.
+  keys <- repeated_text(values)
+  if (!is.null(keys) && all(grepl("^[0-9]+([.][0-9]+)?\\z", keys$values, perl = TRUE))) {
+    parsed <- parse_numeric_results(keys$values)
+    if (identical(parsed$orig_row_id, seq_along(keys$values)) && all(parsed$parse_flag == "")) {
+      out <- parsed[keys$index, , drop = FALSE]
+      out$orig_row_id <- seq_along(values)
+      return(out)
+    }
+  }
+
   # Step 1 (PARS-05): capture orig_result before any transformation
   orig_result <- as.character(values)
 

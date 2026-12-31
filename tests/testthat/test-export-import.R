@@ -755,15 +755,16 @@ test_that("validate_excel_size returns TRUE for small data frame", {
   expect_true(result)
 })
 
-test_that("validate_excel_size on data frame with 16,385 columns throws error", {
-  # Skip this test due to R memory constraints creating 16K+ column df
-  skip("Creating 16K+ column data frame causes segfault")
+test_that("Excel validation identifies a sheet with 16,385 columns", {
+  # One row is enough to exercise the column limit.
+  wide <- as.data.frame(matrix(seq_len(16385L), nrow = 1L))
+  expect_error(validate_excel_size(wide, "Curated Data"), "Sheet 'Curated Data' exceeds Excel column limit")
 })
 
-test_that("Error messages include sheet name", {
-  # Test with a mock that simulates exceeding limits without actually creating huge df
-  # We trust the logic is correct based on code inspection
-  skip("Skipping due to memory constraints - logic verified by code review")
+test_that("Excel validation reserves a row for the header and identifies the oversized sheet", {
+  expect_true(validate_excel_size(data.frame(id = seq_len(1048575L)), "Raw Data"))
+  tall <- data.frame(id = seq_len(1048576L))
+  expect_error(validate_excel_size(tall, "Raw Data"), "Sheet 'Raw Data' exceeds Excel row limit")
 })
 
 # ===== Test Suite: config import =====
