@@ -170,6 +170,16 @@ in 861 groups. Stratum retained 16,548 accepted identities and 13,168 pending
 items in 13,168 groups. Both datasets had zero recovery rows and zero
 live requests.
 
+## Existing Shiny limitation
+
+Both v0.7.6 and the installed candidate can clear the cleaned table when
+cleaning extracts a CAS number from a name. The [cleaning module](../../../R/mod_clean_data.R)
+stores the rows and adds a tag. The [app](../../../inst/app/app.R) sees the
+tag change and resets the cleaned data. In a separate 1,200-row check with
+six-digit synthetic names, the table went to zero rows on both builds.
+The input file stayed intact. The timed fixture uses four-digit names and
+does not exercise this reset. No extraction or tagging rule was changed.
+
 ## Verification
 
 All 180 synthetic sessions matched the [v0.7.6 checks](../session-175/checks.csv)
