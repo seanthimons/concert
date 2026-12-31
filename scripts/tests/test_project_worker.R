@@ -1,5 +1,6 @@
 source("scripts/session-benchmark/session.R", local = TRUE)
 source("inst/scripts/curation_project.R", local = TRUE)
+source("inst/scripts/curation_snapshots.R", local = TRUE)
 
 # Real ComptoxR in a child R process. The parent can only serve these
 # loopback requests if control has returned to Shiny's event loop.
@@ -121,7 +122,7 @@ submit_input <- function(session, path) {
   session$setInputs(`curation-run_curation` = 1L)
 }
 
-testthat::test_that("disconnect stops the child, and a restored private upload resumes only missing answers", {
+testthat::test_that("disconnect stops the child and a live backup resumes only missing answers", {
   root <- withr::local_tempdir()
   path <- file.path(root, "input.csv")
   write_session_input(path, 5L)
@@ -142,6 +143,9 @@ testthat::test_that("disconnect stops the child, and a restored private upload r
       testthat::expect_match(output[["curation-curation_progress"]]$html, "2 of 5 rows")
       testthat::expect_identical(project_view(p)$head$revision, 0L)
       testthat::expect_identical(project_session_index(p)$draft$details$search, data_store$pending_search$signature)
+      api$receipt <- backup_curation_project(p, file.path(root, "while-running"), archive = TRUE)
+      testthat::expect_true(api$child$is_alive())
+      testthat::expect_true(file.exists(api$receipt$manifest))
     })
   )
   testthat::expect_false(api$child$is_alive())
@@ -153,8 +157,12 @@ testthat::test_that("disconnect stops the child, and a restored private upload r
   unlink(path)
   api$calls <- list()
   api$block <- -1L
+  copy <- restore_curation_project(api$receipt$manifest, api$receipt$sha256, file.path(root, "restored"), "tester")
+  withr::defer(close_curation_project(copy))
+  testthat::expect_identical(project_view(copy)$head$revision, 0L)
+  testthat::expect_identical(project_session_index(copy), project_session_index(p))
   with_curation_project(
-    p,
+    copy,
     shiny::testServer(app$server, {
       session$flushReact()
       testthat::expect_match(output[["project_resume"]]$html, "2 of 5 rows")
@@ -167,7 +175,8 @@ testthat::test_that("disconnect stops the child, and a restored private upload r
       testthat::expect_identical(data_store$resolution_state$consensus_dtxsid, session_vocabulary(5L)$dtxsid)
       testthat::expect_identical(tolower(unlist(api$calls)), tolower(session_vocabulary(5L)$chemical[3:5]))
       testthat::expect_null(data_store$pending_search)
-      testthat::expect_identical(project_view(p)$head$revision, 1L)
+      testthat::expect_identical(project_view(copy)$head$revision, 1L)
+      testthat::expect_identical(project_view(p)$head$revision, 0L)
     })
   )
 })
