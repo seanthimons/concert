@@ -58,3 +58,23 @@ testthat::test_that("a single edit keeps the padded key and a mismatched trial c
   testthat::expect_error(read(within(edit, verified <- FALSE)))
   testthat::expect_error(read(rbind(edit, edit)))
 })
+
+project_results <- function(name, ...) {
+  utils::read.csv(file.path("docs/benchmarks/session-119", paste0(name, ".csv")), ...)
+}
+
+testthat::test_that("all compact review copies retain the protected controls and their pending work", {
+  original <- utils::read.csv("docs/benchmarks/session-175/replay.csv")
+  replay <- project_results("replay")
+  testthat::expect_equal(nrow(replay), 4L)
+  testthat::expect_equal(nrow(merge(original, replay, by = names(replay))), nrow(original))
+  copies <- project_results("backup-replay")
+  testthat::expect_equal(nrow(copies), 6L)
+  testthat::expect_true(all(table(copies$dataset, copies$trial) == 1L))
+  testthat::expect_true(all(copies$verified & copies$status == "reconcile"))
+  testthat::expect_true(all(copies$archived_bytes < copies$plain_bytes))
+  testthat::expect_true(all(copies$plain_bytes > copies$duckdb_bytes + copies$sqlite_bytes))
+  counts <- unique(replay[c("dataset", "accepted", "pending")])
+  testthat::expect_equal(nrow(merge(copies, counts, by = c("dataset", "pending"))), nrow(copies))
+  testthat::expect_equal(copies$rows, ifelse(copies$dataset == "janitor", 12138L, 29720L))
+})
