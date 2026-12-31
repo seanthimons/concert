@@ -1,6 +1,6 @@
 # Scoped by the two headless entry points. Keep failures out of the shared
 # chemical cache, including requests skipped after repeated transport errors.
-lookup_session <- function(offline, strict) {
+lookup_session <- function(offline, strict, pipeline = FALSE) {
   stopifnot(
     is.logical(offline),
     length(offline) == 1L,
@@ -12,6 +12,7 @@ lookup_session <- function(offline, strict) {
   session <- new.env(parent = emptyenv())
   session$offline <- offline
   session$strict <- strict
+  session$pipeline <- pipeline
   session$retry <- new.env(parent = emptyenv())
   session
 }
@@ -53,6 +54,7 @@ recovery_queue <- function(state) {
 }
 
 verify_search <- function(recovery, path = NULL) {
+  check_curation_checkpoint()
   if (!is.null(path) && (nrow(recovery) || file.exists(path))) {
     fs::dir_create(dirname(path))
     readr::write_csv(recovery, path, na = "")

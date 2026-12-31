@@ -225,7 +225,10 @@ curate_headless <- function(
   offline = FALSE,
   strict = FALSE
 ) {
-  previous <- options(concert.lookup_session = lookup_session(offline, strict))
+  previous <- options(
+    concert.lookup_session = lookup_session(offline, strict, pipeline = TRUE),
+    concert.curation_checkpoint = NULL
+  )
   on.exit(options(previous), add = TRUE)
 
   # skip_flags reserved for future use; isotope_match skip is handled internally by run_curation_pipeline()

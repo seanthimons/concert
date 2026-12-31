@@ -90,3 +90,77 @@ test_that("a missing authority chunk is retryable and saved source evidence keep
   expect_true(all(second$value$validation_status == "validated"))
   expect_equal(nrow(second$recovery), 0L)
 })
+
+test_that("row progress counts expanded occurrences once, including aliases in a decoded response", {
+  path <- withr::local_tempdir()
+  terms <- c("Example A", "example a", "Example B", "Example C", "Example A")
+  cleaned <- tibble::tibble(
+    name = terms,
+    original_row_id = c(1L, 1L, 2L, 3L, 4L),
+    multi_analyte_part_index = c(1L, 2L, NA_integer_, NA_integer_, NA_integer_)
+  )
+  keys <- curation_search_keys(cleaned, list(name = "Name"))
+  withr::local_envvar(ctx_api_key = "synthetic")
+  sent <- character()
+  request <- function(req) {
+    query <- strsplit(rawToChar(req$body$data), "\n", fixed = TRUE)[[1]]
+    sent <<- c(sent, query)
+    rows <- data.frame(
+      searchValue = query,
+      preferredName = query,
+      rank = 9L,
+      dtxsid = paste0("DTXSID", match(query, terms))
+    )
+    httr2::response(200L, headers = list("Content-Type" = "application/json"), body = charToRaw(jsonlite::toJSON(rows)))
+  }
+  run <- function() {
+    checkpoint_run(path, {
+      track_checkpoint_rows(keys, cleaned, list(name = "Name"))
+      httr2::with_mocked_responses(request, ctx_cached_names(unique(terms), "exact_name"))
+    })
+  }
+  interrupt <- function() {
+    decode <- ctx_batch_rows
+    count <- 0L
+    local_mocked_bindings(ctx_batch_rows = function(...) {
+      count <<- count + 1L
+      if (count > 1L) {
+        stop("interrupted decoder")
+      }
+      decode(...)
+    })
+    run()
+  }
+  expect_error(interrupt(), "interrupted decoder")
+  progress <- open_curation_checkpoint("fixed", 5L, directory = path)$last
+  expect_equal(progress$covered, 4L)
+  sent <- character()
+  resumed <- run()
+  expect_identical(sent, "Example C")
+  expect_identical(resumed$value$searchValue, unique(terms))
+  expect_identical(resumed$value$dtxsid, paste0("DTXSID", c(1, 1, 3, 4)))
+  expect_identical(resumed$progress$covered, 5L)
+})
+
+test_that("confirmed starts-with hits and empty responses survive a cold process cache", {
+  path <- withr::local_tempdir()
+  clear_starts_with_cache()
+  withr::defer(clear_starts_with_cache())
+  seen <- character()
+  local_mocked_bindings(
+    ct_chemical_search_start_with = function(name) {
+      seen <<- c(seen, name)
+      if (name == "no match") {
+        return(tibble::tibble())
+      }
+      tibble::tibble(dtxsid = "DTXSID1", preferredName = "Example", rank = 9L)
+    },
+    .package = "ComptoxR"
+  )
+  run <- function() checkpoint_run(path, search_starts_with(c("Example", "no match")))
+  first <- run()
+  clear_starts_with_cache()
+  seen <- character()
+  expect_identical(run()$value, first$value)
+  expect_length(seen, 0L)
+})

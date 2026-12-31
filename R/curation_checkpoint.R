@@ -110,6 +110,44 @@ open_curation_checkpoint <- function(
   state
 }
 
+# Count each cleaned occurrence at most once. A single confirmed answer
+# can cover many rows, and a row can require several independent lookups.
+track_checkpoint_rows <- function(plan, cleaned, tags) {
+  state <- getOption("concert.curation_checkpoint")
+  if (is.null(state)) {
+    return(invisible(NULL))
+  }
+  keys <- plan$dedup_key_map
+  keys <- keys[!keys$row_idx %in% plan$skipped_rows & !is.na(keys$dedup_key), ]
+  cas <- keys$tag_type == "CASRN"
+  if (any(cas)) {
+    keys$dedup_key[cas] <- as.character(as_cas(keys$dedup_key[cas]))
+  }
+  state$row_keys <- split(keys$row_idx, keys$dedup_key)
+  cols <- names(tags)[unlist(tags) %in% "DTXSID"]
+  ids <- unlist(lapply(cleaned[cols], normalize_source_dtxsid), use.names = FALSE)
+  state$source_keys <- if (length(ids)) split(rep(seq_len(nrow(cleaned)), length(cols)), ids) else list()
+  state$covered <- rep(FALSE, state$total)
+  for (source in ls(state$streams)) {
+    cover_checkpoint_rows(state, source, state$streams[[source]]$queried)
+  }
+}
+
+cover_checkpoint_rows <- function(state, source, keys) {
+  if (is.null(state$covered)) {
+    return(invisible(NULL))
+  }
+  index <- if (source == "source_identifier") {
+    state$source_keys
+  } else if (startsWith(source, "search_equal_bulk-") || source == "starts_with") {
+    state$row_keys
+  } else {
+    return(invisible(NULL))
+  }
+  rows <- unlist(index[keys], use.names = FALSE)
+  state$covered[rows] <- TRUE
+}
+
 remember_batch <- function(state, batch) {
   source <- batch$source
   entry <- state$streams[[source]]
@@ -134,8 +172,10 @@ checkpoint_answers <- function(source, queries, rows) {
   for (index in split(seq_along(pending), ceiling(seq_along(pending) / state$width))) {
     keys <- pending[index]
     block <- if (length(by_key)) rows[by_key %in% index, , drop = FALSE]
+    cover_checkpoint_rows(state, source, keys)
     progress <- list(
       total = state$total,
+      covered = sum(state$covered),
       confirmed = (state$last$confirmed %||% 0L) + length(keys),
       stage = sub("-[a-f0-9]+[.]rds$", "", source)
     )

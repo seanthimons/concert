@@ -615,6 +615,9 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
     # Earlier exact searches could store unacknowledged queries as misses.
     store$queried <- intersect(store$queried, store$rows$.query)
   }
+  if (!is.null(path) && !is.null(getOption("concert.curation_checkpoint"))) {
+    checkpoint_answers(basename(path), intersect(values, store$queried), store$rows)
+  }
   todo <- setdiff(values, store$queried)
   incomplete <- FALSE
   # Exact-name POSTs are already bounded and checkpointed in the decoder.
@@ -689,7 +692,19 @@ search_starts_with <- function(missed_names) {
 
   # Check cache for already-fetched terms
   cache_keys <- tolower(unique_names)
-  cached_mask <- vapply(cache_keys, exists, logical(1), envir = .starts_with_cache)
+  checkpoint <- getOption("concert.curation_checkpoint")
+  cache <- if (is.null(checkpoint)) .starts_with_cache else new.env(parent = emptyenv())
+  if (!is.null(checkpoint)) {
+    saved <- checkpoint_read("starts_with", cache_keys)
+    for (key in saved$queried) {
+      rows <- saved$rows[saved$rows$.query == key, , drop = FALSE]
+      if (NROW(rows)) {
+        rows$.query <- NULL
+      }
+      assign(key, rows %||% empty_result[, -1], envir = cache)
+    }
+  }
+  cached_mask <- vapply(cache_keys, exists, logical(1), envir = cache)
 
   uncached_names <- unique_names[!cached_mask]
   cached_names <- unique_names[cached_mask]
@@ -699,7 +714,7 @@ search_starts_with <- function(missed_names) {
   cached_results <- if (length(cached_names) > 0) {
     mapply(
       function(name, k) {
-        cached_payload <- get(k, envir = .starts_with_cache)
+        cached_payload <- get(k, envir = cache)
         if (nrow(cached_payload) > 0) {
           cached_payload |> dplyr::mutate(searchValue = name, .before = 1)
         } else {
@@ -747,7 +762,7 @@ search_starts_with <- function(missed_names) {
             )
             # Cache payload only (no searchValue) - avoids stale casing on retrieval
             payload <- result_chunk[, c("dtxsid", "preferredName", "searchName", "rank")]
-            assign(cache_key, payload, envir = .starts_with_cache)
+            assign(cache_key, payload, envir = cache)
             cached_results[[length(cached_results) + 1]] <- result_chunk
           } else {
             # Confirmed empty response (true miss) - cache a zero-row payload tibble
@@ -757,7 +772,14 @@ search_starts_with <- function(missed_names) {
               searchName = character(0),
               rank = integer(0)
             )
-            assign(cache_key, empty_payload, envir = .starts_with_cache)
+            assign(cache_key, empty_payload, envir = cache)
+          }
+          if (!is.null(checkpoint)) {
+            payload <- get(cache_key, envir = cache)
+            if (NROW(payload)) {
+              payload$.query <- cache_key
+            }
+            checkpoint_answers("starts_with", cache_key, payload)
           }
         },
         error = function(e) {
@@ -1679,6 +1701,7 @@ run_curation_pipeline <- function(
   warn_synonym_delimiter(synonym_diagnostics)
   column_tags <- column_tags[unlist(column_tags) %in% c("Name", "CASRN", "Other", "Synonym")]
   dedup_result <- curation_search_keys(clean_data, column_tags)
+  track_checkpoint_rows(dedup_result, clean_data, source_tags)
   search_skip_rows <- dedup_result$skipped_rows
   pre_resolved <- dedup_result$pre_resolved
 

@@ -1052,7 +1052,10 @@ curate_iterate <- function(
   offline = FALSE,
   strict = FALSE
 ) {
-  previous <- options(concert.lookup_session = lookup_session(offline, strict))
+  previous <- options(
+    concert.lookup_session = lookup_session(offline, strict, pipeline = TRUE),
+    concert.curation_checkpoint = NULL
+  )
   on.exit(options(previous), add = TRUE)
 
   if (!file.exists(decisions_path)) {

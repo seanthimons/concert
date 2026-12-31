@@ -258,8 +258,10 @@ stage_curate <- function(
       state$input_path
     )
     checkpoint <- open_curation_checkpoint(signature, nrow(cleaned), project, cache_dir, refresh_cache)
+    # Deferred PubChem, structure parents and post-review enrichment share
+    # the run, even when executed after this stage. Standalone calls end here.
     previous_checkpoint <- options(concert.curation_checkpoint = checkpoint)
-    on.exit(options(previous_checkpoint), add = TRUE)
+    if (!isTRUE(getOption("concert.lookup_session")$pipeline)) on.exit(options(previous_checkpoint), add = TRUE)
   }
   has_isotopes <- length(get_pre_resolved_isotope_rows(cleaned)) > 0L
   search_cache_path <- NULL

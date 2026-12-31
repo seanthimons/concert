@@ -161,6 +161,9 @@ chemi_components <- function(content) {
 # workflow, since the same structure can have two different parents.
 chemi_checkpoints <- function(smiles, workflows, run_path) {
   shared <- chemical_cache_path("structure_parents")
+  if (isTRUE(attr(shared, "private"))) {
+    shared <- NULL
+  }
   if (is.null(shared) && is.null(run_path)) {
     return(NULL)
   }
