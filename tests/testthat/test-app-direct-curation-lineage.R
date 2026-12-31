@@ -1,4 +1,5 @@
 test_that("full app direct curation retains source lineage through scoped review and rerun", {
+  local_inline_curation()
   withr::local_envvar(ctx_api_key = "synthetic-service-key")
   local_mocked_bindings(
     search_exact = function(names, ...) {

@@ -1,4 +1,5 @@
 test_that("actual app preserves WQX candidates through scoped GUI review and rerun", {
+  local_inline_curation()
   fixtures <- new.env(parent = globalenv())
   sys.source(test_path("../../inst/examples/wqx-review-app.R"), envir = fixtures)
   fixtures$with_wqx_review_fixture_services({

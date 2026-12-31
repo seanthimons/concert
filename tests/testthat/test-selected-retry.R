@@ -1,4 +1,5 @@
 test_that("direct retry matches original IDs, protects pins and rejects stale selections", {
+  local_inline_curation()
   source <- tibble::tibble(name = c("AName", "BName", "CName"), original_row_id = c(11L, 22L, 33L))
   tags <- list(name = "Name")
   state <- withr::with_options(

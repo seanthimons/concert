@@ -206,7 +206,12 @@ run_curation_job <- function(data_store, source, job, progress_callback) {
       enrichment_cache = data_store$enrichment_cache,
       synonym_queries = attr(pipeline_result, "synonym_queries")
     )
-    return(list(result = pipeline_result, post = post, notices = notices))
+    return(list(
+      result = pipeline_result,
+      post = post,
+      notices = notices,
+      incomplete = !is.null(degraded) || length(post$enrichment_failed) > 0L
+    ))
   }
   # Keep both the displayed review and its project view intact until
   # enrichment, replay and the final freshness check have succeeded.
@@ -334,7 +339,11 @@ run_curation_job <- function(data_store, source, job, progress_callback) {
     type = "message",
     duration = 8
   )
-  list(fields = as.list(candidate)[setdiff(names(candidate), inputs)], notices = notices)
+  list(
+    fields = as.list(candidate)[setdiff(names(candidate), inputs)],
+    notices = notices,
+    incomplete = !is.null(degraded) || length(candidate$enrichment_failed) > 0L
+  )
 }
 
 # Local projects use their authoritative decision log instead. For a plain

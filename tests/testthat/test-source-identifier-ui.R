@@ -97,6 +97,7 @@ test_that("actual GUI flag evidence separates immutable automated and final stat
 })
 
 test_that("GUI curation keeps source validation as evidence without promotion", {
+  local_inline_curation()
   withr::local_envvar(ctx_api_key = "mock-key")
   store <- shiny::reactiveValues(
     clean = tibble::tibble(source = "DTXSID123", original_row_id = 1L),

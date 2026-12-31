@@ -4,6 +4,7 @@ session_sections <- function() {
   list(
     source = c("raw", "clean", "detection", "file_info", "workbook_sheets"),
     settings = c(
+      "pending_search",
       "selected_columns",
       "column_tags",
       "numeric_tags",
@@ -62,6 +63,7 @@ session_sections <- function() {
 # Cleaning or expanding the source invalidates row-aligned review data. Keep
 # the last verified review in its own slot until this draft passes replay.
 start_project_draft <- function(store) {
+  store$pending_search <- store$curation_counts <- store$curation_error <- NULL
   if (is.null(store$project)) {
     return(invisible(NULL))
   }
@@ -130,7 +132,7 @@ session_save <- function(store, index, slot, changed, tab, finish_draft) {
     parts$source$file_info$datapath <- NULL
   }
   head <- store$project_view$head %||% project$head()
-  details <- list(stage = session_stage(store), tab = tab, saved = Sys.time())
+  details <- list(stage = session_stage(store), tab = tab, saved = Sys.time(), search = store$pending_search$signature)
   if (
     "source" %in%
       names(parts) &&
@@ -187,6 +189,9 @@ session_restore <- function(project, index, slot, session) {
   candidate$prev_chemical_tags <- candidate$column_tags
   candidate$prev_numeric_tags <- candidate$numeric_tags
   candidate$project <- project
+  if (!is.null(candidate$pending_search)) {
+    candidate$curation_counts <- project$search_progress(candidate$pending_search$signature)
+  }
   if (slot == "review") {
     view <- project$view()
     if (!identical(hash, view$fields$checkpoint$sha256) || is.null(candidate$script_baseline_state)) {
@@ -222,6 +227,13 @@ session_navigation <- function(store, tab, show, session) {
   for (name in setdiff(visible, "data_preview")) {
     show(name)
   }
+  if (!is.null(store$pending_search)) {
+    tab <- if (is.null(store$pending_search$rows)) "run_curation_tab" else "review_results"
+    if (!tab %in% visible) {
+      visible <- c(visible, tab)
+      show(tab)
+    }
+  }
   if (!length(tab) || !tab %in% visible) {
     tab <- utils::tail(visible, 1L)
   }
@@ -253,7 +265,13 @@ watch_project_session <- function(store, input, output, session, show) {
       if (is.null(item)) {
         return(NULL)
       }
-      shiny::actionButton(id, paste("Resume", item$details$stage, "session"), class = "btn-outline-primary mb-2")
+      counts <- if (!is.null(item$details$search)) {
+        tryCatch(project$search_progress(item$details$search), error = function(e) NULL)
+      }
+      shiny::tags$div(
+        shiny::actionButton(id, paste("Resume", item$details$stage, "session"), class = "btn-outline-primary mb-2"),
+        shiny::tags$small(curation_progress_text(counts))
+      )
     }
     shiny::tagList(
       shiny::tags$p(class = "small", "This local project saves a private copy of the upload and your progress."),

@@ -32,6 +32,7 @@ curation_scope_rerun_save <- function(df) {
 }
 
 test_that("curation observer preserves source-scoped decisions without compound-wide promotion", {
+  local_inline_curation()
   withr::local_envvar(ctx_api_key = "mock-test-key")
   notices <- character()
   fresh <- curation_scope_rerun_fixture()

@@ -2007,15 +2007,24 @@ run_curation_pipeline <- function(
     synonym_queries
   )
   resolved_df <- primary_verification(resolved_df, dedup_result, suffixes)
+  if (!is.null(progress_callback)) {
+    progress_callback("identifiers", "Checking source identifiers...")
+  }
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
   elapsed("mapping and consensus")
   if (isTRUE(desalt)) {
     name_cols <- names(column_tags)[column_tags == "Name"]
+    if (!is.null(progress_callback)) {
+      progress_callback("parents", "Checking parent structures...")
+    }
     resolved_df <- add_salt_parent_candidates(resolved_df, name_cols, original_data)
   }
   elapsed("salt parents")
   # Always on: only unresolved rows are queried and failures are recorded, not raised.
+  if (!is.null(progress_callback)) {
+    progress_callback("resolver", "Checking unresolved names...")
+  }
   resolved_df <- add_resolver_candidates(
     resolved_df,
     names(column_tags)[column_tags == "Name"],
@@ -2025,6 +2034,9 @@ run_curation_pipeline <- function(
 
   elapsed("resolver")
   if (isTRUE(pubchem)) {
+    if (!is.null(progress_callback)) {
+      progress_callback("pubchem", "Checking PubChem candidates...")
+    }
     resolved_df <- pubchem_pass(resolved_df, column_tags, original_data, desalt)
   }
   # Return full pipeline result

@@ -1,6 +1,8 @@
 source("scripts/session-benchmark/recovery.R", local = TRUE)
 
 testthat::test_that("a failed rerun never replaces a reviewed project or publishes rejected evidence", {
+  source("tests/testthat/helper-curation-worker.R", local = TRUE)
+  local_inline_curation()
   root <- withr::local_tempdir()
   local_registry()
   withr::local_envvar(ctx_api_key = "synthetic")

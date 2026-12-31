@@ -27,6 +27,10 @@ write_session_input <- function(path, rows, append = 0L) {
 
 # Echo a fixed answer for each query, independent of batching and request order.
 with_session_responses <- function(root, code) {
+  if (exists("launch_curation_worker", envir = asNamespace("concert"), inherits = FALSE)) {
+    source("tests/testthat/helper-curation-worker.R", local = TRUE)
+    local_inline_curation()
+  }
   vocab <- session_vocabulary(1100L)
   withr::local_envvar(c(ctx_api_key = "synthetic", batch_limit = "200"))
   withr::local_options(list(

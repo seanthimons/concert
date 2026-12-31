@@ -1904,6 +1904,7 @@ mod_review_results_ui <- function(id) {
 
     div(
       id = ns("review_results_ui"),
+      uiOutput(ns("retry_progress")),
 
       # Content when curation completed
       conditionalPanel(
@@ -2097,6 +2098,9 @@ mod_review_results_ui <- function(id) {
 mod_review_results_server <- function(id, data_store) {
   moduleServer(id, function(input, output, session) {
     watch_project_review(data_store, session)
+    controller <- curation_controller(data_store, session)
+    output$retry_progress <- renderUI(curation_progress_ui(data_store, session, selected = TRUE))
+    observeEvent(input$cancel_curation, controller$cancel())
 
     load_wqx_override_choices <- function() {
       tryCatch(
@@ -4011,54 +4015,28 @@ mod_review_results_server <- function(id, data_store) {
         notify_user("The selection changed. Open the retry dialog again.", type = "warning")
         return()
       }
+      submit_retry(selected_rows, new_tags)
+    })
+
+    submit_retry <- function(rows, tags, resume = FALSE) {
+      complete <- function() {
+        data_store$error_filter_active <- FALSE
+        data_store$unassigned_untagged_filter_active <- FALSE
+        data_store$selected_error_rows <- NULL
+        updateActionButton(session, "filter_errors", label = "Show Errors")
+        updateActionButton(session, "filter_unassigned_untagged", label = "Show Untagged Unresolved")
+      }
       tryCatch(
-        {
-          request <- retry_request(data_store, selected_rows, new_tags)
-          withProgress(message = "Re-curating selected rows...", value = 0, {
-            result <- run_curation_pipeline(
-              clean_data = request$input$clean_data,
-              column_tags = new_tags,
-              original_data = request$input$original_data,
-              wqx_threshold = data_store$wqx_threshold %||% 0.85,
-              starts_with = isTRUE(data_store$starts_with),
-              pubchem = isTRUE(data_store$pubchem),
-              desalt = isTRUE(data_store$desalt),
-              ignored_identifier_cols = data_store$ignored_identifier_cols %||% character(),
-              progress_callback = function(stage, msg) incProgress(0.15, detail = msg)
-            )
-            post <- postprocess_curation_candidates(
-              result$results,
-              new_tags,
-              enrichment_cache = data_store$enrichment_cache,
-              synonym_queries = attr(result, "synonym_queries")
-            )
-            degraded <- search_failure_message(
-              search_failure_summary(result),
-              "Re-curate these rows once the CompTox API recovers."
-            )
-            if (!is.null(degraded)) {
-              notify_user(degraded, type = "warning", duration = NULL)
-            }
-            statuses <- apply_curation_retry(data_store, request, result, post)
-            resolved <- sum(statuses %in% c("agree", "agree_caveat", "single", "manual"))
-            unresolved <- sum(statuses == "unresolvable", na.rm = TRUE)
-            notify_user(
-              sprintf("Re-curation complete: %d resolved, %d unresolvable", resolved, unresolved),
-              type = if (unresolved > 0) "warning" else "message",
-              duration = 8
-            )
-          })
-          data_store$error_filter_active <- FALSE
-          data_store$unassigned_untagged_filter_active <- FALSE
-          data_store$selected_error_rows <- NULL
-          updateActionButton(session, "filter_errors", label = "Show Errors")
-          updateActionButton(session, "filter_unassigned_untagged", label = "Show Untagged Unresolved")
-        },
+        controller$submit(retry_request(data_store, rows, tags), complete, resume),
         error = function(e) {
-          log_condition("selected-row re-curation", e)
-          notify_user(paste("Re-curation failed:", e$message), type = "error", duration = NULL)
+          notify_user(paste("Re-curation failed:", conditionMessage(e)), type = "error", duration = NULL)
         }
       )
+    }
+    observeEvent(input$resume_curation, {
+      pending <- data_store$pending_search
+      req(length(pending$rows))
+      submit_retry(pending$rows, pending$tags, TRUE)
     })
 
     # Handle WQX Review button click - open modal with review options
@@ -4224,7 +4202,7 @@ mod_review_results_server <- function(id, data_store) {
 
     # Curation completed indicator
     output$curation_completed <- reactive({
-      !is.null(data_store$curation_status) && data_store$curation_status == "completed"
+      !is.null(data_store$resolution_state)
     })
     outputOptions(output, "curation_completed", suspendWhenHidden = FALSE)
 
