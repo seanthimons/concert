@@ -692,32 +692,39 @@ test_that("changing the header of a restored session keeps its sheet and stays m
 })
 
 test_that("restoring and cancelling a manual header leave the saved table in place", {
+  # Exports omit the original header and front matter from the raw data sheet.
   config <- tibble::tibble(
     key = c("header_row", "header_rows", "detection_method", "sheet"),
-    value = c("3", "2,3", "manual", "Site B")
+    value = c("7", "5,6,7", "manual", "Site B")
   )
-  raw <- tibble::tibble(chemical = c("Lead", "Zinc", "Tin"), value = c("1", "2", "3"))
+  raw <- tibble::tibble(chemical = c("Lead", "Zinc"), value = c("1", "2"))
   store <- create_test_store()
+  notices <- character()
+  local_mocked_bindings(notify_user = function(message, ...) notices <<- c(notices, message))
   shiny::testServer(mod_file_upload_server, args = list(data_store = store), {
     session$setInputs(detection_mode = "auto", manual_header_row = 1L, manual_header_depth = 1L)
     root <- session$rootScope()
     sent <- new.env(parent = emptyenv())
-    root$sendInputMessage <- function(inputId, message) sent[[inputId]] <- message$value
+    root$sendInputMessage <- function(inputId, message) sent[[inputId]] <- message
     restored <- hydrate_session_state(list(raw_data = raw, config = config))$state
     for (field in c("raw", "clean", "detection")) {
       store[[field]] <- restored[[field]]
     }
     store$cleaned_data <- store$clean
     session$flushReact()
-    expect_identical(sent$detection_mode, "manual")
-    expect_identical(sent$manual_header_row, "2")
-    expect_identical(sent$manual_header_depth, "2")
-    session$setInputs(detection_mode = "manual", manual_header_row = 2L, manual_header_depth = 2L)
+    expect_identical(sent$detection_mode$value, "manual")
+    expect_identical(sent$manual_header_row$value, "5")
+    expect_identical(sent$manual_header_depth$value, "3")
+    expect_gte(as.integer(sent$manual_header_row$max), 5L)
+    expect_gte(as.integer(sent$manual_header_depth$max), 3L)
+    session$setInputs(detection_mode = "manual", manual_header_row = 5, manual_header_depth = 3)
+    expect_length(notices, 0L)
     expect_null(pending_table())
     session$setInputs(detection_mode = "auto")
     expect_false(is.null(pending_table()))
     session$setInputs(cancel_table = 1L)
-    session$setInputs(detection_mode = "manual", manual_header_row = 2L, manual_header_depth = 2L)
+    session$setInputs(detection_mode = "manual", manual_header_row = 5, manual_header_depth = 3)
+    expect_length(notices, 0L)
     expect_null(pending_table())
     expect_identical(store$clean, restored$clean)
   })

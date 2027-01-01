@@ -307,13 +307,17 @@ mod_file_upload_server <- function(
       replace_table(table)
     })
 
+    loaded_manual_rows <- function() {
+      detection <- data_store$detection
+      if (identical(detection$method, "manual")) detection$header_rows %||% detection$header_row
+    }
+
     # A restored table can have a manual header even in a fresh browser.
     sync_header_controls <- function() {
-      detection <- data_store$detection
-      rows <- detection$header_rows %||% detection$header_row
-      manual <- identical(detection$method, "manual")
+      rows <- loaded_manual_rows()
+      manual <- length(rows) > 0L
       updateRadioButtons(session, "detection_mode", selected = if (manual) "manual" else "auto")
-      n <- nrow(data_store$raw)
+      n <- max(nrow(data_store$raw), rows)
       updateNumericInput(session, "manual_header_row", value = if (manual) rows[[1]], max = n)
       updateNumericInput(session, "manual_header_depth", value = if (manual) length(rows), max = n)
     }
@@ -568,6 +572,20 @@ mod_file_upload_server <- function(
           return()
         }
 
+        # Ignore the echo of a restore or cancel before validating a new
+        # selection. An export omits the original headers and front matter.
+        rows <- loaded_manual_rows()
+        if (!length(rows) && identical(input$detection_mode, "auto")) {
+          return()
+        }
+        if (
+          length(rows) &&
+            identical(input$detection_mode, "manual") &&
+            isTRUE(input$manual_header_row == rows[[1]]) &&
+            isTRUE((input$manual_header_depth %||% 1L) == length(rows))
+        ) {
+          return()
+        }
         header_rows <- manual_header_rows(nrow(data_store$raw))
         if (!is.null(header_rows)) {
           err <- manual_header_row_error(header_rows, nrow(data_store$raw))
@@ -575,17 +593,6 @@ mod_file_upload_server <- function(
             notify_user(err, type = "warning")
             return()
           }
-        }
-
-        # Updates sent on cancel or restore echo back through these inputs.
-        # A restored export contains the extracted table, without its headers.
-        detection <- data_store$detection
-        manual <- identical(detection$method, "manual")
-        if (
-          identical(input$detection_mode, if (manual) "manual" else "auto") &&
-            (!manual || identical(as.integer(header_rows), detection$header_rows))
-        ) {
-          return()
         }
 
         tryCatch(

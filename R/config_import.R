@@ -349,11 +349,15 @@ parse_integer <- function(value, default = NA_integer_) {
 
 hydrate_detection <- function(config) {
   header_row <- parse_integer(config_value(config, "header_row", "1"), default = 1L)
+  if (header_row < 1L || header_row == .Machine$integer.max) {
+    header_row <- 1L
+  }
   header_rows <- strsplit(config_value(config, "header_rows", as.character(header_row)), ",", fixed = TRUE)[[1]]
-  header_rows <- suppressWarnings(as.integer(header_rows))
-  if (anyNA(header_rows) || any(diff(header_rows) != 1L) || max(header_rows) != header_row) {
+  header_rows <- suppressWarnings(as.numeric(header_rows))
+  if (!is.null(manual_header_row_error(header_rows, header_row)) || max(header_rows) != header_row) {
     header_rows <- header_row
   }
+  header_rows <- as.integer(header_rows)
   confidence <- parse_number(config_value(config, "detection_confidence", NA_character_))
   sheet <- config_value(config, "sheet", NA_character_)
 

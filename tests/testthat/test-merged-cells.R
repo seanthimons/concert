@@ -190,4 +190,10 @@ test_that("an exported session restores its sheet and header rows", {
   expect_equal(old$header_rows, 2L)
   expect_equal(old$metadata_rows, 1L)
   expect_null(old$sheet)
+
+  # A malformed range must not produce a negative number of metadata rows.
+  config$value[2] <- "0,1,2"
+  expect_identical(hydrate_detection(config)$header_rows, 2L)
+  config$value[1:2] <- c("0", "0")
+  expect_identical(hydrate_detection(config)$header_rows, 1L)
 })
