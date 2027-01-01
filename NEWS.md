@@ -1,23 +1,105 @@
 
 
 
+## concert 0.8.2 (2027-01-01)
+
+#### Other changes
+
+- bump version to 0.8.2 \[skip ci\]
+  ([a4c8b19](https://github.com/seanthimons/concert/tree/a4c8b198c7f97578e62e4d3cb36771c3a01c264d))
+
+Full set of changes:
+[`v0.8.1...v0.8.2`](https://github.com/seanthimons/concert/compare/v0.8.1...v0.8.2)
+
 ## concert 0.8.1 (2027-01-01)
+
+#### New features
+
+- queue curation in a supervised worker and resume after disconnect
+  (#177, #30)
+  ([45e8fdb](https://github.com/seanthimons/concert/tree/45e8fdbd73a2dedd3a107a1e7727a280e0ce07cc))
+- track saved evidence by row across deferred search stages (#30)
+  ([464d17b](https://github.com/seanthimons/concert/tree/464d17bd8a6dabdd0ac44010565efd4d040d698c))
+- resume verified lookup batches after process loss (#30)
+  ([bb3dcec](https://github.com/seanthimons/concert/tree/bb3dcec31c3abf6f2ba9140cceea0bd8e63dad63))
+- resume a private project from upload through harmonization (#28)
+  ([df8580c](https://github.com/seanthimons/concert/tree/df8580c8ccf72a381c413f23797739c7cf4ebaf6))
+- save checksummed draft and review sections per reviewer (#28)
+  ([49b3299](https://github.com/seanthimons/concert/tree/49b3299c4a9b36c903b96e6921136b0408472da7))
 
 #### Bug fixes
 
 - restore saved headers beyond the exported row count (#121)
   ([500c252](https://github.com/seanthimons/concert/tree/500c252d77e6151250707bdfd2ddc31a65f3b41c))
+- check the project lock against the requested export paths (#236)
+  ([e3461fa](https://github.com/seanthimons/concert/tree/e3461fae48d070a4a8db2152ad08676bc5c9b48b))
+- reject a resumed search after another run or reviewer advances the
+  project (#233)
+  ([d320ff6](https://github.com/seanthimons/concert/tree/d320ff6c9a07834ded6150dadca5dd99cc97effc))
 - validate header depth and restore the saved header controls (#121)
   ([f7b2e16](https://github.com/seanthimons/concert/tree/f7b2e163cbc5c6874a995bb39b17b286d3a92763))
 - keep the sheet picker available when the first sheet is empty (#118)
   ([759db9e](https://github.com/seanthimons/concert/tree/759db9e5b62c9641f6cd929757a3b571a2d6a3f2))
+- offer enrichment recovery and keep completed reviews after a QC error
+  (#30, #234)
+  ([d280ebb](https://github.com/seanthimons/concert/tree/d280ebb00cd1e410ef42c9ef894b4d27ad5a9d1a))
+- keep confirmed CID links and structures across failed follow-up
+  requests (#30)
+  ([10cd01c](https://github.com/seanthimons/concert/tree/10cd01c0a77f6be207346ce793864ac390ce2368))
+- journal validated PubChem answers and honor recorded evidence (#30,
+  #177)
+  ([9c48332](https://github.com/seanthimons/concert/tree/9c483324fc634629e21e1cf927a017db56a173bd))
+- retain partial evidence and retryable rows after interrupted lookups
+  (#232, #30)
+  ([fa7451b](https://github.com/seanthimons/concert/tree/fa7451bdc15a4a7de457b06257281cd8de3fc002))
+- prefer confirmed evidence over mutable legacy cache entries (#30)
+  ([ff8f8e9](https://github.com/seanthimons/concert/tree/ff8f8e959df99927cfade9991a83a0e143cebe44))
+- confirm the same source layout after worker and headless replay (#233,
+  #177)
+  ([2b6c8f9](https://github.com/seanthimons/concert/tree/2b6c8f9bd653ca47fa4d49fdb05db23532e3a88c))
+- retry only unanswered CAS, detail, synonym and source-ID queries (#30)
+  ([e0d735c](https://github.com/seanthimons/concert/tree/e0d735c6025cca49a3e02f88cc3546792e4d37a3))
+- recover interrupted output sets and publish the completion lock last
+  (#236)
+  ([32afd8e](https://github.com/seanthimons/concert/tree/32afd8e5dedf9b0a00f5d40eb2045dadee6f19a4))
+- publish a staged export only for the reviewed head (#235)
+  ([10e3d22](https://github.com/seanthimons/concert/tree/10e3d223f0648f9133cedcc30e7c952a28bbd91e))
+- capture the expected predecessor before curation starts (#233)
+  ([3159aae](https://github.com/seanthimons/concert/tree/3159aaec6869cc6f41ea866cd05d88cd269fac17))
+- keep the verified review until replay succeeds (#234)
+  ([7b8dd8b](https://github.com/seanthimons/concert/tree/7b8dd8ba45a75969f937b0101dc5e90d4774669c))
+- retry the selected cleaned occurrence with its own evidence (#232)
+  ([139b0df](https://github.com/seanthimons/concert/tree/139b0df9b146b03d9b396dbe470a531af72ccdd1))
 - read merged cells, chosen sheets and date-coerced CASRNs reliably
   ([4d07f3f](https://github.com/seanthimons/concert/tree/4d07f3fa5a67f32fde7ece31265a388443042f98))
 
+#### Refactorings
+
+- separate worker computation from review publication (#177)
+  ([23046bb](https://github.com/seanthimons/concert/tree/23046bb567d4d04e9ad2615999b36f0593750052))
+
+#### Performance
+
+- index saved answers and combine lookup batches once (#30)
+  ([5672b02](https://github.com/seanthimons/concert/tree/5672b0260b00c71ec3ee4833555de28a7b141766))
+
 #### Tests
 
+- exercise SQLite caching through the checkpoint-aware adapter (#30)
+  ([3d979c4](https://github.com/seanthimons/concert/tree/3d979c47733d1d1686fd3b67573e1cf73dcc3fa3))
+- resume interrupted Shiny curation from a live project backup (#28,
+  #30, #177)
+  ([c4a1933](https://github.com/seanthimons/concert/tree/c4a19332125bde7550ff272dcc17e552643fb326))
 - add a workbook for checking merged cells and CASRN dates by hand
   ([13a1a5b](https://github.com/seanthimons/concert/tree/13a1a5bc7a307dbe2a753984fc0cd9a5b2a03720))
+
+#### Docs
+
+- update NEWS.md for v0.8.1 \[skip ci\]
+  ([5ac24f0](https://github.com/seanthimons/concert/tree/5ac24f0032b6478b79093b27cc01ad76968f9c22))
+- describe private recovery, worker limits and verified exports (#28,
+  #30, #177)
+  ([219a2be](https://github.com/seanthimons/concert/tree/219a2be394625430d1e564a595be9fec21f2d075))
 
 #### Other changes
 
