@@ -1,6 +1,34 @@
 
 
 
+## concert 0.8.1 (2027-01-01)
+
+#### Bug fixes
+
+- restore saved headers beyond the exported row count (#121)
+  ([500c252](https://github.com/seanthimons/concert/tree/500c252d77e6151250707bdfd2ddc31a65f3b41c))
+- validate header depth and restore the saved header controls (#121)
+  ([f7b2e16](https://github.com/seanthimons/concert/tree/f7b2e163cbc5c6874a995bb39b17b286d3a92763))
+- keep the sheet picker available when the first sheet is empty (#118)
+  ([759db9e](https://github.com/seanthimons/concert/tree/759db9e5b62c9641f6cd929757a3b571a2d6a3f2))
+- read merged cells, chosen sheets and date-coerced CASRNs reliably
+  ([4d07f3f](https://github.com/seanthimons/concert/tree/4d07f3fa5a67f32fde7ece31265a388443042f98))
+
+#### Tests
+
+- add a workbook for checking merged cells and CASRN dates by hand
+  ([13a1a5b](https://github.com/seanthimons/concert/tree/13a1a5bc7a307dbe2a753984fc0cd9a5b2a03720))
+
+#### Other changes
+
+- bump version to 0.8.1 \[skip ci\]
+  ([722c4c6](https://github.com/seanthimons/concert/tree/722c4c60372482229a459fe72a7a6087c9bb5b32))
+- remove files for testing by hand
+  ([23d4cfc](https://github.com/seanthimons/concert/tree/23d4cfc31e0d61a8bddb167ec0bac21300af79c3))
+
+Full set of changes:
+[`v0.8.0...v0.8.1`](https://github.com/seanthimons/concert/compare/v0.8.0...v0.8.1)
+
 ## concert 0.8.0 (2026-12-31)
 
 #### New features
@@ -249,6 +277,8 @@
 
 #### Docs
 
+- update NEWS.md for v0.8.0 \[skip ci\]
+  ([bcbd96a](https://github.com/seanthimons/concert/tree/bcbd96a8586c9afb347c2cb94f709a82256ac797))
 - show how to reproduce the formatting and lint checks (#228)
   ([d1e9032](https://github.com/seanthimons/concert/tree/d1e9032e3f5e473c85df88e3d2231095d2d19b9c))
 - update NEWS.md for v0.7.8 \[skip ci\]
