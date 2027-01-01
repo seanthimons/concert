@@ -13,7 +13,8 @@ stage_ingest(
   activate_all_references = FALSE,
   site_manifest = NULL,
   site_alias_map = NULL,
-  ignored_identifier_cols = character()
+  ignored_identifier_cols = character(),
+  sheet = NULL
 )
 }
 \arguments{
@@ -37,7 +38,9 @@ whole, so do not use them for synonym lists.}
 
 \item{header_row}{Integer or NULL. If NULL (default), frontmatter detection
 runs automatically. If an integer, that row number is used as the header
-row (manual override).}
+row (manual override). A run of rows such as \code{1:2} reads a header that
+spans several rows and joins its labels ("Result" over "Min" becomes
+\code{result_min}). Rows count from the first non-blank row of the sheet.}
 
 \item{reference_lists}{Named list of reference data. If NULL (default), the
 package-bundled reference cache is loaded automatically. If provided, must
@@ -60,6 +63,9 @@ in the workbook export.}
 
 \item{ignored_identifier_cols}{Retained identifier columns deliberately
 treated as metadata. These columns never supply identity evidence.}
+
+\item{sheet}{Character or NULL. Excel worksheet to read. NULL (default) reads
+the first visible sheet. Ignored for CSV files.}
 }
 \value{
 A curation state list. See \code{\link[=curate_headless]{curate_headless()}} for the composed run.

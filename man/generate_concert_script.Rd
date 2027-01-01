@@ -36,7 +36,8 @@ generate_concert_script(
   review_decision_evidence = NULL,
   identity_decisions = NULL,
   candidate_validation = NULL,
-  toxval_identity_mode = "lookup"
+  toxval_identity_mode = "lookup",
+  sheet = NULL
 )
 }
 \arguments{
@@ -46,7 +47,8 @@ generate_concert_script(
 
 \item{tag_map}{Named list of chemical, numeric, metadata, and study tags.}
 
-\item{header_row}{Detected header row to pin for replay.}
+\item{header_row}{Detected header row to pin for replay, or all rows of a
+header that spans several (\code{detection$header_rows}).}
 
 \item{review_overrides}{Optional content-match override spec from
 \code{build_review_overrides()} to embed as generated per-column
@@ -118,6 +120,9 @@ treated as metadata, persisted in the replay call.}
 \item{candidate_validation}{Structured candidate validation outcomes.}
 
 \item{toxval_identity_mode}{ToxVal policy: lookup (compatibility default) or accepted.}
+
+\item{sheet}{Excel worksheet to pin for replay (\code{detection$sheet}). NULL for
+CSV files.}
 }
 \value{
 Complete R script as a character scalar.

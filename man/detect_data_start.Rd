@@ -18,19 +18,27 @@ detect_data_start(
 
 \item{mode}{Detection mode: "auto" or "manual"}
 
-\item{manual_row}{Manual header row number (used if mode = "manual")}
+\item{manual_row}{Manual header row number (used if mode = "manual"). A run
+of rows such as \code{1:2} reads a header that spans several rows.}
 
 \item{min_filled_ratio, min_cols}{Passed to \code{\link[=detect_data_start_heuristic]{detect_data_start_heuristic()}}}
 
 \item{scan_rows}{Passed to \code{\link[=detect_by_type_consistency]{detect_by_type_consistency()}}}
 }
 \value{
-List with detection results including all_results for debugging
+List with detection results including all_results for debugging.
+\code{header_rows} holds every header row, \code{header_row} the last of them, and
+\code{sheet} the worksheet name (NULL for CSV). Rows count from the first
+non-blank row of the sheet, as in \code{df}, so they can differ from Excel's.
 }
 \description{
 Main ensemble detection function combining all methods
 }
 \details{
+When \code{df} carries merged ranges (see \code{\link[=safely_read_file]{safely_read_file()}}), automatic
+detection also takes in the group labels above, and the sub-labels below,
+the detected header row. A manual row is used exactly as given.
+
 The method with the highest confidence wins. Ties go to the
 earlier method in the order heuristic, pattern, type_consistency.
 }

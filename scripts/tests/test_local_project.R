@@ -37,6 +37,27 @@ testthat::test_that("only an explicitly created project can own the review for t
   testthat::expect_identical(newer$head$revision, 2L)
   testthat::expect_identical(project_view(p), newer)
 })
+
+testthat::test_that("a project notices when another sheet of the same workbook is read", {
+  root <- withr::local_tempdir()
+  input <- file.path(root, "samples.xlsx")
+  file.copy("tests/testthat/fixtures/merged_cells.xlsx", input)
+  project <- open_curation_project(file.path(root, "review"), "samples.xlsx", "reviewer", create = TRUE)
+  withr::defer(close_curation_project(project))
+  tags <- list(chemical = "Name")
+  # The hidden first sheet is no longer the default, so the default is recorded
+  v <- project_checkpoint(project, project_view(project), input, tags)
+  testthat::expect_identical(v$fields$checkpoint$sheet, "Site A")
+  testthat::expect_identical(project_checkpoint(project, v, input, tags, sheet = "Site A"), v)
+  testthat::expect_error(project_checkpoint(project, v, input, tags, sheet = "Site B"), "sheet")
+  moved <- project_checkpoint(project, v, input, tags, accept_changed = TRUE, sheet = "Site B")
+  testthat::expect_identical(moved$fields$checkpoint$sheet, "Site B")
+  testthat::expect_error(project_checkpoint(project, moved, input, tags, sheet = "Site A"), "sheet")
+  # The first sheet is not, so checkpoints made before sheets were read still match
+  first <- project_checkpoint(project, moved, input, tags, accept_changed = TRUE, sheet = "Archive")
+  testthat::expect_named(first$fields$checkpoint, c("sha256", "tags"))
+})
+
 fixture_choice <- function(df = review_fixture(), row = 1L) {
   list(
     selector = list(original_row_id = row, chemical = "Mixture A"),

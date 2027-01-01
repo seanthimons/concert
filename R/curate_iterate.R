@@ -5,6 +5,7 @@ decision_object_names <- function() {
   c(
     "input_path",
     "output_path",
+    "sheet",
     "header_row",
     "tag_map",
     "reference_list_snapshot",
@@ -84,19 +85,19 @@ read_decisions <- function(decisions_path) {
 #' @param input_path Path to the CSV/XLSX to curate.
 #' @param out_dir Directory for `decisions.R` and all loop outputs.
 #' @param harmonize Logical. Pre-set the `harmonize` switch in the template.
+#' @param sheet Character or NULL. Excel worksheet to read. NULL reads the first
+#'   visible sheet. The template pins the sheet it read.
 #' @return Invisibly, the path to the written decisions file.
 #' @export
-curate_decisions_template <- function(input_path, out_dir, harmonize = FALSE) {
+curate_decisions_template <- function(input_path, out_dir, harmonize = FALSE, sheet = NULL) {
   if (!file.exists(input_path)) {
     stop(sprintf("file not found: %s", input_path), call. = FALSE)
   }
   fs::dir_create(out_dir, recurse = TRUE)
 
-  raw_df <- safely_read_file(input_path, tolower(tools::file_ext(input_path)))
+  raw_df <- safely_read_file(input_path, tolower(tools::file_ext(input_path)), sheet)
   detection <- detect_data_start(raw_df, mode = "auto")
-  clean_data <- extract_clean_data(raw_df, detection)
-  clean_data <- janitor::clean_names(handle_merged_cells(clean_data))
-  clean_data <- janitor::remove_empty(clean_data, which = c("rows", "cols"))
+  clean_data <- extract_ingested_table(raw_df, detection)
   suggestions <- suggest_column_tags(names(clean_data))
 
   tagged <- names(suggestions)[nzchar(unlist(suggestions))]
@@ -128,8 +129,11 @@ curate_decisions_template <- function(input_path, out_dir, harmonize = FALSE) {
       ))
     ),
     "",
+    if (!is.null(detection$sheet)) {
+      c("# Worksheet to read.", paste0("sheet <- ", script_literal(detection$sheet)), "")
+    },
     sprintf("# Detected by %s, confidence %.2f. Set to NULL to re-detect.", detection$method, detection$confidence),
-    paste0("header_row <- ", script_literal(as.integer(detection$header_row))),
+    paste0("header_row <- ", script_literal(detection$header_rows)),
     "",
     "# Suggested tags. Untagged columns are listed as comments; fill in or leave out.",
     "tag_map <- list(",
@@ -1150,6 +1154,7 @@ curate_iterate <- function(
       input_path = d$input_path,
       tag_map = d$tag_map,
       header_row = d$header_row,
+      sheet = d$sheet,
       reference_list_snapshot = d$reference_list_snapshot,
       activate_all_references = d$activate_all_references,
       site_manifest = d$site_manifest,
@@ -1305,7 +1310,8 @@ curate_iterate <- function(
     output_path = d$output_path %||% file.path(out_dir, "curated.xlsx"),
     tag_map = d$tag_map,
     review_overrides = d$review_overrides,
-    header_row = d$header_row %||% state$detection$header_row,
+    header_row = d$header_row %||% state$detection$header_rows,
+    sheet = state$detection$sheet,
     wqx_threshold = d$wqx_threshold,
     starts_with = d$starts_with,
     pubchem = d$pubchem,

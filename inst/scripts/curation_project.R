@@ -672,7 +672,15 @@ commit_project_event <- function(project, event) {
 
 project_request <- function() digest::digest(list(Sys.getpid(), Sys.time(), tempfile()), "sha256")
 
-project_checkpoint <- function(project, view, input, tags, accept_changed = FALSE, source = basename(input)) {
+project_checkpoint <- function(
+  project,
+  view,
+  input,
+  tags,
+  accept_changed = FALSE,
+  source = basename(input),
+  sheet = NULL
+) {
   if (!identical(source, project$source)) {
     stop("Unexpected project source")
   }
@@ -682,12 +690,19 @@ project_checkpoint <- function(project, view, input, tags, accept_changed = FALS
     stop("Expected named project tags")
   }
   checkpoint <- list(sha256 = digest::digest(file = input, algo = "sha256"), tags = tags[order(names(tags))])
+  # Recorded only when it is not the workbook's first sheet, which is what
+  # projects made before this field always read
+  if (tolower(tools::file_ext(input)) %in% c("xlsx", "xls")) {
+    info <- concert:::excel_sheet_info(input)
+    sheet <- concert:::resolve_excel_sheet(info, sheet)
+    checkpoint$sheet <- if (!identical(sheet, info$name[[1]])) sheet
+  }
   previous <- view$fields$checkpoint
   if (identical(previous, checkpoint)) {
     return(view)
   }
   if (!is.null(previous) && !isTRUE(accept_changed)) {
-    stop("Input or tags changed. Review the new source before accepting a new checkpoint.")
+    stop("Input, sheet or tags changed. Review the new source before accepting a new checkpoint.")
   }
   event <- project_event(
     project,
@@ -896,7 +911,7 @@ import_project_flags <- function(project, view, state, row_flags) {
   if (is.null(view$fields$checkpoint) || !NROW(row_flags) || is.null(state$review_automated_state)) {
     stop("Flag import needs a checkpoint and a reviewed baseline")
   }
-  project_checkpoint(project, view, state$input_path, state$tag_map)
+  project_checkpoint(project, view, state$input_path, state$tag_map, sheet = state$detection$sheet)
   probe <- state[c("clean_data", "tag_map", "merged_chemical_tags", "group_review")]
   probe$resolution_state <- state$review_automated_state
   checked <- concert::stage_review(probe, row_flags = row_flags)
@@ -948,7 +963,15 @@ review_project <- function(project, state, accept_changed = FALSE, on_identity_d
     }
     if (length(state$unmatched_decisions)) stop("Unmatched project decisions. Review the source scope.")
   }
-  state$project_view <- project_checkpoint(project, view, input, state$tag_map, accept_changed, source)
+  state$project_view <- project_checkpoint(
+    project,
+    view,
+    input,
+    state$tag_map,
+    accept_changed,
+    source,
+    sheet = state$detection$sheet
+  )
   state
 }
 

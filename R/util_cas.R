@@ -194,9 +194,14 @@ extract_cas <- function(x) {
 #' Recognised shapes:
 #' - year-month-day with a zero-padded day (Google Sheets display, xlsx date
 #'   cells read by [read_excel_robust()]): `0103-02-06`, `1975-09-02`
+#' - day-month-year date cells (LibreOffice with a French locale), read as ISO
+#'   dates with a day of 10 or more: `2005-01-10` for `10-01-5`. Left `NA` when
+#'   a month-day-year reading also gives a valid CASRN.
 #' - US month-day-year with a 4-digit 200x year (Google Sheets): `10-13-2009`
 #' - slash dates such as `9/2/1975`: flagged only, the field order is
 #'   locale-dependent so no repair is attempted
+#'
+#' `docs/cas_date_coercion.md` lists the applications and locales tested.
 #'
 #' @param x Character vector of CASRN-column values.
 #' @return Tibble with `flagged` (logical) and `repair` (character, `NA` when
@@ -225,7 +230,17 @@ repair_cas_date_coercion <- function(x) {
     repair[mdy] <- ifelse(valid(cand), cand, NA_character_)
   }
 
+  # A CASRN ends in one digit, so a day of 10 or more was never year-month-day
+  iso <- !is.na(x) & grepl("^\\d{4,7}-(0[1-9]|1[0-2])-([12]\\d|3[01])$", x)
+  dmy <- iso & grepl("^200\\d-", x)
+  if (any(dmy)) {
+    day_first <- sub("^200(\\d)-(\\d{2})-(\\d{2})$", "\\3-\\2-\\1", x[dmy])
+    month_first <- sub("^200(\\d)-(\\d{2})-(\\d{2})$", "\\2-\\3-\\1", x[dmy])
+    ambiguous <- !startsWith(month_first, "0") & month_first != day_first & valid(month_first)
+    repair[dmy] <- ifelse(valid(day_first) & !ambiguous, day_first, NA_character_)
+  }
+
   slash <- !is.na(x) & grepl("^\\d{1,2}/\\d{1,2}/\\d{2,5}$", x)
 
-  tibble::tibble(flagged = ymd | mdy | slash, repair = repair)
+  tibble::tibble(flagged = ymd | mdy | iso | slash, repair = repair)
 }

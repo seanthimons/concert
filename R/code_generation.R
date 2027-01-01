@@ -1421,7 +1421,10 @@ append_decision_table <- function(lines, name, value) {
 #' @param input_path Character input file path shown at the top of the script.
 #' @param output_path Character output XLSX path shown at the top of the script.
 #' @param tag_map Named list of chemical, numeric, metadata, and study tags.
-#' @param header_row Detected header row to pin for replay.
+#' @param header_row Detected header row to pin for replay, or all rows of a
+#'   header that spans several (`detection$header_rows`).
+#' @param sheet Excel worksheet to pin for replay (`detection$sheet`). NULL for
+#'   CSV files.
 #' @param review_overrides Optional content-match override spec from
 #'   `build_review_overrides()` to embed as generated per-column
 #'   `dplyr::rows_update()` override tables.
@@ -1500,7 +1503,8 @@ generate_concert_script <- function(
   review_decision_evidence = NULL,
   identity_decisions = NULL,
   candidate_validation = NULL,
-  toxval_identity_mode = "lookup"
+  toxval_identity_mode = "lookup",
+  sheet = NULL
 ) {
   has_review_overrides <- review_overrides_present(review_overrides)
   if (!is.null(review_picks) && NROW(review_picks) == 0) {
@@ -1620,6 +1624,9 @@ generate_concert_script <- function(
 
   if (!is.null(header_row)) {
     call_args$header_row <- script_literal(header_row)
+  }
+  if (!is.null(sheet)) {
+    call_args$sheet <- script_literal(sheet)
   }
   if (!scalar_values_equal(wqx_threshold, 0.85)) {
     call_args$wqx_threshold <- script_literal(wqx_threshold)

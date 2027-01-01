@@ -25,6 +25,7 @@ mod_file_upload_ui <- function(id) {
           buttonLabel = "Browse...",
           placeholder = "No file selected"
         ),
+        uiOutput(ns("sheet_picker")),
         uiOutput(ns("file_info"))
       )
     ),
@@ -61,6 +62,13 @@ mod_file_upload_ui <- function(id) {
           numericInput(
             ns("manual_header_row"),
             "Header Row Number:",
+            value = 1,
+            min = 1,
+            step = 1
+          ),
+          numericInput(
+            ns("manual_header_depth"),
+            "Rows in the Header:",
             value = 1,
             min = 1,
             step = 1
@@ -213,6 +221,116 @@ mod_file_upload_server <- function(
       )
     }
 
+    # Header rows chosen by hand, or NULL in automatic mode
+    manual_header_rows <- function(n_rows) {
+      first <- input$manual_header_row
+      if (!identical(input$detection_mode, "manual") || is.null(first)) {
+        return(NULL)
+      }
+      depth <- input$manual_header_depth %||% 1L
+      # Validate the two scalar inputs before allocating a row sequence.
+      if (
+        length(first) != 1L ||
+          length(depth) != 1L ||
+          !is.null(manual_header_row_error(first, n_rows)) ||
+          !is.null(manual_header_row_error(depth, n_rows - first + 1L))
+      ) {
+        return(NA_real_)
+      }
+      seq.int(from = first, length.out = depth)
+    }
+
+    # The table to use for these header settings, checked but not yet stored
+    ingest_table <- function(raw_df, mode, manual_row) {
+      detection <- detect_data_start(raw_df, mode = mode, manual_row = manual_row)
+      clean_df <- extract_ingested_table(raw_df, detection)
+      assert_no_source_result_flag(clean_df, "uploaded data")
+      list(raw = raw_df, clean = clean_df, detection = detection)
+    }
+
+    tag_fields <- c("column_tags", "numeric_tags", "metadata_tags", "study_type_tags")
+    # Dictionary edits do not depend on the uploaded table
+    map_fields <- c("unit_map_working", "corrections_working", "media_map_working")
+
+    # Swap in a different table for the same file. Results made from the old
+    # table go; tags stay for the columns that still exist.
+    replace_table <- function(table) {
+      columns <- names(table$clean)
+      kept <- lapply(stats::setNames(nm = c(tag_fields, map_fields)), function(field) data_store[[field]])
+      for (field in tag_fields) {
+        tags <- kept[[field]]
+        kept[field] <- list(if (any(names(tags) %in% columns)) tags[names(tags) %in% columns])
+      }
+      ignored <- intersect(data_store$ignored_identifier_cols, columns)
+
+      if (!is.null(reset_all_downstream)) {
+        reset_all_downstream()
+      }
+      for (field in names(kept)) {
+        data_store[[field]] <- kept[[field]]
+      }
+      data_store$ignored_identifier_cols <- ignored
+      data_store$raw <- table$raw
+      data_store$clean <- table$clean
+      data_store$detection <- table$detection
+    }
+
+    pending_table <- reactiveVal(NULL)
+
+    # Ask first when cleaning or curation results would be lost
+    request_table <- function(table) {
+      if (identical(table$clean, data_store$clean) && identical(table$detection$sheet, data_store$detection$sheet)) {
+        data_store$detection <- table$detection
+        return(invisible(NULL))
+      }
+      if (is.null(data_store$cleaned_data) && is.null(data_store$resolution_state)) {
+        return(replace_table(table))
+      }
+      pending_table(table)
+      showModal(modalDialog(
+        title = "Replace Current Table?",
+        p("This reads a different table from the file. Your cleaning, curation and review results will be cleared."),
+        p("Column tags are kept for columns that still exist."),
+        footer = tagList(
+          actionButton(session$ns("cancel_table"), "Cancel", class = "btn-secondary"),
+          actionButton(session$ns("confirm_table"), "Replace Table", class = "btn-danger")
+        ),
+        easyClose = FALSE
+      ))
+    }
+
+    observeEvent(input$confirm_table, {
+      removeModal()
+      table <- pending_table()
+      pending_table(NULL)
+      req(table)
+      replace_table(table)
+    })
+
+    loaded_manual_rows <- function() {
+      detection <- data_store$detection
+      if (identical(detection$method, "manual")) detection$header_rows %||% detection$header_row
+    }
+
+    # A restored table can have a manual header even in a fresh browser.
+    sync_header_controls <- function() {
+      rows <- loaded_manual_rows()
+      manual <- length(rows) > 0L
+      updateRadioButtons(session, "detection_mode", selected = if (manual) "manual" else "auto")
+      n <- max(nrow(data_store$raw), rows)
+      updateNumericInput(session, "manual_header_row", value = if (manual) rows[[1]], max = n)
+      updateNumericInput(session, "manual_header_depth", value = if (manual) length(rows), max = n)
+    }
+
+    observeEvent(data_store$raw, sync_header_controls())
+
+    observeEvent(input$cancel_table, {
+      removeModal()
+      pending_table(NULL)
+      sync_header_controls()
+      updateSelectInput(session, "sheet", selected = data_store$detection$sheet)
+    })
+
     # Process uploaded file (extracted for re-use by modal confirm)
     process_uploaded_file <- function(file_info) {
       # Validate file
@@ -234,10 +352,14 @@ mod_file_upload_server <- function(
         duration = NULL
       )
 
+      sheets <- NULL
       tryCatch(
         {
-          # Read file
-          file_ext <- tools::file_ext(file_info$name)
+          # Keep the picker available even if the first visible sheet is empty.
+          file_ext <- tolower(tools::file_ext(file_info$name))
+          if (file_ext %in% c("xlsx", "xls")) {
+            sheets <- excel_sheet_info(file_info$datapath)
+          }
           raw_df <- safely_read_file(file_info$datapath, file_ext)
 
           # Validate raw data
@@ -249,11 +371,9 @@ mod_file_upload_server <- function(
           message("Raw data dimensions: ", nrow(raw_df), " rows x ", ncol(raw_df), " cols")
 
           # Detect frontmatter
-          detection <- detect_data_start(
-            raw_df,
-            mode = input$detection_mode,
-            manual_row = if (input$detection_mode == "manual") input$manual_header_row else NULL
-          )
+          table <- ingest_table(raw_df, input$detection_mode, manual_header_rows(nrow(raw_df)))
+          detection <- table$detection
+          clean_df <- table$clean
 
           # Debug: Log detection results
           message(
@@ -267,20 +387,7 @@ mod_file_upload_server <- function(
             detection$data_start_row
           )
 
-          # Extract clean data
-          clean_df <- extract_clean_data(raw_df, detection)
-
-          # Debug: Log after extraction
           message("After extraction: ", nrow(clean_df), " rows x ", ncol(clean_df), " cols")
-
-          # Handle merged cells
-          clean_df <- handle_merged_cells(clean_df)
-
-          # Apply janitor cleaning
-          clean_df <- clean_df %>%
-            janitor::clean_names() %>%
-            janitor::remove_empty(which = c("rows", "cols"))
-          assert_no_source_result_flag(clean_df, "uploaded data")
 
           # Validate cleaned data
           if (nrow(clean_df) == 0) {
@@ -303,7 +410,7 @@ mod_file_upload_server <- function(
           data_store$clean <- clean_df
           data_store$detection <- detection
           data_store$file_info <- file_info
-          updateNumericInput(session, "manual_header_row", max = nrow(raw_df))
+          data_store$workbook_sheets <- sheets
 
           # Calculate smart preview rows
           suggested_rows <- calculate_smart_preview_rows(clean_df)
@@ -360,7 +467,8 @@ mod_file_upload_server <- function(
           data_store$raw <- NULL
           data_store$clean <- NULL
           data_store$detection <- NULL
-          data_store$file_info <- NULL
+          data_store$file_info <- if (NROW(sheets) > 1L) file_info
+          data_store$workbook_sheets <- sheets
         }
       )
     }
@@ -428,6 +536,7 @@ mod_file_upload_server <- function(
       data_store$clean <- NULL
       data_store$detection <- NULL
       data_store$file_info <- NULL
+      data_store$workbook_sheets <- NULL
 
       process_uploaded_file(export_data$file_info)
     })
@@ -444,6 +553,7 @@ mod_file_upload_server <- function(
       data_store$clean <- NULL
       data_store$detection <- NULL
       data_store$file_info <- NULL
+      data_store$workbook_sheets <- NULL
       # Process the new file
       process_uploaded_file(input$file_upload)
     })
@@ -452,7 +562,7 @@ mod_file_upload_server <- function(
 
     # Update detection when mode or manual row changes
     observeEvent(
-      c(input$detection_mode, input$manual_header_row),
+      list(input$detection_mode, input$manual_header_row, input$manual_header_depth),
       {
         if (is.null(data_store$raw)) {
           notify_user(
@@ -462,8 +572,23 @@ mod_file_upload_server <- function(
           return()
         }
 
-        if (input$detection_mode == "manual" && !is.null(input$manual_header_row)) {
-          err <- manual_header_row_error(input$manual_header_row, nrow(data_store$raw))
+        # Ignore the echo of a restore or cancel before validating a new
+        # selection. An export omits the original headers and front matter.
+        rows <- loaded_manual_rows()
+        if (!length(rows) && identical(input$detection_mode, "auto")) {
+          return()
+        }
+        if (
+          length(rows) &&
+            identical(input$detection_mode, "manual") &&
+            isTRUE(input$manual_header_row == rows[[1]]) &&
+            isTRUE((input$manual_header_depth %||% 1L) == length(rows))
+        ) {
+          return()
+        }
+        header_rows <- manual_header_rows(nrow(data_store$raw))
+        if (!is.null(header_rows)) {
+          err <- manual_header_row_error(header_rows, nrow(data_store$raw))
           if (!is.null(err)) {
             notify_user(err, type = "warning")
             return()
@@ -472,20 +597,8 @@ mod_file_upload_server <- function(
 
         tryCatch(
           {
-            # Re-run detection
-            detection <- detect_data_start(
-              data_store$raw,
-              mode = input$detection_mode,
-              manual_row = if (input$detection_mode == "manual") input$manual_header_row else NULL
-            )
-
-            # Re-extract clean data
-            clean_df <- extract_clean_data(data_store$raw, detection)
-            clean_df <- handle_merged_cells(clean_df)
-            clean_df <- clean_df %>%
-              janitor::clean_names() %>%
-              janitor::remove_empty(which = c("rows", "cols"))
-            assert_no_source_result_flag(clean_df, "uploaded data")
+            table <- ingest_table(data_store$raw, input$detection_mode, header_rows)
+            clean_df <- table$clean
 
             # Validate cleaned data
             if (nrow(clean_df) == 0) {
@@ -508,9 +621,7 @@ mod_file_upload_server <- function(
               return()
             }
 
-            # Update stored data
-            data_store$clean <- clean_df
-            data_store$detection <- detection
+            request_table(table)
           },
           error = function(e) {
             log_condition("file upload detection update", e, level = "warning")
@@ -524,6 +635,52 @@ mod_file_upload_server <- function(
       },
       ignoreInit = TRUE
     )
+
+    # --- Sheet Selection ---
+
+    # Only for workbooks with a choice, and only while the file is at hand (a
+    # restored session has the table but not the workbook)
+    output$sheet_picker <- renderUI({
+      sheets <- data_store$workbook_sheets
+      req(NROW(sheets) > 1L, data_store$file_info$datapath)
+      selectInput(
+        session$ns("sheet"),
+        "Sheet:",
+        choices = stats::setNames(sheets$name, paste0(sheets$name, ifelse(sheets$hidden, " (hidden)", ""))),
+        selected = isolate(data_store$detection$sheet) %||% resolve_excel_sheet(sheets)
+      )
+    })
+
+    observeEvent(input$sheet, {
+      sheets <- data_store$workbook_sheets
+      req(data_store$file_info$datapath, NROW(sheets) > 1L)
+      current <- data_store$detection$sheet %||% resolve_excel_sheet(sheets)
+      if (identical(input$sheet, current) || !input$sheet %in% sheets$name) {
+        return()
+      }
+      tryCatch(
+        {
+          file_info <- data_store$file_info
+          raw_df <- safely_read_file(file_info$datapath, tools::file_ext(file_info$name), input$sheet)
+          # A header row picked for the old sheet says nothing about this one;
+          # replace_table() moves the control back to automatic
+          table <- ingest_table(raw_df, "auto", NULL)
+          if (ncol(table$clean) == 0) {
+            stop("No columns found on this sheet.")
+          }
+          request_table(table)
+        },
+        error = function(e) {
+          log_condition("sheet selection", e, level = "warning")
+          notify_user(
+            paste0("Could not read sheet '", input$sheet, "': ", conditionMessage(e)),
+            type = "warning",
+            duration = 10
+          )
+          updateSelectInput(session, "sheet", selected = current)
+        }
+      )
+    })
 
     # --- Outputs ---
 
@@ -541,6 +698,14 @@ mod_file_upload_server <- function(
             tags$br(),
             tags$span(class = "text-break", data_store$file_info$name)
           ),
+          if (!is.null(data_store$detection$sheet)) {
+            tags$div(
+              class = "mt-2",
+              bsicons::bs_icon("table"),
+              tags$strong("Sheet:"),
+              tags$span(class = "text-break", data_store$detection$sheet)
+            )
+          },
           tags$div(
             class = "mt-2",
             bsicons::bs_icon("hdd"),
@@ -570,6 +735,7 @@ mod_file_upload_server <- function(
       data_store$clean <- NULL
       data_store$detection <- NULL
       data_store$file_info <- NULL
+      data_store$workbook_sheets <- NULL
 
       # Reset file input (using JavaScript)
       shinyjs::reset("file_upload")

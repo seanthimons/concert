@@ -441,3 +441,49 @@ test_that("read_excel_robust renders xlsx date cells in text columns as ISO date
   expect_equal(df$V1, c("cas", "1975-09-02"))
   expect_equal(repair_cas_date_coercion(df$V1)$repair[2], "75-09-2")
 })
+
+# Shapes from LibreOffice; docs/cas_date_coercion.md has the full table (#117)
+test_that("day-first date cells are repaired unless month-first also fits", {
+  fix <- repair_cas_date_coercion(c("2005-01-10", "2001-11-20", "2009-10-13", "2024-05-17", "1975-09-02"))
+  expect_true(all(fix$flagged))
+  # 20-11-1 and 11-20-1 are both valid; 2009-10-13 only fits month-first,
+  # which has not been seen as a date cell
+  expect_equal(fix$repair, c("10-01-5", NA, NA, NA, "75-09-2"))
+
+  # Without the flag as_cas() builds a different, valid CASRN
+  expect_equal(as_cas("2003-11-12"), "20031-11-2")
+  result <- normalize_cas_fields(tibble::tibble(cas = c("2003-11-12", "2024-05-17")), list(cas = "CASRN"))
+  expect_equal(result$cleaned_data$cas, c("12-11-3", NA))
+})
+
+test_that("Excel serials convert to ISO dates, including LibreOffice dates before 1900", {
+  expect_equal(
+    excel_serial_to_iso(c(NA, 61, 27639.75, 2958103, 6356628, -656304, -319824, -115858, -115859)),
+    c(
+      NA,
+      "1900-03-01",
+      "1975-09-02",
+      "9999-01-03",
+      "19303-11-08",
+      "0103-02-06",
+      "1024-05-01",
+      "1582-10-15",
+      "1582-10-04"
+    )
+  )
+})
+
+test_that("CASRNs saved as date cells by LibreOffice are repaired on read", {
+  # Synthetic list imported with the fr-FR locale and saved as xlsx; the "c"
+  # prefix keeps the expected values as text
+  raw <- read_excel_robust(test_path("fixtures", "libreoffice_fr_dates.xlsx"))
+  names(raw) <- c("expected", "cas")
+  result <- normalize_cas_fields(raw[-1, ], list(cas = "CASRN"))
+  expect_equal(result$cleaned_data$cas, sub("^c", "", raw$expected[-1]))
+})
+
+test_that("date cells follow the workbook's 1904 date system", {
+  # Serials 26177 (1975-09-02) and -1461 (1899-12-31) in a 1904 workbook
+  raw <- read_excel_robust(test_path("fixtures", "date1904.xlsx"))
+  expect_equal(raw$V1, c("casrn", "1975-09-02", "1899-12-31"))
+})

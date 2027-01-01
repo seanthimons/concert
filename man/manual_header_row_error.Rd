@@ -7,7 +7,8 @@
 manual_header_row_error(row, n_rows)
 }
 \arguments{
-\item{row}{Requested header row (from the manual numeric input)}
+\item{row}{Requested header row, or a run of consecutive rows for a header
+that spans several rows}
 
 \item{n_rows}{Number of rows in the raw data}
 }

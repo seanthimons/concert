@@ -5,9 +5,14 @@
 #'
 #' @param filepath Character. Path to the file to read
 #' @param file_ext Character. File extension (csv, xlsx, xls)
-#' @return A tibble with the raw file contents (no header parsing)
+#' @param sheet Character or NULL. Excel worksheet to read. NULL reads the first
+#'   visible sheet. Ignored for CSV files.
+#' @return A tibble with the raw file contents (no header parsing). Excel reads
+#'   carry the sheet name in `attr(x, "sheet")` and, for `.xlsx`, the merged
+#'   cell ranges in `attr(x, "merges")`. Merged cells are not filled here;
+#'   [extract_clean_data()] does that.
 #' @export
-safely_read_file <- function(filepath, file_ext) {
+safely_read_file <- function(filepath, file_ext, sheet = NULL) {
   # For CSV files, skip rio::import and use more robust reading
   if (tolower(file_ext) == "csv") {
     return(read_csv_robust(filepath))
@@ -15,7 +20,7 @@ safely_read_file <- function(filepath, file_ext) {
 
   # For Excel files, use specialized reading
   if (tolower(file_ext) %in% c("xlsx", "xls")) {
-    return(read_excel_robust(filepath))
+    return(read_excel_robust(filepath, sheet))
   }
 
   # Fallback to rio for other formats
@@ -128,13 +133,60 @@ read_csv_robust <- function(filepath) {
   return(df)
 }
 
-#' Robust Excel reading
+#' Date serials that readxl cannot convert, as ISO dates
+#'
+#' LibreOffice also stores dates before 1900, as negative serials, and counts
+#' those before 15 October 1582 in the Julian calendar.
+#' @param serial Days since 1899-12-30.
 #' @keywords internal
-read_excel_robust <- function(filepath) {
+excel_serial_to_iso <- function(serial) {
+  serial <- floor(serial)
+  date <- as.POSIXlt(as.Date(serial, origin = "1899-12-30"))
+  year <- date$year + 1900
+  month <- date$mon + 1
+  day <- date$mday
+
+  julian <- !is.na(serial) & serial < -115858
+  if (any(julian)) {
+    # Standard Julian day number to calendar date
+    j <- serial[julian] + 2415019 + 32082
+    y <- (4 * j + 3) %/% 1461
+    e <- j - (1461 * y) %/% 4
+    m <- (5 * e + 2) %/% 153
+    day[julian] <- e - (153 * m + 2) %/% 5 + 1
+    month[julian] <- m + 3 - 12 * (m %/% 10)
+    year[julian] <- y - 4800 + m %/% 10
+  }
+  iso <- sprintf("%04d-%02d-%02d", as.integer(year), as.integer(month), as.integer(day))
+  ifelse(is.na(serial), NA_character_, iso)
+}
+
+#' Robust Excel reading
+#' @inheritParams safely_read_file
+#' @keywords internal
+read_excel_robust <- function(filepath, sheet = NULL) {
   tryCatch(
     {
+      info <- excel_sheet_info(filepath)
+      if (is.null(sheet) && nrow(info) > 1L) {
+        chosen <- resolve_excel_sheet(info)
+        message(sprintf(
+          "Workbook has %d sheets; reading '%s'. Set `sheet` to read another: %s",
+          nrow(info),
+          chosen,
+          paste0(info$name, ifelse(info$hidden, " (hidden)", ""), collapse = ", ")
+        ))
+        if (info$hidden[[1]] && !identical(chosen, info$name[[1]])) {
+          warning(
+            sprintf("Skipped hidden first sheet '%s'. Set `sheet` to read it.", info$name[[1]]),
+            call. = FALSE
+          )
+        }
+      }
+      sheet <- resolve_excel_sheet(info, sheet)
       df <- readxl::read_excel(
         filepath,
+        sheet = sheet,
         col_names = FALSE,
         .name_repair = "minimal",
         guess_max = 10000
@@ -145,19 +197,32 @@ read_excel_robust <- function(filepath) {
       # Render them as ISO dates so repair_cas_date_coercion() can see them.
       # Only serial-looking cells can be dates, so the per-cell re-read is
       # skipped entirely for workbooks without any.
-      serials <- lapply(df, function(v) if (is.character(v)) grep("^\\d{1,6}(\\.\\d+)?$", v) else integer())
+      serials <- lapply(df, function(v) if (is.character(v)) grep("^-?\\d{1,7}(\\.\\d+)?$", v) else integer())
       if (any(lengths(serials) > 0)) {
         # ponytail: second readxl pass over the candidate columns only
         cand_cols <- which(lengths(serials) > 0)
         col_types <- rep("skip", ncol(df))
         col_types[cand_cols] <- "list"
-        cells <- readxl::read_excel(filepath, col_names = FALSE, col_types = col_types, .name_repair = "minimal")
+        # readxl warns about, and returns NA for, date cells before 1900
+        cells <- suppressWarnings(readxl::read_excel(
+          filepath,
+          sheet = sheet,
+          col_names = FALSE,
+          col_types = col_types,
+          .name_repair = "minimal"
+        ))
         for (k in seq_along(cand_cols)) {
           j <- cand_cols[k]
           idx <- serials[[j]]
           is_date <- vapply(cells[[k]][idx], inherits, logical(1), what = "POSIXct")
           if (any(is_date)) {
-            df[[j]][idx[is_date]] <- vapply(cells[[k]][idx[is_date]], format, character(1), format = "%Y-%m-%d")
+            at <- idx[is_date]
+            iso <- vapply(cells[[k]][at], format, character(1), format = "%Y-%m-%d")
+            early <- is.na(iso)
+            if (any(early)) {
+              iso[early] <- excel_serial_to_iso(as.numeric(df[[j]][at[early]]) + excel_epoch_offset(filepath))
+            }
+            df[[j]][at] <- iso
           }
         }
       }
@@ -171,7 +236,10 @@ read_excel_robust <- function(filepath) {
       names(df) <- paste0("V", seq_len(ncol(df)))
 
       # Convert to tibble
-      tibble::as_tibble(df)
+      df <- tibble::as_tibble(df)
+      attr(df, "sheet") <- sheet
+      attr(df, "merges") <- read_merged_ranges(filepath, sheet, info$part[match(sheet, info$name)], df)
+      df
     },
     error = function(e) {
       stop(paste("Failed to read Excel file:", e$message))

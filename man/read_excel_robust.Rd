@@ -4,7 +4,13 @@
 \alias{read_excel_robust}
 \title{Robust Excel reading}
 \usage{
-read_excel_robust(filepath)
+read_excel_robust(filepath, sheet = NULL)
+}
+\arguments{
+\item{filepath}{Character. Path to the file to read}
+
+\item{sheet}{Character or NULL. Excel worksheet to read. NULL reads the first
+visible sheet. Ignored for CSV files.}
 }
 \description{
 Robust Excel reading

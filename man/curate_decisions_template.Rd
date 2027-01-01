@@ -4,7 +4,7 @@
 \alias{curate_decisions_template}
 \title{Write a starter decisions.R for the agent curation loop}
 \usage{
-curate_decisions_template(input_path, out_dir, harmonize = FALSE)
+curate_decisions_template(input_path, out_dir, harmonize = FALSE, sheet = NULL)
 }
 \arguments{
 \item{input_path}{Path to the CSV/XLSX to curate.}
@@ -12,6 +12,9 @@ curate_decisions_template(input_path, out_dir, harmonize = FALSE)
 \item{out_dir}{Directory for \code{decisions.R} and all loop outputs.}
 
 \item{harmonize}{Logical. Pre-set the \code{harmonize} switch in the template.}
+
+\item{sheet}{Character or NULL. Excel worksheet to read. NULL reads the first
+visible sheet. The template pins the sheet it read.}
 }
 \value{
 Invisibly, the path to the written decisions file.

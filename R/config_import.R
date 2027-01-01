@@ -192,6 +192,11 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
 
   detection <- hydrate_detection(parsed$config)
   file_info <- hydrate_file_info(parsed$config)
+  # Keeps the sheet when the header settings are changed after the restore
+  if (!is.null(raw_data)) {
+    attr(raw_data, "sheet") <- detection$sheet
+  }
+
   dedup_preview <- hydrate_dedup_preview(raw_data, classified_tags$chemical_tags)
   harmonize_results <- hydrate_harmonize_results(harmonization_audit, resolution_state)
 
@@ -203,6 +208,7 @@ hydrate_session_state <- function(parsed, existing_reference_lists = NULL) {
     clean = raw_data,
     detection = detection,
     file_info = file_info,
+    workbook_sheets = NULL,
     selected_columns = if (!is.null(raw_data)) names(raw_data) else NULL,
     column_tags = classified_tags$chemical_tags,
     ignored_identifier_cols = ignored_identifier_cols,
@@ -343,12 +349,24 @@ parse_integer <- function(value, default = NA_integer_) {
 
 hydrate_detection <- function(config) {
   header_row <- parse_integer(config_value(config, "header_row", "1"), default = 1L)
+  if (header_row < 1L || header_row == .Machine$integer.max) {
+    header_row <- 1L
+  }
+  header_rows <- strsplit(config_value(config, "header_rows", as.character(header_row)), ",", fixed = TRUE)[[1]]
+  header_rows <- suppressWarnings(as.numeric(header_rows))
+  if (!is.null(manual_header_row_error(header_rows, header_row)) || max(header_rows) != header_row) {
+    header_rows <- header_row
+  }
+  header_rows <- as.integer(header_rows)
   confidence <- parse_number(config_value(config, "detection_confidence", NA_character_))
+  sheet <- config_value(config, "sheet", NA_character_)
 
   list(
+    sheet = if (!is.na(sheet)) sheet,
+    header_rows = header_rows,
     header_row = header_row,
     data_start_row = header_row + 1L,
-    metadata_rows = if (header_row > 1L) seq_len(header_row - 1L) else integer(0),
+    metadata_rows = seq_len(header_rows[[1]] - 1L),
     method = config_value(config, "detection_method", "restored"),
     confidence = confidence,
     all_results = list()

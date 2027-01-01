@@ -2,7 +2,7 @@
 % Please edit documentation in R/data_detection.R
 \name{handle_merged_cells}
 \alias{handle_merged_cells}
-\title{Handle merged cells by filling down first column}
+\title{Guess merged cells by filling down the first column}
 \usage{
 handle_merged_cells(df)
 }
@@ -13,5 +13,7 @@ handle_merged_cells(df)
 Data frame with filled merged cells
 }
 \description{
-Handle merged cells by filling down first column
+For files that do not record merged cells (CSV, \code{.xls}): fills the first
+column down when more than 30\% of it is blank. \code{.xlsx} files record their
+merged ranges, which \code{\link[=extract_clean_data]{extract_clean_data()}} uses instead.
 }

@@ -27,9 +27,14 @@ Recognised shapes:
 \itemize{
 \item year-month-day with a zero-padded day (Google Sheets display, xlsx date
 cells read by \code{\link[=read_excel_robust]{read_excel_robust()}}): \code{0103-02-06}, \code{1975-09-02}
+\item day-month-year date cells (LibreOffice with a French locale), read as ISO
+dates with a day of 10 or more: \code{2005-01-10} for \code{10-01-5}. Left \code{NA} when
+a month-day-year reading also gives a valid CASRN.
 \item US month-day-year with a 4-digit 200x year (Google Sheets): \code{10-13-2009}
 \item slash dates such as \code{9/2/1975}: flagged only, the field order is
 locale-dependent so no repair is attempted
 }
+
+\code{docs/cas_date_coercion.md} lists the applications and locales tested.
 }
 \keyword{internal}
