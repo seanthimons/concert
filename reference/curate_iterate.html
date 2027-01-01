@@ -51,7 +51,7 @@ status.md reports done: TRUE."><meta property="og:image" content="https://seanth
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Run one iteration of the agent curation loop</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.1/R/curate_iterate.R" class="external-link"><code>R/curate_iterate.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curate_iterate.R" class="external-link"><code>R/curate_iterate.R</code></a></small>
       <div class="d-none name"><code>curate_iterate.Rd</code></div>
     </div>
 
@@ -92,7 +92,12 @@ files when <code>harmonize</code> is set). Re-run after editing <code>decisions.
 
 
 <dt id="arg-out-dir">out_dir<a class="anchor" aria-label="anchor" href="#arg-out-dir"></a></dt>
-<dd><p>Output directory. Defaults to the decisions file directory.</p></dd>
+<dd><p>Output directory. Defaults to the decisions file directory.
+Reuse it with the same inputs after an interruption to recover confirmed
+lookup batches. Concurrent runs need separate destinations. When using a
+local project, rerun with the same output paths and format to recover
+interrupted file publication. Check <code>current</code> and <code>done</code> with <code>check_lock</code>
+before consuming an iteration.</p></dd>
 
 
 <dt id="arg-verbose">verbose<a class="anchor" aria-label="anchor" href="#arg-verbose"></a></dt>
@@ -102,7 +107,8 @@ files when <code>harmonize</code> is set). Re-run after editing <code>decisions.
 <dt id="arg-output-path">output_path<a class="anchor" aria-label="anchor" href="#arg-output-path"></a></dt>
 <dd><p>Workbook path for this run. Overrides <code>output_path</code> in
 <code>decisions.R</code>, so a trial run in another <code>out_dir</code> needs no edited copy
-of the decisions file.</p></dd>
+of the decisions file. For a local project, supply the same override
+when checking the lock. The lock identifies the export destinations.</p></dd>
 
 
 <dt id="arg-check-lock">check_lock<a class="anchor" aria-label="anchor" href="#arg-check-lock"></a></dt>

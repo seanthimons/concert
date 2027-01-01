@@ -34,7 +34,12 @@ curate_iterate(
 
 - out_dir:
 
-  Output directory. Defaults to the decisions file directory.
+  Output directory. Defaults to the decisions file directory. Reuse it
+  with the same inputs after an interruption to recover confirmed lookup
+  batches. Concurrent runs need separate destinations. When using a
+  local project, rerun with the same output paths and format to recover
+  interrupted file publication. Check `current` and `done` with
+  `check_lock` before consuming an iteration.
 
 - verbose:
 
@@ -44,7 +49,8 @@ curate_iterate(
 
   Workbook path for this run. Overrides `output_path` in `decisions.R`,
   so a trial run in another `out_dir` needs no edited copy of the
-  decisions file.
+  decisions file. For a local project, supply the same override when
+  checking the lock. The lock identifies the export destinations.
 
 - check_lock:
 

@@ -343,6 +343,24 @@ See the [working example for
 and the [guide to review
 evidence](https://seanthimons.github.io/concert/vignettes/headless-curation.Rmd#review-evidence-and-accepted-identities).
 
+### Stop and resume curation
+
+Shiny runs chemical searches and selected-row retries in a separate R
+process. **Stop curation** or a browser disconnect stops that work. You
+can resume in the same session. To resume after closing the browser,
+first [open a local
+project](https://seanthimons.github.io/concert/inst/skills/concert-curate/SKILL.html#review-in-shiny).
+It keeps a private copy of the upload, typed session data and confirmed
+lookup batches. Verified project backups include them. Protect the
+project and its backups like the original data. The upload limit remains
+50 MiB.
+
+Reopen the same project as the same reviewer, choose your saved session,
+then choose **Resume curation** or **Resume selected rows**. The count
+shows rows with saved evidence. A row may still need another lookup or a
+decision. For headless recovery, rerun with the same `cache_dir` or
+iteration directory.
+
 ### One-off workbook export
 
 ``` r

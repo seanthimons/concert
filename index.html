@@ -190,6 +190,12 @@
 <p>See the <a href="vignettes/headless-curation.Rmd#using-concert-with-targets">working example for <code>_targets.R</code></a> and the <a href="vignettes/headless-curation.Rmd#review-evidence-and-accepted-identities">guide to review evidence</a>.</p>
 </div>
 <div class="section level3">
+<h3 id="stop-and-resume-curation">Stop and resume curation<a class="anchor" aria-label="anchor" href="#stop-and-resume-curation"></a>
+</h3>
+<p>Shiny runs chemical searches and selected-row retries in a separate R process. <strong>Stop curation</strong> or a browser disconnect stops that work. You can resume in the same session. To resume after closing the browser, first <a href="inst/skills/concert-curate/SKILL.html#review-in-shiny">open a local project</a>. It keeps a private copy of the upload, typed session data and confirmed lookup batches. Verified project backups include them. Protect the project and its backups like the original data. The upload limit remains 50 MiB.</p>
+<p>Reopen the same project as the same reviewer, choose your saved session, then choose <strong>Resume curation</strong> or <strong>Resume selected rows</strong>. The count shows rows with saved evidence. A row may still need another lookup or a decision. For headless recovery, rerun with the same <code>cache_dir</code> or iteration directory.</p>
+</div>
+<div class="section level3">
 <h3 id="one-off-workbook-export">One-off workbook export<a class="anchor" aria-label="anchor" href="#one-off-workbook-export"></a>
 </h3>
 <div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">

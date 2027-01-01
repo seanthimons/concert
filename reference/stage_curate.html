@@ -37,7 +37,7 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Stage 3: run the CompTox curation search and optional candidate postprocessing</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.1/R/curate_stages.R" class="external-link"><code>R/curate_stages.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curate_stages.R" class="external-link"><code>R/curate_stages.R</code></a></small>
       <div class="d-none name"><code>stage_curate.Rd</code></div>
     </div>
 
@@ -85,10 +85,14 @@ curation. Default FALSE for backward compatibility.</p></dd>
 
 <dt id="arg-cache-dir">cache_dir<a class="anchor" aria-label="anchor" href="#arg-cache-dir"></a></dt>
 <dd><p>Optional directory for one dataset's search snapshots,
-candidate enrichment and structure parents. Use separate directories for
-concurrent runs. Reading and cleaning always run. An unchanged primary
+candidate enrichment, structure parents and confirmed lookup batches.
+Rerun with the same inputs to recover after an interruption. Set
+<code>options(concert.checkpoint_rows = 50L)</code> to reduce the number of queries
+per checkpoint from the default maximum of 200. Use separate directories
+for concurrent runs. Reading and cleaning always run. An unchanged primary
 search can be reused when review inputs change or PubChem is enabled later.
-With NULL (default), no dataset snapshot is saved. Chemical queries and
+With NULL (default), no standalone dataset snapshot is saved. An opt-in
+local project retains verified lookup batches independently. Chemical queries and
 answers are still shared across projects and package upgrades under
 <code>file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")</code>.
 Set <code>options(concert.chemical_cache = FALSE)</code> to disable sharing or set

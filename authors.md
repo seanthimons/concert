@@ -7,7 +7,7 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/seanthimons/concert/blob/v0.8.1/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/seanthimons/concert/blob/main/DESCRIPTION)
 
 Thimons S (2027). *concert: Chemical Ontology and Nomenclature Crosswalk
 Tools*. R package version 0.8.1,

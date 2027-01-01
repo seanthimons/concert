@@ -62,7 +62,7 @@
       <img src="../logo.png" class="logo" alt=""><h1>Headless curation</h1>
             
       
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.1/vignettes/headless-curation.Rmd" class="external-link"><code>vignettes/headless-curation.Rmd</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/vignettes/headless-curation.Rmd" class="external-link"><code>vignettes/headless-curation.Rmd</code></a></small>
       <div class="d-none name"><code>headless-curation.Rmd</code></div>
     </div>
 
@@ -334,6 +334,15 @@ skips the search and redoes review, harmonization, and export.</p>
 in separate directories. CONCERT reads and cleans the file each time. It
 recomputes the primary search when the cleaned or original input, tags,
 primary search settings, WQX dictionary, or package versions change.</p>
+<p>If the search stops partway through, rerun the same call. A dataset
+cache retains confirmed lookup batches, including explicit misses. The
+default batch size is at most 200 distinct queries. Use
+<code>options(concert.checkpoint_rows = 50L)</code> for smaller
+checkpoints. Repeated chemicals can share an answer, and a row can need
+several answers. The pipeline reconstructs the full table before
+applying review decisions. Local review projects store the batches in
+SQLite and include them in <a href="../inst/skills/concert-curate/SKILL.html#publish-and-back-up-a-project">verified
+backups</a>.</p>
 <p>With <code>pubchem &lt;- TRUE</code> in the decisions file, you can
 start reviewing while PubChem checks unresolved names after the
 resolver.</p>
