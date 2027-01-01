@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">concert</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -37,21 +37,66 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/seanthimons/concert/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.2/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
     <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.8.2" id="concert-082-2027-01-01">concert 0.8.2 (2027-01-01)<a class="anchor" aria-label="anchor" href="#concert-082-2027-01-01"></a></h2>
+<div class="section level4">
+<h4 id="other-changes-0-8-2">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-8-2"></a></h4>
+<ul><li>bump version to 0.8.2 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/a4c8b198c7f97578e62e4d3cb36771c3a01c264d" class="external-link">a4c8b19</a>)</li>
+</ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.8.1...v0.8.2" class="external-link"><code>v0.8.1...v0.8.2</code></a></p>
+</div>
+</div>
+    <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.8.1" id="concert-081-2027-01-01">concert 0.8.1 (2027-01-01)<a class="anchor" aria-label="anchor" href="#concert-081-2027-01-01"></a></h2>
+<div class="section level4">
+<h4 id="new-features-0-8-1">New features<a class="anchor" aria-label="anchor" href="#new-features-0-8-1"></a></h4>
+<ul><li>queue curation in a supervised worker and resume after disconnect (<a href="https://github.com/seanthimons/concert/issues/177" class="external-link">#177</a>, <a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/45e8fdbd73a2dedd3a107a1e7727a280e0ce07cc" class="external-link">45e8fdb</a>)</li>
+<li>track saved evidence by row across deferred search stages (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/464d17bd8a6dabdd0ac44010565efd4d040d698c" class="external-link">464d17b</a>)</li>
+<li>resume verified lookup batches after process loss (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/bb3dcec31c3abf6f2ba9140cceea0bd8e63dad63" class="external-link">bb3dcec</a>)</li>
+<li>resume a private project from upload through harmonization (<a href="https://github.com/seanthimons/concert/issues/28" class="external-link">#28</a>) (<a href="https://github.com/seanthimons/concert/tree/df8580c8ccf72a381c413f23797739c7cf4ebaf6" class="external-link">df8580c</a>)</li>
+<li>save checksummed draft and review sections per reviewer (<a href="https://github.com/seanthimons/concert/issues/28" class="external-link">#28</a>) (<a href="https://github.com/seanthimons/concert/tree/49b3299c4a9b36c903b96e6921136b0408472da7" class="external-link">49b3299</a>)</li>
+</ul></div>
 <div class="section level4">
 <h4 id="bug-fixes-0-8-1">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-8-1"></a></h4>
 <ul><li>restore saved headers beyond the exported row count (<a href="https://github.com/seanthimons/concert/issues/121" class="external-link">#121</a>) (<a href="https://github.com/seanthimons/concert/tree/500c252d77e6151250707bdfd2ddc31a65f3b41c" class="external-link">500c252</a>)</li>
+<li>check the project lock against the requested export paths (<a href="https://github.com/seanthimons/concert/issues/236" class="external-link">#236</a>) (<a href="https://github.com/seanthimons/concert/tree/e3461fae48d070a4a8db2152ad08676bc5c9b48b" class="external-link">e3461fa</a>)</li>
+<li>reject a resumed search after another run or reviewer advances the project (<a href="https://github.com/seanthimons/concert/issues/233" class="external-link">#233</a>) (<a href="https://github.com/seanthimons/concert/tree/d320ff6c9a07834ded6150dadca5dd99cc97effc" class="external-link">d320ff6</a>)</li>
 <li>validate header depth and restore the saved header controls (<a href="https://github.com/seanthimons/concert/issues/121" class="external-link">#121</a>) (<a href="https://github.com/seanthimons/concert/tree/f7b2e163cbc5c6874a995bb39b17b286d3a92763" class="external-link">f7b2e16</a>)</li>
 <li>keep the sheet picker available when the first sheet is empty (<a href="https://github.com/seanthimons/concert/issues/118" class="external-link">#118</a>) (<a href="https://github.com/seanthimons/concert/tree/759db9e5b62c9641f6cd929757a3b571a2d6a3f2" class="external-link">759db9e</a>)</li>
+<li>offer enrichment recovery and keep completed reviews after a QC error (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>, <a href="https://github.com/seanthimons/concert/issues/234" class="external-link">#234</a>) (<a href="https://github.com/seanthimons/concert/tree/d280ebb00cd1e410ef42c9ef894b4d27ad5a9d1a" class="external-link">d280ebb</a>)</li>
+<li>keep confirmed CID links and structures across failed follow-up requests (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/10cd01c0a77f6be207346ce793864ac390ce2368" class="external-link">10cd01c</a>)</li>
+<li>journal validated PubChem answers and honor recorded evidence (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>, <a href="https://github.com/seanthimons/concert/issues/177" class="external-link">#177</a>) (<a href="https://github.com/seanthimons/concert/tree/9c483324fc634629e21e1cf927a017db56a173bd" class="external-link">9c48332</a>)</li>
+<li>retain partial evidence and retryable rows after interrupted lookups (<a href="https://github.com/seanthimons/concert/issues/232" class="external-link">#232</a>, <a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/fa7451bdc15a4a7de457b06257281cd8de3fc002" class="external-link">fa7451b</a>)</li>
+<li>prefer confirmed evidence over mutable legacy cache entries (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/ff8f8e959df99927cfade9991a83a0e143cebe44" class="external-link">ff8f8e9</a>)</li>
+<li>confirm the same source layout after worker and headless replay (<a href="https://github.com/seanthimons/concert/issues/233" class="external-link">#233</a>, <a href="https://github.com/seanthimons/concert/issues/177" class="external-link">#177</a>) (<a href="https://github.com/seanthimons/concert/tree/2b6c8f9bd653ca47fa4d49fdb05db23532e3a88c" class="external-link">2b6c8f9</a>)</li>
+<li>retry only unanswered CAS, detail, synonym and source-ID queries (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/e0d735c6025cca49a3e02f88cc3546792e4d37a3" class="external-link">e0d735c</a>)</li>
+<li>recover interrupted output sets and publish the completion lock last (<a href="https://github.com/seanthimons/concert/issues/236" class="external-link">#236</a>) (<a href="https://github.com/seanthimons/concert/tree/32afd8e5dedf9b0a00f5d40eb2045dadee6f19a4" class="external-link">32afd8e</a>)</li>
+<li>publish a staged export only for the reviewed head (<a href="https://github.com/seanthimons/concert/issues/235" class="external-link">#235</a>) (<a href="https://github.com/seanthimons/concert/tree/10e3d223f0648f9133cedcc30e7c952a28bbd91e" class="external-link">10e3d22</a>)</li>
+<li>capture the expected predecessor before curation starts (<a href="https://github.com/seanthimons/concert/issues/233" class="external-link">#233</a>) (<a href="https://github.com/seanthimons/concert/tree/3159aaec6869cc6f41ea866cd05d88cd269fac17" class="external-link">3159aae</a>)</li>
+<li>keep the verified review until replay succeeds (<a href="https://github.com/seanthimons/concert/issues/234" class="external-link">#234</a>) (<a href="https://github.com/seanthimons/concert/tree/7b8dd8ba45a75969f937b0101dc5e90d4774669c" class="external-link">7b8dd8b</a>)</li>
+<li>retry the selected cleaned occurrence with its own evidence (<a href="https://github.com/seanthimons/concert/issues/232" class="external-link">#232</a>) (<a href="https://github.com/seanthimons/concert/tree/139b0df9b146b03d9b396dbe470a531af72ccdd1" class="external-link">139b0df</a>)</li>
 <li>read merged cells, chosen sheets and date-coerced CASRNs reliably (<a href="https://github.com/seanthimons/concert/tree/4d07f3fa5a67f32fde7ece31265a388443042f98" class="external-link">4d07f3f</a>)</li>
 </ul></div>
 <div class="section level4">
+<h4 id="refactorings-0-8-1">Refactorings<a class="anchor" aria-label="anchor" href="#refactorings-0-8-1"></a></h4>
+<ul><li>separate worker computation from review publication (<a href="https://github.com/seanthimons/concert/issues/177" class="external-link">#177</a>) (<a href="https://github.com/seanthimons/concert/tree/23046bb567d4d04e9ad2615999b36f0593750052" class="external-link">23046bb</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="performance-0-8-1">Performance<a class="anchor" aria-label="anchor" href="#performance-0-8-1"></a></h4>
+<ul><li>index saved answers and combine lookup batches once (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/5672b0260b00c71ec3ee4833555de28a7b141766" class="external-link">5672b02</a>)</li>
+</ul></div>
+<div class="section level4">
 <h4 id="tests-0-8-1">Tests<a class="anchor" aria-label="anchor" href="#tests-0-8-1"></a></h4>
-<ul><li>add a workbook for checking merged cells and CASRN dates by hand (<a href="https://github.com/seanthimons/concert/tree/13a1a5bc7a307dbe2a753984fc0cd9a5b2a03720" class="external-link">13a1a5b</a>)</li>
+<ul><li>exercise SQLite caching through the checkpoint-aware adapter (<a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>) (<a href="https://github.com/seanthimons/concert/tree/3d979c47733d1d1686fd3b67573e1cf73dcc3fa3" class="external-link">3d979c4</a>)</li>
+<li>resume interrupted Shiny curation from a live project backup (<a href="https://github.com/seanthimons/concert/issues/28" class="external-link">#28</a>, <a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>, <a href="https://github.com/seanthimons/concert/issues/177" class="external-link">#177</a>) (<a href="https://github.com/seanthimons/concert/tree/c4a19332125bde7550ff272dcc17e552643fb326" class="external-link">c4a1933</a>)</li>
+<li>add a workbook for checking merged cells and CASRN dates by hand (<a href="https://github.com/seanthimons/concert/tree/13a1a5bc7a307dbe2a753984fc0cd9a5b2a03720" class="external-link">13a1a5b</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="docs-0-8-1">Docs<a class="anchor" aria-label="anchor" href="#docs-0-8-1"></a></h4>
+<ul><li>update NEWS.md for v0.8.1 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/5ac24f0032b6478b79093b27cc01ad76968f9c22" class="external-link">5ac24f0</a>)</li>
+<li>describe private recovery, worker limits and verified exports (<a href="https://github.com/seanthimons/concert/issues/28" class="external-link">#28</a>, <a href="https://github.com/seanthimons/concert/issues/30" class="external-link">#30</a>, <a href="https://github.com/seanthimons/concert/issues/177" class="external-link">#177</a>) (<a href="https://github.com/seanthimons/concert/tree/219a2be394625430d1e564a595be9fec21f2d075" class="external-link">219a2be</a>)</li>
 </ul></div>
 <div class="section level4">
 <h4 id="other-changes-0-8-1">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-8-1"></a></h4>
