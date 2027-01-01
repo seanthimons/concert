@@ -1,6 +1,49 @@
 source("scripts/session-benchmark/session.R", local = TRUE)
 source("inst/scripts/curation_project.R", local = TRUE)
 
+testthat::test_that("a cancelled search cannot resume against an intervening project revision", {
+  root <- withr::local_tempdir()
+  path <- file.path(root, "input.csv")
+  write_session_input(path, 5L)
+  p <- open_curation_project(file.path(root, "project"), basename(path), "first", TRUE)
+  withr::defer(close_curation_project(p))
+  other <- open_curation_project(p$path, p$source, "second")
+  withr::defer(close_curation_project(other))
+  input <- concert::stage_ingest(path, list(chemical = "Name"), header_row = 1L)
+  session <- shiny::MockShinySession$new()
+  withr::defer(session$close())
+  with_curation_project(
+    p,
+    shiny::withReactiveDomain(
+      session,
+      shiny::isolate({
+        store <- shiny::reactiveValues(
+          project = getOption("concert.local_project"),
+          file_info = data.frame(name = basename(path), datapath = path),
+          clean = input$clean_data,
+          detection = input$detection,
+          column_tags = input$tag_map
+        )
+        controller <- concert:::curation_controller(store, session)
+        controller$submit()
+        controller$cancel()
+        pending <- store$pending_search
+        view <- project_checkpoint(other, project_view(other), path, input$tag_map)
+        testthat::expect_error(controller$submit(resume = TRUE), "project")
+        testthat::expect_false(store$curation_busy)
+        testthat::expect_identical(store$pending_search, pending)
+        testthat::expect_identical(project_view(p), view)
+        # Starting explicitly after the edit adopts the newer revision.
+        controller$submit()
+        controller$cancel()
+        controller$submit(resume = TRUE)
+        testthat::expect_true(store$curation_busy)
+        controller$cancel()
+      })
+    )
+  )
+})
+
 testthat::test_that("a worker can prepare a review but only a current submission can commit it", {
   root <- withr::local_tempdir()
   path <- file.path(root, "input.csv")

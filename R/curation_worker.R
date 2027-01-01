@@ -148,6 +148,10 @@ curation_controller <- function(store, session) {
     release()
     if (!isTRUE(answer$incomplete)) {
       store$pending_search <- NULL
+    } else if (!is.null(store$project)) {
+      # A successful partial review can commit its own source checkpoint.
+      # Use that exact revision, even if a second reviewer has moved on.
+      store$pending_search$head <- store$project_view$head
     }
     store$curation_status <- "completed"
     for (msg in notices) {
@@ -183,9 +187,14 @@ curation_controller <- function(store, session) {
     }
     fs::dir_create(scratch, mode = "0700")
     request <- prepare_curation_job(store, retry, scratch)
-    pending <- list(signature = request$job$signature, rows = retry$rows, tags = retry$tags)
+    pending <- list(
+      signature = request$job$signature,
+      rows = retry$rows,
+      tags = retry$tags,
+      head = request$job$dispatch$head
+    )
     if (resume && !identical(pending, store$pending_search)) {
-      stop("The source, tags or search settings changed. Start a new run.", call. = FALSE)
+      stop("The project, source, tags or search settings changed. Start a new run.", call. = FALSE)
     }
     ticket <<- tempfile("job-", tmpdir = scratch)
     fs::dir_create(ticket, mode = "0700")

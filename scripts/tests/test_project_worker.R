@@ -205,6 +205,8 @@ testthat::test_that("a stopped selected retry resumes on the saved occurrence in
       pump_worker(session, data_store, function() !isTRUE(data_store$curation_busy))
       testthat::expect_identical(data_store$curation_status, "completed")
       testthat::expect_false(is.null(data_store$pending_search))
+      # This search committed its own initial source checkpoint.
+      testthat::expect_identical(data_store$pending_search$head, project_view(p)$head)
       before <- data_store$resolution_state
       session$setInputs(`results-filter_errors` = 1L)
       session$setInputs(`results-curation_table_selected_rows` = 2L)
