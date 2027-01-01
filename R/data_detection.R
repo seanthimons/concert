@@ -323,7 +323,7 @@ score_header_likeness <- function(row_values) {
 #' @return NULL when valid, otherwise a user-facing error message
 #' @keywords internal
 manual_header_row_error <- function(row, n_rows) {
-  if (length(row) == 0 || !is.numeric(row) || anyNA(row) || any(row < 1) || any(row != round(row))) {
+  if (length(row) == 0 || !is.numeric(row) || !all(is.finite(row)) || any(row < 1) || any(row != round(row))) {
     return("Header row must be a whole number of 1 or more.")
   }
   if (any(diff(row) != 1)) {

@@ -94,7 +94,10 @@ test_that("a data row under a merged header is not taken as a sub-header", {
   expect_equal(resolve_header_block(raw, 1L), 1L)
 
   # Years are labels; measurements are not
-  expect_equal(is_label_like(c("Min", "2019", "1.5", "<0.5", "67-64-1", "4-nitrophenol")), c(T, T, F, F, F, T))
+  expect_equal(
+    is_label_like(c("Min", "2019", "1.5", "<0.5", "67-64-1", "4-nitrophenol")),
+    c(TRUE, TRUE, FALSE, FALSE, FALSE, TRUE)
+  )
 })
 
 test_that("merge refs are found across read chunks and namespace prefixes", {

@@ -561,8 +561,14 @@ test_that("invalid manual header rows are rejected without touching the data", {
       expect_identical(store$clean, before)
     }
 
+    for (bad in list(NA_real_, 0L, 1.5, nrow(store$raw), Inf)) {
+      session$setInputs(manual_header_row = 2L, manual_header_depth = bad)
+      expect_identical(store$detection, detection_before)
+      expect_identical(store$clean, before)
+    }
+
     # A valid row still applies after the rejected ones
-    session$setInputs(manual_header_row = 1L)
+    session$setInputs(manual_header_row = 1L, manual_header_depth = 1L)
     expect_equal(store$detection$method, "manual")
   })
 })
@@ -682,6 +688,38 @@ test_that("changing the header of a restored session keeps its sheet and stays m
     session$setInputs(detection_mode = "manual", manual_header_row = 1L, manual_header_depth = 1L)
     expect_equal(store$detection$method, "manual")
     expect_equal(store$detection$sheet, "Site B")
+  })
+})
+
+test_that("restoring and cancelling a manual header leave the saved table in place", {
+  config <- tibble::tibble(
+    key = c("header_row", "header_rows", "detection_method", "sheet"),
+    value = c("3", "2,3", "manual", "Site B")
+  )
+  raw <- tibble::tibble(chemical = c("Lead", "Zinc", "Tin"), value = c("1", "2", "3"))
+  store <- create_test_store()
+  shiny::testServer(mod_file_upload_server, args = list(data_store = store), {
+    session$setInputs(detection_mode = "auto", manual_header_row = 1L, manual_header_depth = 1L)
+    root <- session$rootScope()
+    sent <- new.env(parent = emptyenv())
+    root$sendInputMessage <- function(inputId, message) sent[[inputId]] <- message$value
+    restored <- hydrate_session_state(list(raw_data = raw, config = config))$state
+    for (field in c("raw", "clean", "detection")) {
+      store[[field]] <- restored[[field]]
+    }
+    store$cleaned_data <- store$clean
+    session$flushReact()
+    expect_identical(sent$detection_mode, "manual")
+    expect_identical(sent$manual_header_row, "2")
+    expect_identical(sent$manual_header_depth, "2")
+    session$setInputs(detection_mode = "manual", manual_header_row = 2L, manual_header_depth = 2L)
+    expect_null(pending_table())
+    session$setInputs(detection_mode = "auto")
+    expect_false(is.null(pending_table()))
+    session$setInputs(cancel_table = 1L)
+    session$setInputs(detection_mode = "manual", manual_header_row = 2L, manual_header_depth = 2L)
+    expect_null(pending_table())
+    expect_identical(store$clean, restored$clean)
   })
 })
 

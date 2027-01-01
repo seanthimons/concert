@@ -222,15 +222,22 @@ mod_file_upload_server <- function(
     }
 
     # Header rows chosen by hand, or NULL in automatic mode
-    manual_header_rows <- function() {
-      if (!identical(input$detection_mode, "manual") || is.null(input$manual_header_row)) {
+    manual_header_rows <- function(n_rows) {
+      first <- input$manual_header_row
+      if (!identical(input$detection_mode, "manual") || is.null(first)) {
         return(NULL)
       }
       depth <- input$manual_header_depth %||% 1L
-      if (is.na(depth) || depth < 1 || depth != round(depth)) {
+      # Validate the two scalar inputs before allocating a row sequence.
+      if (
+        length(first) != 1L ||
+          length(depth) != 1L ||
+          !is.null(manual_header_row_error(first, n_rows)) ||
+          !is.null(manual_header_row_error(depth, n_rows - first + 1L))
+      ) {
         return(NA_real_)
       }
-      input$manual_header_row + seq_len(depth) - 1
+      seq.int(from = first, length.out = depth)
     }
 
     # The table to use for these header settings, checked but not yet stored
@@ -263,13 +270,9 @@ mod_file_upload_server <- function(
         data_store[[field]] <- kept[[field]]
       }
       data_store$ignored_identifier_cols <- ignored
-      if (!identical(table$detection$sheet, data_store$detection$sheet)) {
-        updateRadioButtons(session, "detection_mode", selected = "auto")
-      }
       data_store$raw <- table$raw
       data_store$clean <- table$clean
       data_store$detection <- table$detection
-      updateNumericInput(session, "manual_header_row", max = nrow(table$raw))
     }
 
     pending_table <- reactiveVal(NULL)
@@ -304,19 +307,24 @@ mod_file_upload_server <- function(
       replace_table(table)
     })
 
-    observeEvent(input$cancel_table, {
-      removeModal()
-      pending_table(NULL)
-      # Put the controls back to what is loaded
+    # A restored table can have a manual header even in a fresh browser.
+    sync_header_controls <- function() {
       detection <- data_store$detection
       rows <- detection$header_rows %||% detection$header_row
       manual <- identical(detection$method, "manual")
       updateRadioButtons(session, "detection_mode", selected = if (manual) "manual" else "auto")
-      if (manual) {
-        updateNumericInput(session, "manual_header_row", value = rows[[1]])
-        updateNumericInput(session, "manual_header_depth", value = length(rows))
-      }
-      updateSelectInput(session, "sheet", selected = detection$sheet)
+      n <- nrow(data_store$raw)
+      updateNumericInput(session, "manual_header_row", value = if (manual) rows[[1]], max = n)
+      updateNumericInput(session, "manual_header_depth", value = if (manual) length(rows), max = n)
+    }
+
+    observeEvent(data_store$raw, sync_header_controls())
+
+    observeEvent(input$cancel_table, {
+      removeModal()
+      pending_table(NULL)
+      sync_header_controls()
+      updateSelectInput(session, "sheet", selected = data_store$detection$sheet)
     })
 
     # Process uploaded file (extracted for re-use by modal confirm)
@@ -359,7 +367,7 @@ mod_file_upload_server <- function(
           message("Raw data dimensions: ", nrow(raw_df), " rows x ", ncol(raw_df), " cols")
 
           # Detect frontmatter
-          table <- ingest_table(raw_df, input$detection_mode, manual_header_rows())
+          table <- ingest_table(raw_df, input$detection_mode, manual_header_rows(nrow(raw_df)))
           detection <- table$detection
           clean_df <- table$clean
 
@@ -399,7 +407,6 @@ mod_file_upload_server <- function(
           data_store$detection <- detection
           data_store$file_info <- file_info
           data_store$workbook_sheets <- sheets
-          updateNumericInput(session, "manual_header_row", max = nrow(raw_df))
 
           # Calculate smart preview rows
           suggested_rows <- calculate_smart_preview_rows(clean_df)
@@ -561,13 +568,24 @@ mod_file_upload_server <- function(
           return()
         }
 
-        header_rows <- manual_header_rows()
+        header_rows <- manual_header_rows(nrow(data_store$raw))
         if (!is.null(header_rows)) {
           err <- manual_header_row_error(header_rows, nrow(data_store$raw))
           if (!is.null(err)) {
             notify_user(err, type = "warning")
             return()
           }
+        }
+
+        # Updates sent on cancel or restore echo back through these inputs.
+        # A restored export contains the extracted table, without its headers.
+        detection <- data_store$detection
+        manual <- identical(detection$method, "manual")
+        if (
+          identical(input$detection_mode, if (manual) "manual" else "auto") &&
+            (!manual || identical(as.integer(header_rows), detection$header_rows))
+        ) {
+          return()
         }
 
         tryCatch(
