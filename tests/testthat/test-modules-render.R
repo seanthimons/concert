@@ -685,6 +685,25 @@ test_that("changing the header of a restored session keeps its sheet and stays m
   })
 })
 
+test_that("an empty first sheet leaves the other sheets available", {
+  path <- tempfile(fileext = ".xlsx")
+  on.exit(unlink(path))
+  data <- data.frame(chemical = c("Lead", "Zinc"), casrn = c("7439-92-1", "7440-66-6"), value = 1:2)
+  writexl::write_xlsx(list(Blank = data.frame(), Results = data), path)
+  store <- create_test_store()
+  shiny::testServer(mod_file_upload_server, args = list(data_store = store), {
+    upload_workbook(session, path)
+    expect_null(store$clean)
+    expect_match(output$sheet_picker$html, "Results")
+    session$setInputs(sheet = "Results")
+    expect_identical(store$clean$chemical, data$chemical)
+    expect_identical(store$detection$sheet, "Results")
+    session$setInputs(sheet = "Blank")
+    expect_identical(store$clean$chemical, data$chemical)
+    expect_identical(store$detection$sheet, "Results")
+  })
+})
+
 test_that("a workbook with one sheet shows no sheet selector", {
   skip_if_not_installed("writexl")
   path <- tempfile(fileext = ".xlsx")

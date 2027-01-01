@@ -340,10 +340,14 @@ mod_file_upload_server <- function(
         duration = NULL
       )
 
+      sheets <- NULL
       tryCatch(
         {
-          # Read file
-          file_ext <- tools::file_ext(file_info$name)
+          # Keep the picker available even if the first visible sheet is empty.
+          file_ext <- tolower(tools::file_ext(file_info$name))
+          if (file_ext %in% c("xlsx", "xls")) {
+            sheets <- excel_sheet_info(file_info$datapath)
+          }
           raw_df <- safely_read_file(file_info$datapath, file_ext)
 
           # Validate raw data
@@ -394,7 +398,7 @@ mod_file_upload_server <- function(
           data_store$clean <- clean_df
           data_store$detection <- detection
           data_store$file_info <- file_info
-          data_store$workbook_sheets <- if (!is.null(detection$sheet)) excel_sheet_info(file_info$datapath)
+          data_store$workbook_sheets <- sheets
           updateNumericInput(session, "manual_header_row", max = nrow(raw_df))
 
           # Calculate smart preview rows
@@ -452,8 +456,8 @@ mod_file_upload_server <- function(
           data_store$raw <- NULL
           data_store$clean <- NULL
           data_store$detection <- NULL
-          data_store$file_info <- NULL
-          data_store$workbook_sheets <- NULL
+          data_store$file_info <- if (NROW(sheets) > 1L) file_info
+          data_store$workbook_sheets <- sheets
         }
       )
     }
@@ -618,13 +622,15 @@ mod_file_upload_server <- function(
         session$ns("sheet"),
         "Sheet:",
         choices = stats::setNames(sheets$name, paste0(sheets$name, ifelse(sheets$hidden, " (hidden)", ""))),
-        selected = isolate(data_store$detection$sheet)
+        selected = isolate(data_store$detection$sheet) %||% resolve_excel_sheet(sheets)
       )
     })
 
     observeEvent(input$sheet, {
-      req(data_store$file_info$datapath, data_store$detection$sheet)
-      if (identical(input$sheet, data_store$detection$sheet) || !input$sheet %in% data_store$workbook_sheets$name) {
+      sheets <- data_store$workbook_sheets
+      req(data_store$file_info$datapath, NROW(sheets) > 1L)
+      current <- data_store$detection$sheet %||% resolve_excel_sheet(sheets)
+      if (identical(input$sheet, current) || !input$sheet %in% sheets$name) {
         return()
       }
       tryCatch(
@@ -646,7 +652,7 @@ mod_file_upload_server <- function(
             type = "warning",
             duration = 10
           )
-          updateSelectInput(session, "sheet", selected = data_store$detection$sheet)
+          updateSelectInput(session, "sheet", selected = current)
         }
       )
     })
