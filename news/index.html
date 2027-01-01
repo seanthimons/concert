@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">concert</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.8.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -37,9 +37,29 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/seanthimons/concert/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.1/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.8.1" id="concert-081-2027-01-01">concert 0.8.1 (2027-01-01)<a class="anchor" aria-label="anchor" href="#concert-081-2027-01-01"></a></h2>
+<div class="section level4">
+<h4 id="bug-fixes-0-8-1">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-0-8-1"></a></h4>
+<ul><li>restore saved headers beyond the exported row count (<a href="https://github.com/seanthimons/concert/issues/121" class="external-link">#121</a>) (<a href="https://github.com/seanthimons/concert/tree/500c252d77e6151250707bdfd2ddc31a65f3b41c" class="external-link">500c252</a>)</li>
+<li>validate header depth and restore the saved header controls (<a href="https://github.com/seanthimons/concert/issues/121" class="external-link">#121</a>) (<a href="https://github.com/seanthimons/concert/tree/f7b2e163cbc5c6874a995bb39b17b286d3a92763" class="external-link">f7b2e16</a>)</li>
+<li>keep the sheet picker available when the first sheet is empty (<a href="https://github.com/seanthimons/concert/issues/118" class="external-link">#118</a>) (<a href="https://github.com/seanthimons/concert/tree/759db9e5b62c9641f6cd929757a3b571a2d6a3f2" class="external-link">759db9e</a>)</li>
+<li>read merged cells, chosen sheets and date-coerced CASRNs reliably (<a href="https://github.com/seanthimons/concert/tree/4d07f3fa5a67f32fde7ece31265a388443042f98" class="external-link">4d07f3f</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="tests-0-8-1">Tests<a class="anchor" aria-label="anchor" href="#tests-0-8-1"></a></h4>
+<ul><li>add a workbook for checking merged cells and CASRN dates by hand (<a href="https://github.com/seanthimons/concert/tree/13a1a5bc7a307dbe2a753984fc0cd9a5b2a03720" class="external-link">13a1a5b</a>)</li>
+</ul></div>
+<div class="section level4">
+<h4 id="other-changes-0-8-1">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-0-8-1"></a></h4>
+<ul><li>bump version to 0.8.1 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/722c4c60372482229a459fe72a7a6087c9bb5b32" class="external-link">722c4c6</a>)</li>
+<li>remove files for testing by hand (<a href="https://github.com/seanthimons/concert/tree/23d4cfc31e0d61a8bddb167ec0bac21300af79c3" class="external-link">23d4cfc</a>)</li>
+</ul><p>Full set of changes: <a href="https://github.com/seanthimons/concert/compare/v0.8.0...v0.8.1" class="external-link"><code>v0.8.0...v0.8.1</code></a></p>
+</div>
+</div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.8.0" id="concert-080-2026-12-31">concert 0.8.0 (2026-12-31)<a class="anchor" aria-label="anchor" href="#concert-080-2026-12-31"></a></h2>
 <div class="section level4">
@@ -147,7 +167,8 @@
 </ul></div>
 <div class="section level4">
 <h4 id="docs-0-8-0">Docs<a class="anchor" aria-label="anchor" href="#docs-0-8-0"></a></h4>
-<ul><li>show how to reproduce the formatting and lint checks (<a href="https://github.com/seanthimons/concert/issues/228" class="external-link">#228</a>) (<a href="https://github.com/seanthimons/concert/tree/d1e9032e3f5e473c85df88e3d2231095d2d19b9c" class="external-link">d1e9032</a>)</li>
+<ul><li>update NEWS.md for v0.8.0 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/bcbd96a8586c9afb347c2cb94f709a82256ac797" class="external-link">bcbd96a</a>)</li>
+<li>show how to reproduce the formatting and lint checks (<a href="https://github.com/seanthimons/concert/issues/228" class="external-link">#228</a>) (<a href="https://github.com/seanthimons/concert/tree/d1e9032e3f5e473c85df88e3d2231095d2d19b9c" class="external-link">d1e9032</a>)</li>
 <li>update NEWS.md for v0.7.8 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/3fe8deba4d68abc90e871e8d9cfc76771d2833c8" class="external-link">3fe8deb</a>)</li>
 <li>update NEWS.md for v0.7.7 [skip ci] (<a href="https://github.com/seanthimons/concert/tree/59ea5522064d7dfce2973e37b7c36af1c93b9537" class="external-link">59ea552</a>)</li>
 <li>record the existing Shiny reset after CAS extraction (<a href="https://github.com/seanthimons/concert/issues/119" class="external-link">#119</a>) (<a href="https://github.com/seanthimons/concert/tree/586bf329f19c3c2dc46d6fe65925646e36c3d3ed" class="external-link">586bf32</a>)</li>
