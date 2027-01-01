@@ -37,7 +37,7 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Main ensemble detection function combining all methods</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/R/data_detection.R" class="external-link"><code>R/data_detection.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/data_detection.R" class="external-link"><code>R/data_detection.R</code></a></small>
       <div class="d-none name"><code>detect_data_start.Rd</code></div>
     </div>
 
@@ -70,7 +70,8 @@
 
 
 <dt id="arg-manual-row">manual_row<a class="anchor" aria-label="anchor" href="#arg-manual-row"></a></dt>
-<dd><p>Manual header row number (used if mode = "manual")</p></dd>
+<dd><p>Manual header row number (used if mode = "manual"). A run
+of rows such as <code>1:2</code> reads a header that spans several rows.</p></dd>
 
 
 <dt id="arg-min-filled-ratio-min-cols">min_filled_ratio, min_cols<a class="anchor" aria-label="anchor" href="#arg-min-filled-ratio-min-cols"></a></dt>
@@ -83,11 +84,17 @@
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>List with detection results including all_results for debugging</p>
+    <p>List with detection results including all_results for debugging.
+<code>header_rows</code> holds every header row, <code>header_row</code> the last of them, and
+<code>sheet</code> the worksheet name (NULL for CSV). Rows count from the first
+non-blank row of the sheet, as in <code>df</code>, so they can differ from Excel's.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
-    <p>The method with the highest confidence wins. Ties go to the
+    <p>When <code>df</code> carries merged ranges (see <code><a href="safely_read_file.html">safely_read_file()</a></code>), automatic
+detection also takes in the group labels above, and the sub-labels below,
+the detected header row. A manual row is used exactly as given.</p>
+<p>The method with the highest confidence wins. Ties go to the
 earlier method in the order heuristic, pattern, type_consistency.</p>
     </div>
 

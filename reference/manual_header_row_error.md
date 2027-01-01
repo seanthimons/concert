@@ -12,7 +12,8 @@ manual_header_row_error(row, n_rows)
 
 - row:
 
-  Requested header row (from the manual numeric input)
+  Requested header row, or a run of consecutive rows for a header that
+  spans several rows
 
 - n_rows:
 

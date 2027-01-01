@@ -62,7 +62,7 @@
       <img src="../logo.png" class="logo" alt=""><h1>Headless curation</h1>
             
       
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/vignettes/headless-curation.Rmd" class="external-link"><code>vignettes/headless-curation.Rmd</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/vignettes/headless-curation.Rmd" class="external-link"><code>vignettes/headless-curation.Rmd</code></a></small>
       <div class="d-none name"><code>headless-curation.Rmd</code></div>
     </div>
 
@@ -229,50 +229,55 @@ touching disk.</p>
 </tr></thead>
 <tbody>
 <tr class="odd">
-<td><code>header_row</code></td>
-<td>Frontmatter detection picked the wrong row.</td>
+<td><code>sheet</code></td>
+<td>The data are not on the first visible sheet of the workbook.</td>
 </tr>
 <tr class="even">
+<td><code>header_row</code></td>
+<td>Frontmatter detection picked the wrong row. Use <code>1:2</code> for
+a header that spans two rows.</td>
+</tr>
+<tr class="odd">
 <td><code>value_corrections</code></td>
 <td>A prefix, suffix, or typo affects many rows. Applied before
 cleaning.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>cleaning_steps</code></td>
 <td>A cleaning step mangles this dataset.
 <code>list(chiral = FALSE)</code> and so on.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>postprocess_candidates</code></td>
 <td>You want the same enrichment, scoring, and auto-resolve pass as the
 app.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>accept_suggestions</code></td>
 <td>Accept every candidate scored <code>suggested</code> after
 postprocessing.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>review_picks</code></td>
 <td>You know the right DTXSID for specific names. Validated against
 CompTox.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>row_flags</code></td>
 <td>Mark rows <code>FOLLOW-UP</code>, <code>BAD</code>, or
 <code>VERIFIED</code> with a reason.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>multi_analyte_resolutions</code></td>
 <td>Split, keep, or rename cells like <code>"Lead + Zinc"</code>.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td>
 <code>harmonize</code>, <code>media</code>, <code>format</code>
 </td>
 <td>Parse results, convert units, and write ToxVal parquet or CSV.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>starts_with</code></td>
 <td>Allow a CompTox starts-with fallback for names nothing else
 matched.</td>
@@ -444,7 +449,8 @@ defaults change.</p>
 <span>  input_path <span class="op">=</span> <span class="st">"data/inventory.xlsx"</span>,</span>
 <span>  output_path <span class="op">=</span> <span class="st">"output/inventory_curated.xlsx"</span>,</span>
 <span>  tag_map <span class="op">=</span> <span class="va">tag_map</span>,</span>
-<span>  header_row <span class="op">=</span> <span class="va">state</span><span class="op">$</span><span class="va">detection</span><span class="op">$</span><span class="va">header_row</span>,</span>
+<span>  header_row <span class="op">=</span> <span class="va">state</span><span class="op">$</span><span class="va">detection</span><span class="op">$</span><span class="va">header_rows</span>,</span>
+<span>  sheet <span class="op">=</span> <span class="va">state</span><span class="op">$</span><span class="va">detection</span><span class="op">$</span><span class="va">sheet</span>,</span>
 <span>  reference_lists <span class="op">=</span> <span class="va">state</span><span class="op">$</span><span class="va">reference_lists</span>,</span>
 <span>  accept_suggestions <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  review_picks <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>name <span class="op">=</span> <span class="st">"TKN"</span>, dtxsid <span class="op">=</span> <span class="st">"DTXSID0020000"</span><span class="op">)</span></span>

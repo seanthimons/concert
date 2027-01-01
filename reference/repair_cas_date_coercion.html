@@ -49,7 +49,7 @@ with CASRN columns formatted as text."><meta property="og:image" content="https:
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Detect and repair CASRNs that a spreadsheet converted to dates</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/R/util_cas.R" class="external-link"><code>R/util_cas.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/util_cas.R" class="external-link"><code>R/util_cas.R</code></a></small>
       <div class="d-none name"><code>repair_cas_date_coercion.Rd</code></div>
     </div>
 
@@ -85,10 +85,14 @@ not flagged or not recoverable), one row per element of <code>x</code>.</p>
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>Recognised shapes:</p><ul><li><p>year-month-day with a zero-padded day (Google Sheets display, xlsx date
 cells read by <code><a href="read_excel_robust.html">read_excel_robust()</a></code>): <code>0103-02-06</code>, <code>1975-09-02</code></p></li>
+<li><p>day-month-year date cells (LibreOffice with a French locale), read as ISO
+dates with a day of 10 or more: <code>2005-01-10</code> for <code>10-01-5</code>. Left <code>NA</code> when
+a month-day-year reading also gives a valid CASRN.</p></li>
 <li><p>US month-day-year with a 4-digit 200x year (Google Sheets): <code>10-13-2009</code></p></li>
 <li><p>slash dates such as <code>9/2/1975</code>: flagged only, the field order is
 locale-dependent so no repair is attempted</p></li>
-</ul></div>
+</ul><p><code>docs/cas_date_coercion.md</code> lists the applications and locales tested.</p>
+    </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>

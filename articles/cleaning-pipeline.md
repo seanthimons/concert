@@ -75,9 +75,15 @@ detection <- detect_data_start(raw, mode = "manual", manual_row = 5)
 ```
 
 [`extract_clean_data()`](https://seanthimons.github.io/concert/reference/extract_clean_data.md)
-promotes the header row and drops everything above it. The app then runs
-[`handle_merged_cells()`](https://seanthimons.github.io/concert/reference/handle_merged_cells.md)
-and
+promotes the header row and drops everything above it. For `.xlsx` files
+it also uses the workbook’s merged ranges: stacked labels are joined
+(`Result` over `Min` becomes `Result Min`) and a value merged down a
+column is repeated on each row it covers. Blank cells that are not
+merged stay blank.
+
+CSV files do not record merged cells. For those the app runs
+[`handle_merged_cells()`](https://seanthimons.github.io/concert/reference/handle_merged_cells.md),
+which fills down a first column that is mostly blank, and then
 [`janitor::clean_names()`](https://sfirke.github.io/janitor/reference/clean_names.html),
 so do the same here.
 

@@ -836,7 +836,7 @@ Curate a file without the Shiny app, or drive it from an agent loop.
 - [`extract_clean_data()`](https://seanthimons.github.io/concert/reference/extract_clean_data.md)
   : Extract clean data based on detection results
 - [`handle_merged_cells()`](https://seanthimons.github.io/concert/reference/handle_merged_cells.md)
-  : Handle merged cells by filling down first column
+  : Guess merged cells by filling down the first column
 - [`calculate_smart_preview_rows()`](https://seanthimons.github.io/concert/reference/calculate_smart_preview_rows.md)
   : Calculate smart preview row count based on file size
 - [`format_file_size()`](https://seanthimons.github.io/concert/reference/format_file_size.md)

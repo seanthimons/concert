@@ -53,7 +53,8 @@ curate_headless(
   cache_dir = NULL,
   refresh_cache = FALSE,
   offline = FALSE,
-  strict = FALSE
+  strict = FALSE,
+  sheet = NULL
 )
 ```
 
@@ -101,7 +102,9 @@ curate_headless(
 
   Integer or NULL. If NULL (default), frontmatter detection runs
   automatically. If an integer, that row number is used as the header
-  row (manual override).
+  row (manual override). A run of rows such as `1:2` reads a header that
+  spans several rows and joins its labels ("Result" over "Min" becomes
+  `result_min`). Rows count from the first non-blank row of the sheet.
 
 - reference_lists:
 
@@ -343,6 +346,11 @@ curate_headless(
 
   Block export and completion on failed or unverified searches. The
   resulting `concert_verification_error` carries a `recovery` table.
+
+- sheet:
+
+  Character or NULL. Excel worksheet to read. NULL (default) reads the
+  first visible sheet. Ignored for CSV files.
 
 ## Value
 

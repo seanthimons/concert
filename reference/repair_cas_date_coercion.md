@@ -34,8 +34,14 @@ Recognised shapes:
   [`read_excel_robust()`](https://seanthimons.github.io/concert/reference/read_excel_robust.md)):
   `0103-02-06`, `1975-09-02`
 
+- day-month-year date cells (LibreOffice with a French locale), read as
+  ISO dates with a day of 10 or more: `2005-01-10` for `10-01-5`. Left
+  `NA` when a month-day-year reading also gives a valid CASRN.
+
 - US month-day-year with a 4-digit 200x year (Google Sheets):
   `10-13-2009`
 
 - slash dates such as `9/2/1975`: flagged only, the field order is
   locale-dependent so no repair is attempted
+
+`docs/cas_date_coercion.md` lists the applications and locales tested.

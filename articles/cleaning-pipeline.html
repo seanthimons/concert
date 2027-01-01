@@ -62,7 +62,7 @@
       <img src="../logo.png" class="logo" alt=""><h1>Cleaning pipeline</h1>
             
       
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/vignettes/cleaning-pipeline.Rmd" class="external-link"><code>vignettes/cleaning-pipeline.Rmd</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/vignettes/cleaning-pipeline.Rmd" class="external-link"><code>vignettes/cleaning-pipeline.Rmd</code></a></small>
       <div class="d-none name"><code>cleaning-pipeline.Rmd</code></div>
     </div>
 
@@ -128,9 +128,15 @@ most confident answer.</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">detection</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/detect_data_start.html">detect_data_start</a></span><span class="op">(</span><span class="va">raw</span>, mode <span class="op">=</span> <span class="st">"manual"</span>, manual_row <span class="op">=</span> <span class="fl">5</span><span class="op">)</span></span></code></pre></div>
 <p><code><a href="../reference/extract_clean_data.html">extract_clean_data()</a></code> promotes the header row and drops
-everything above it. The app then runs
-<code><a href="../reference/handle_merged_cells.html">handle_merged_cells()</a></code> and
-<code><a href="https://sfirke.github.io/janitor/reference/clean_names.html" class="external-link">janitor::clean_names()</a></code>, so do the same here.</p>
+everything above it. For <code>.xlsx</code> files it also uses the
+workbook’s merged ranges: stacked labels are joined (<code>Result</code>
+over <code>Min</code> becomes <code>Result Min</code>) and a value
+merged down a column is repeated on each row it covers. Blank cells that
+are not merged stay blank.</p>
+<p>CSV files do not record merged cells. For those the app runs
+<code><a href="../reference/handle_merged_cells.html">handle_merged_cells()</a></code>, which fills down a first column that
+is mostly blank, and then <code><a href="https://sfirke.github.io/janitor/reference/clean_names.html" class="external-link">janitor::clean_names()</a></code>, so do the
+same here.</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">clean</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/extract_clean_data.html">extract_clean_data</a></span><span class="op">(</span><span class="va">raw</span>, <span class="va">detection</span><span class="op">)</span></span>
 <span><span class="va">clean</span> <span class="op">&lt;-</span> <span class="fu">janitor</span><span class="fu">::</span><span class="fu"><a href="https://sfirke.github.io/janitor/reference/clean_names.html" class="external-link">clean_names</a></span><span class="op">(</span><span class="fu"><a href="../reference/handle_merged_cells.html">handle_merged_cells</a></span><span class="op">(</span><span class="va">clean</span><span class="op">)</span><span class="op">)</span></span>

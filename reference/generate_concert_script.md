@@ -37,7 +37,8 @@ generate_concert_script(
   review_decision_evidence = NULL,
   identity_decisions = NULL,
   candidate_validation = NULL,
-  toxval_identity_mode = "lookup"
+  toxval_identity_mode = "lookup",
+  sheet = NULL
 )
 ```
 
@@ -57,7 +58,8 @@ generate_concert_script(
 
 - header_row:
 
-  Detected header row to pin for replay.
+  Detected header row to pin for replay, or all rows of a header that
+  spans several (`detection$header_rows`).
 
 - review_overrides:
 
@@ -186,6 +188,11 @@ generate_concert_script(
 - toxval_identity_mode:
 
   ToxVal policy: lookup (compatibility default) or accepted.
+
+- sheet:
+
+  Excel worksheet to pin for replay (`detection$sheet`). NULL for CSV
+  files.
 
 ## Value
 

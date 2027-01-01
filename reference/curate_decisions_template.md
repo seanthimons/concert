@@ -9,7 +9,7 @@ example.
 ## Usage
 
 ``` r
-curate_decisions_template(input_path, out_dir, harmonize = FALSE)
+curate_decisions_template(input_path, out_dir, harmonize = FALSE, sheet = NULL)
 ```
 
 ## Arguments
@@ -25,6 +25,11 @@ curate_decisions_template(input_path, out_dir, harmonize = FALSE)
 - harmonize:
 
   Logical. Pre-set the `harmonize` switch in the template.
+
+- sheet:
+
+  Character or NULL. Excel worksheet to read. NULL reads the first
+  visible sheet. The template pins the sheet it read.
 
 ## Value
 

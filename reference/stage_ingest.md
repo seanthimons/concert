@@ -14,7 +14,8 @@ stage_ingest(
   activate_all_references = FALSE,
   site_manifest = NULL,
   site_alias_map = NULL,
-  ignored_identifier_cols = character()
+  ignored_identifier_cols = character(),
+  sheet = NULL
 )
 ```
 
@@ -49,7 +50,9 @@ stage_ingest(
 
   Integer or NULL. If NULL (default), frontmatter detection runs
   automatically. If an integer, that row number is used as the header
-  row (manual override).
+  row (manual override). A run of rows such as `1:2` reads a header that
+  spans several rows and joins its labels ("Result" over "Min" becomes
+  `result_min`). Rows count from the first non-blank row of the sheet.
 
 - reference_lists:
 
@@ -85,6 +88,11 @@ stage_ingest(
 
   Retained identifier columns deliberately treated as metadata. These
   columns never supply identity evidence.
+
+- sheet:
+
+  Character or NULL. Excel worksheet to read. NULL (default) reads the
+  first visible sheet. Ignored for CSV files.
 
 ## Value
 

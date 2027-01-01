@@ -27,7 +27,8 @@ detect_data_start(
 
 - manual_row:
 
-  Manual header row number (used if mode = "manual")
+  Manual header row number (used if mode = "manual"). A run of rows such
+  as `1:2` reads a header that spans several rows.
 
 - min_filled_ratio, min_cols:
 
@@ -41,9 +42,18 @@ detect_data_start(
 
 ## Value
 
-List with detection results including all_results for debugging
+List with detection results including all_results for debugging.
+`header_rows` holds every header row, `header_row` the last of them, and
+`sheet` the worksheet name (NULL for CSV). Rows count from the first
+non-blank row of the sheet, as in `df`, so they can differ from Excel's.
 
 ## Details
+
+When `df` carries merged ranges (see
+[`safely_read_file()`](https://seanthimons.github.io/concert/reference/safely_read_file.md)),
+automatic detection also takes in the group labels above, and the
+sub-labels below, the detected header row. A manual row is used exactly
+as given.
 
 The method with the highest confidence wins. Ties go to the earlier
 method in the order heuristic, pattern, type_consistency.

@@ -37,7 +37,7 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Safely read a file with multiple fallback strategies</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/R/file_handlers.R" class="external-link"><code>R/file_handlers.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/file_handlers.R" class="external-link"><code>R/file_handlers.R</code></a></small>
       <div class="d-none name"><code>safely_read_file.Rd</code></div>
     </div>
 
@@ -47,7 +47,7 @@
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">safely_read_file</span><span class="op">(</span><span class="va">filepath</span>, <span class="va">file_ext</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">safely_read_file</span><span class="op">(</span><span class="va">filepath</span>, <span class="va">file_ext</span>, sheet <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -61,10 +61,18 @@
 <dt id="arg-file-ext">file_ext<a class="anchor" aria-label="anchor" href="#arg-file-ext"></a></dt>
 <dd><p>Character. File extension (csv, xlsx, xls)</p></dd>
 
+
+<dt id="arg-sheet">sheet<a class="anchor" aria-label="anchor" href="#arg-sheet"></a></dt>
+<dd><p>Character or NULL. Excel worksheet to read. NULL reads the first
+visible sheet. Ignored for CSV files.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>A tibble with the raw file contents (no header parsing)</p>
+    <p>A tibble with the raw file contents (no header parsing). Excel reads
+carry the sheet name in <code>attr(x, "sheet")</code> and, for <code>.xlsx</code>, the merged
+cell ranges in <code>attr(x, "merges")</code>. Merged cells are not filled here;
+<code><a href="extract_clean_data.html">extract_clean_data()</a></code> does that.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

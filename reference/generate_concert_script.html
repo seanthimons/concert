@@ -37,7 +37,7 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Generate a CONCERT replay script</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/R/code_generation.R" class="external-link"><code>R/code_generation.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/code_generation.R" class="external-link"><code>R/code_generation.R</code></a></small>
       <div class="d-none name"><code>generate_concert_script.Rd</code></div>
     </div>
 
@@ -79,7 +79,8 @@
 <span>  review_decision_evidence <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  identity_decisions <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  candidate_validation <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  toxval_identity_mode <span class="op">=</span> <span class="st">"lookup"</span></span>
+<span>  toxval_identity_mode <span class="op">=</span> <span class="st">"lookup"</span>,</span>
+<span>  sheet <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -100,7 +101,8 @@
 
 
 <dt id="arg-header-row">header_row<a class="anchor" aria-label="anchor" href="#arg-header-row"></a></dt>
-<dd><p>Detected header row to pin for replay.</p></dd>
+<dd><p>Detected header row to pin for replay, or all rows of a
+header that spans several (<code>detection$header_rows</code>).</p></dd>
 
 
 <dt id="arg-review-overrides">review_overrides<a class="anchor" aria-label="anchor" href="#arg-review-overrides"></a></dt>
@@ -228,6 +230,11 @@ treated as metadata, persisted in the replay call.</p></dd>
 
 <dt id="arg-toxval-identity-mode">toxval_identity_mode<a class="anchor" aria-label="anchor" href="#arg-toxval-identity-mode"></a></dt>
 <dd><p>ToxVal policy: lookup (compatibility default) or accepted.</p></dd>
+
+
+<dt id="arg-sheet">sheet<a class="anchor" aria-label="anchor" href="#arg-sheet"></a></dt>
+<dd><p>Excel worksheet to pin for replay (<code>detection$sheet</code>). NULL for
+CSV files.</p></dd>
 
 </dl></div>
     <div class="section level2">

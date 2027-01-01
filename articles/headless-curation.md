@@ -130,7 +130,8 @@ Set `write_files = FALSE` to get the same list without touching disk.
 
 | Argument | Use it when |
 |----|----|
-| `header_row` | Frontmatter detection picked the wrong row. |
+| `sheet` | The data are not on the first visible sheet of the workbook. |
+| `header_row` | Frontmatter detection picked the wrong row. Use `1:2` for a header that spans two rows. |
 | `value_corrections` | A prefix, suffix, or typo affects many rows. Applied before cleaning. |
 | `cleaning_steps` | A cleaning step mangles this dataset. `list(chiral = FALSE)` and so on. |
 | `postprocess_candidates` | You want the same enrichment, scoring, and auto-resolve pass as the app. |
@@ -329,7 +330,8 @@ script <- generate_concert_script(
   input_path = "data/inventory.xlsx",
   output_path = "output/inventory_curated.xlsx",
   tag_map = tag_map,
-  header_row = state$detection$header_row,
+  header_row = state$detection$header_rows,
+  sheet = state$detection$sheet,
   reference_lists = state$reference_lists,
   accept_suggestions = TRUE,
   review_picks = data.frame(name = "TKN", dtxsid = "DTXSID0020000")

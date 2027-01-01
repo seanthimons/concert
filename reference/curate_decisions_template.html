@@ -41,7 +41,7 @@ Every optional decision object is present as a commented schema example."><meta 
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Write a starter decisions.R for the agent curation loop</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/R/curate_iterate.R" class="external-link"><code>R/curate_iterate.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curate_iterate.R" class="external-link"><code>R/curate_iterate.R</code></a></small>
       <div class="d-none name"><code>curate_decisions_template.Rd</code></div>
     </div>
 
@@ -53,7 +53,7 @@ Every optional decision object is present as a commented schema example.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">curate_decisions_template</span><span class="op">(</span><span class="va">input_path</span>, <span class="va">out_dir</span>, harmonize <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">curate_decisions_template</span><span class="op">(</span><span class="va">input_path</span>, <span class="va">out_dir</span>, harmonize <span class="op">=</span> <span class="cn">FALSE</span>, sheet <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -70,6 +70,11 @@ Every optional decision object is present as a commented schema example.</p>
 
 <dt id="arg-harmonize">harmonize<a class="anchor" aria-label="anchor" href="#arg-harmonize"></a></dt>
 <dd><p>Logical. Pre-set the <code>harmonize</code> switch in the template.</p></dd>
+
+
+<dt id="arg-sheet">sheet<a class="anchor" aria-label="anchor" href="#arg-sheet"></a></dt>
+<dd><p>Character or NULL. Excel worksheet to read. NULL reads the first
+visible sheet. The template pins the sheet it read.</p></dd>
 
 </dl></div>
     <div class="section level2">

@@ -37,7 +37,7 @@
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Stage 1: read a file, detect frontmatter, and validate the tag map</h1>
-      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/v0.8.0/R/curate_stages.R" class="external-link"><code>R/curate_stages.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/seanthimons/concert/blob/main/R/curate_stages.R" class="external-link"><code>R/curate_stages.R</code></a></small>
       <div class="d-none name"><code>stage_ingest.Rd</code></div>
     </div>
 
@@ -56,7 +56,8 @@
 <span>  activate_all_references <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  site_manifest <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  site_alias_map <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  ignored_identifier_cols <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span></span>
+<span>  ignored_identifier_cols <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  sheet <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -88,7 +89,9 @@ whole, so do not use them for synonym lists.</p></dd>
 <dt id="arg-header-row">header_row<a class="anchor" aria-label="anchor" href="#arg-header-row"></a></dt>
 <dd><p>Integer or NULL. If NULL (default), frontmatter detection
 runs automatically. If an integer, that row number is used as the header
-row (manual override).</p></dd>
+row (manual override). A run of rows such as <code>1:2</code> reads a header that
+spans several rows and joins its labels ("Result" over "Min" becomes
+<code>result_min</code>). Rows count from the first non-blank row of the sheet.</p></dd>
 
 
 <dt id="arg-reference-lists">reference_lists<a class="anchor" aria-label="anchor" href="#arg-reference-lists"></a></dt>
@@ -123,6 +126,11 @@ in the workbook export.</p></dd>
 <dt id="arg-ignored-identifier-cols">ignored_identifier_cols<a class="anchor" aria-label="anchor" href="#arg-ignored-identifier-cols"></a></dt>
 <dd><p>Retained identifier columns deliberately
 treated as metadata. These columns never supply identity evidence.</p></dd>
+
+
+<dt id="arg-sheet">sheet<a class="anchor" aria-label="anchor" href="#arg-sheet"></a></dt>
+<dd><p>Character or NULL. Excel worksheet to read. NULL (default) reads
+the first visible sheet. Ignored for CSV files.</p></dd>
 
 </dl></div>
     <div class="section level2">
