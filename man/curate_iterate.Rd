@@ -32,7 +32,8 @@ before consuming an iteration.}
 
 \item{output_path}{Workbook path for this run. Overrides \code{output_path} in
 \code{decisions.R}, so a trial run in another \code{out_dir} needs no edited copy
-of the decisions file.}
+of the decisions file. For a local project, supply the same override
+when checking the lock. The lock identifies the export destinations.}
 
 \item{check_lock}{Logical. When \code{TRUE}, run nothing: compare the files and
 versions the last run in \code{out_dir} recorded in \code{run_lock.json} with the

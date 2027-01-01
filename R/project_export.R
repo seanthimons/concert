@@ -17,6 +17,8 @@ prior_project_files <- function(staged) {
   file.path(dirname(staged), paste0(".prior-", seq_along(staged)))
 }
 
+project_output_key <- function(paths) digest::digest(as.character(fs::path_abs(paths)))
+
 # No completion lock means that the previous generation is authoritative.
 # Moving new files back to staging first makes rollback itself restartable.
 rollback_project_files <- function(staged, final, existed) {
@@ -41,7 +43,7 @@ promote_project_files <- function(staged, final, journal = NULL) {
     # Store no paths to follow on recovery. Reconstruct them from the user's
     # own output arguments and the private sibling directory names.
     record <- list(
-      targets = digest::digest(as.character(fs::path_abs(final))),
+      targets = project_output_key(final),
       directories = basename(dirname(staged)),
       existed = existed
     )
@@ -91,7 +93,7 @@ recover_project_export <- function(out_dir, output_path, harmonize, format) {
   final <- iteration_files(out_dir, output_path, harmonize, format)
   dirs <- record$directories
   if (
-    !identical(record$targets, digest::digest(as.character(fs::path_abs(final)))) ||
+    !identical(record$targets, project_output_key(final)) ||
       length(dirs) != length(final) ||
       !all(grepl("^\\.concert-stage-[a-zA-Z0-9]+$", dirs)) ||
       !is.logical(record$existed) ||

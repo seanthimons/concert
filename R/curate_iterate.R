@@ -973,7 +973,8 @@ write_iteration_tables <- function(state, tables, out_dir, pending_published = F
 #' @param verbose Logical. Print pipeline messages.
 #' @param output_path Workbook path for this run. Overrides `output_path` in
 #'   `decisions.R`, so a trial run in another `out_dir` needs no edited copy
-#'   of the decisions file.
+#'   of the decisions file. For a local project, supply the same override
+#'   when checking the lock. The lock identifies the export destinations.
 #' @param check_lock Logical. When `TRUE`, run nothing: compare the files and
 #'   versions the last run in `out_dir` recorded in `run_lock.json` with the
 #'   current ones and return what changed.
@@ -1084,6 +1085,13 @@ curate_iterate <- function(
   if (group_review) {
     lock$versions$group_review <- TRUE
   }
+  if (!is.null(output_path)) {
+    d$output_path <- output_path
+  }
+  output_path <- d$output_path %||% file.path(out_dir, "curated.xlsx")
+  if (!is.null(project)) {
+    lock$versions$project_outputs <- project_output_key(iteration_files(out_dir, output_path, d$harmonize, d$format))
+  }
   if (check_lock) {
     if (!is.null(project)) {
       lock$versions$project <- project$stamp()
@@ -1111,12 +1119,6 @@ curate_iterate <- function(
     }
     release <- project$output_lease(out_dir)
     on.exit(release(), add = TRUE)
-  }
-  if (!is.null(output_path)) {
-    d$output_path <- output_path
-  }
-  output_path <- d$output_path %||% file.path(out_dir, "curated.xlsx")
-  if (!is.null(project)) {
     recover_project_export(out_dir, output_path, d$harmonize, d$format)
   }
   cache_dir <- file.path(out_dir, "cache")

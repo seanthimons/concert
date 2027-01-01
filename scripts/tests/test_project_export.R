@@ -27,11 +27,14 @@ export_race <- function(reuse, iterate = FALSE) {
     recipe
   )
   files <- c(xlsx, file.path(dirname(xlsx), paste0("review_toxval.", c("csv", "parquet"))), if (iterate) mapping)
-  run <- function(write = TRUE) {
+  run <- function(write = TRUE, destination = xlsx, check = FALSE) {
     if (iterate && write) {
       return(with_session_responses(
         root,
-        with_curation_project(p, concert::curate_iterate(recipe, out, verbose = FALSE, output_path = xlsx))
+        with_curation_project(
+          p,
+          concert::curate_iterate(recipe, out, verbose = FALSE, output_path = destination, check_lock = check)
+        )
       ))
     }
     with_session_responses(
@@ -55,6 +58,9 @@ export_race <- function(reuse, iterate = FALSE) {
   testthat::expect_equal(nrow(run(FALSE)$row_data), 5L)
   testthat::expect_false(dir.exists(out))
   if (reuse) {
+    if (iterate) {
+      run(destination = NULL)
+    }
     run()
   }
   checksum <- function() unname(tools::md5sum(files[file.exists(files)]))
@@ -95,6 +101,14 @@ export_race <- function(reuse, iterate = FALSE) {
     testthat::expect_true(result$done)
     testthat::expect_true(jsonlite::read_json(lock)$done)
     testthat::expect_identical(utils::read.csv(mapping)$row_flag[1], "BAD")
+    testthat::expect_true(run(check = TRUE)$current)
+    # A previous default workbook can still exist beside the new mapping.
+    # Checking its path must not certify it with the custom workbook's lock.
+    if (reuse) {
+      old <- readxl::read_xlsx(file.path(out, "curated.xlsx"), sheet = "Curated Data")
+      testthat::expect_true(is.na(old$row_flag[1]))
+      testthat::expect_false(run(destination = NULL, check = TRUE)$current)
+    }
     result <- list(row_data = result$state$resolution_state, data = result$state$toxval_output)
   }
   testthat::expect_true(all(file.exists(files)))
