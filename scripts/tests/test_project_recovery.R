@@ -121,7 +121,12 @@ testthat::test_that("an old writer, another plan, and damaged evidence cannot di
     testthat::expect_error(record(old, "b"), "Stale search")
     testthat::expect_equal(binding$search_progress("plan")$confirmed, 1L)
     testthat::expect_null(start("different")$last)
-    testthat::expect_identical(start()$streams$name$queried, "a")
+    saved <- withr::with_options(
+      list(concert.curation_checkpoint = start()),
+      concert:::checkpoint_read("name", c("a", "b"))
+    )
+    testthat::expect_identical(saved$queried, "a")
+    testthat::expect_identical(saved$rows$answer, "confirmed")
     reset <- start(reset = TRUE)
     testthat::expect_null(reset$last)
     testthat::expect_error(record(current, "b"), "Stale search")

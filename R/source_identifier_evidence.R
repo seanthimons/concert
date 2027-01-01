@@ -111,19 +111,19 @@ source_identifier_evidence <- function(
     return(evidence)
   }
   saved <- checkpoint_read("source_identifier", ids)
-  blocks <- list(saved$rows)
-  for (batch in checkpoint_groups(setdiff(ids, saved$queried))) {
+  blocks <- lapply(checkpoint_groups(setdiff(ids, saved$queried)), function(batch) {
     found <- source_identifier_batch(batch, lookup_fn, checked_at)
     unavailable <- found$validation_status == "unavailable"
     if (any(unavailable)) {
       queue_retry("source_identifier", batch[unavailable])
     }
     checkpoint_answers("source_identifier", batch[!unavailable], found)
-    blocks[[length(blocks) + 1L]] <- found
-  }
-  checked <- dplyr::bind_rows(blocks)
+    found
+  })
+  checked <- dplyr::bind_rows(saved$rows, unname(blocks))
+  matched <- match(evidence$source_candidate_id[valid], checked$.query)
   for (field in setdiff(names(checked), ".query")) {
-    evidence[[field]][valid] <- checked[[field]][match(evidence$source_candidate_id[valid], checked$.query)]
+    evidence[[field]][valid] <- checked[[field]][matched]
   }
   evidence
 }

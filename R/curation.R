@@ -508,7 +508,7 @@ lookup_store <- function(lookup, values, path = chemical_cache_path(lookup), req
   # the evidence already used by this search, including confirmed misses.
   journal <- getOption("concert.curation_checkpoint")
   if (!is.null(journal) && !is.null(path) && length(store$queried)) {
-    saved <- intersect(values, journal$streams[[basename(path)]]$queried)
+    saved <- values[checkpoint_batch_ids(journal$streams[[basename(path)]], values) > 0L]
     if (length(saved)) {
       store$queried <- setdiff(store$queried, saved)
       if (NROW(store$rows)) store$rows <- store$rows[!store$rows$.query %in% saved, , drop = FALSE]
@@ -634,7 +634,10 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
   # The CAS and single-query wrappers otherwise return only after *all*
   # internal requests finish, losing earlier successes on process exit.
   batches <- if (require_echo && length(todo)) list(todo) else checkpoint_groups(todo)
-  for (batch in batches) {
+  blocks <- vector("list", length(batches))
+  confirmed <- vector("list", length(batches))
+  for (i in seq_along(batches)) {
+    batch <- batches[[i]]
     raw <- fetch_retry(batch)
     returned <- answered(raw, batch)
     if (is.null(returned)) {
@@ -642,16 +645,20 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
     }
     if (NROW(raw)) {
       raw$.query <- raw[[grep("^search.?value$", names(raw), ignore.case = TRUE, value = TRUE)[1]]]
-      store$rows <- bind_lookup_rows(store$rows, raw)
+      blocks[[i]] <- raw
     }
     # An acknowledged miss is evidence. A missing reply after a dropped
     # request remains retryable, even when the next batch succeeds.
     known <- if (is.null(attr(raw, "failed"))) returned else setdiff(batch, attr(raw, "failed"))
     answered_values <- if (is.null(failure)) batch else known
     incomplete <- incomplete || !is.null(failure)
-    store$queried <- c(store$queried, answered_values)
+    confirmed[[i]] <- answered_values
     checkpoint_chemicals(path, answered_values, if (NROW(raw)) raw)
   }
+  if (any(lengths(blocks) > 0L)) {
+    store$rows <- do.call(bind_lookup_rows, c(list(store$rows), blocks))
+  }
+  store$queried <- c(store$queried, unlist(confirmed, use.names = FALSE))
   if (local) {
     .lookup_cache$lookups[[lookup]] <- store
   }
@@ -706,12 +713,14 @@ search_starts_with <- function(missed_names) {
   cache <- if (is.null(checkpoint)) .starts_with_cache else new.env(parent = emptyenv())
   if (!is.null(checkpoint)) {
     saved <- checkpoint_read("starts_with", cache_keys)
-    for (key in saved$queried) {
-      rows <- saved$rows[saved$rows$.query == key, , drop = FALSE]
-      if (NROW(rows)) {
-        rows$.query <- NULL
-      }
-      assign(key, rows %||% empty_result[, -1], envir = cache)
+    by_key <- split(seq_len(NROW(saved$rows)), factor(saved$rows$.query, levels = saved$queried))
+    payload <- saved$rows
+    if (NROW(payload)) {
+      payload$.query <- NULL
+    }
+    for (i in seq_along(saved$queried)) {
+      rows <- if (length(by_key[[i]])) payload[by_key[[i]], , drop = FALSE] else empty_result[, -1]
+      assign(saved$queried[[i]], rows, envir = cache)
     }
   }
   cached_mask <- vapply(cache_keys, exists, logical(1), envir = cache)
@@ -749,7 +758,9 @@ search_starts_with <- function(missed_names) {
       length(cached_names)
     ))
 
-    for (name in uncached_names) {
+    fresh <- vector("list", length(uncached_names))
+    for (i in seq_along(uncached_names)) {
+      name <- uncached_names[[i]]
       cache_key <- tolower(name)
       tryCatch(
         {
@@ -773,7 +784,7 @@ search_starts_with <- function(missed_names) {
             # Cache payload only (no searchValue) - avoids stale casing on retrieval
             payload <- result_chunk[, c("dtxsid", "preferredName", "searchName", "rank")]
             assign(cache_key, payload, envir = cache)
-            cached_results[[length(cached_results) + 1]] <- result_chunk
+            fresh[[i]] <- result_chunk
           } else {
             # Confirmed empty response (true miss) - cache a zero-row payload tibble
             empty_payload <- tibble::tibble(
@@ -800,6 +811,7 @@ search_starts_with <- function(missed_names) {
         }
       )
     }
+    cached_results <- c(cached_results, purrr::compact(fresh))
   } else if (length(cached_names) > 0) {
     message(sprintf("All %d starts-with lookups served from cache", length(cached_names)))
   }

@@ -142,6 +142,32 @@ test_that("row progress counts expanded occurrences once, including aliases in a
   expect_identical(resumed$progress$covered, 5L)
 })
 
+test_that("large checkpoints preserve sparse responses, duplicate occurrences and batch order", {
+  n <- 100000L
+  terms <- sprintf("sample-%06d", seq_len(n))
+  cleaned <- data.frame(name = c(terms, terms[1L]))
+  plan <- list(dedup_key_map = data.frame(row_idx = seq_len(n + 1L), dedup_key = cleaned$name, tag_type = "Name"))
+  batches <- 0L
+  project <- list(open_search = function(signature, reset) list(append = function(batch) batches <<- batches + 1L))
+  withr::local_options(list(concert.checkpoint_rows = 200L))
+  state <- open_curation_checkpoint("large", nrow(cleaned), project)
+  withr::local_options(list(concert.curation_checkpoint = state))
+  track_checkpoint_rows(plan, cleaned, list(name = "Name"))
+  source <- "search_equal_bulk-large"
+  response <- data.frame(.query = c(terms[n], "unasked", terms[1L], terms[1L], terms[2L]), hit = 1:5)
+  checkpoint_answers(source, cleaned$name, response)
+  checkpoint_answers(source, terms[1:2], response)
+  expect_identical(batches, 500L)
+  expect_identical(state$last$confirmed, n)
+  expect_identical(state$last$covered, n + 1L)
+
+  requested <- terms[c(n, 500L, 1L)]
+  saved <- checkpoint_read(source, c(requested, "unasked", terms[n]))
+  expect_identical(saved$queried, requested)
+  expect_identical(saved$rows$hit, c(3L, 4L, 1L))
+  expect_equal(NROW(checkpoint_read(source, terms[500L])$rows), 0L)
+})
+
 test_that("confirmed starts-with hits and empty responses survive a cold process cache", {
   path <- withr::local_tempdir()
   clear_starts_with_cache()
@@ -162,6 +188,9 @@ test_that("confirmed starts-with hits and empty responses survive a cold process
   clear_starts_with_cache()
   seen <- character()
   expect_identical(run()$value, first$value)
+  again <- checkpoint_run(path, search_starts_with(c("no match", "EXAMPLE")))
+  expect_identical(again$value$searchValue, "EXAMPLE")
+  expect_equal(nrow(checkpoint_run(path, search_starts_with("no match"))$value), 0L)
   expect_length(seen, 0L)
 })
 

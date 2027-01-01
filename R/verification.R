@@ -75,29 +75,31 @@ enrichment_response <- function(ids, request, source) {
     return(fetch_enrichment(ids, request(ids)))
   }
   saved <- checkpoint_read(source, ids)
-  blocks <- list(saved$rows)
-  failed <- character()
-  for (batch in checkpoint_groups(setdiff(ids, saved$queried))) {
+  batches <- checkpoint_groups(setdiff(ids, saved$queried))
+  blocks <- vector("list", length(batches))
+  failed <- vector("list", length(batches))
+  for (i in seq_along(batches)) {
+    batch <- batches[[i]]
     response <- fetch_enrichment(batch, request(batch))
     rows <- response$rows
     if (inherits(rows, "error") || (NROW(rows) && !"dtxsid" %in% names(rows))) {
-      failed <- c(failed, batch)
+      failed[[i]] <- batch
       next
     }
-    failed <- c(failed, response$failed)
+    failed[[i]] <- response$failed
     if (NROW(rows)) {
       rows <- rows[rows$dtxsid %in% batch, , drop = FALSE]
       rows$.query <- rows$dtxsid
-      blocks[[length(blocks) + 1L]] <- rows
+      blocks[[i]] <- rows
     }
     checkpoint_answers(source, setdiff(batch, response$failed), rows)
   }
-  rows <- do.call(bind_lookup_rows, blocks)
+  rows <- do.call(bind_lookup_rows, c(list(saved$rows), blocks))
   if (NROW(rows)) {
     rows <- rows[order(match(rows$.query, ids)), , drop = FALSE]
     rows$.query <- NULL
   }
-  list(rows = rows, failed = failed)
+  list(rows = rows, failed = as.character(unlist(failed, use.names = FALSE)))
 }
 
 fetch_enrichment <- function(ids, request) {

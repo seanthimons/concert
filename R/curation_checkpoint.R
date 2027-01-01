@@ -115,6 +115,18 @@ open_curation_checkpoint <- function(
   state
 }
 
+# Index the full plan once. Looking up a small batch in a named list would
+# repeatedly build a match table for all the names in the upload.
+checkpoint_row_index <- function(rows, keys) {
+  groups <- split(as.integer(rows), keys)
+  index <- utils::hashtab(size = max(1L, length(groups)))
+  labels <- names(groups)
+  for (i in seq_along(groups)) {
+    utils::sethash(index, labels[[i]], groups[[i]])
+  }
+  index
+}
+
 # Count each cleaned occurrence at most once. A single confirmed answer
 # can cover many rows, and a row can require several independent lookups.
 track_checkpoint_rows <- function(plan, cleaned, tags) {
@@ -128,13 +140,15 @@ track_checkpoint_rows <- function(plan, cleaned, tags) {
   if (any(cas)) {
     keys$dedup_key[cas] <- as.character(as_cas(keys$dedup_key[cas]))
   }
-  state$row_keys <- split(keys$row_idx, keys$dedup_key)
+  state$row_keys <- checkpoint_row_index(keys$row_idx, keys$dedup_key)
   cols <- names(tags)[unlist(tags) %in% "DTXSID"]
   ids <- unlist(lapply(cleaned[cols], normalize_source_dtxsid), use.names = FALSE)
-  state$source_keys <- if (length(ids)) split(rep(seq_len(nrow(cleaned)), length(cols)), ids) else list()
-  state$covered <- rep(FALSE, state$total)
+  state$source_keys <- checkpoint_row_index(rep(seq_len(nrow(cleaned)), length(cols)), ids %||% character())
+  state$covered <- utils::hashtab()
   for (source in ls(state$streams)) {
-    cover_checkpoint_rows(state, source, state$streams[[source]]$queried)
+    utils::maphash(state$streams[[source]]$batches, function(i, batch) {
+      cover_checkpoint_rows(state, source, batch$queried)
+    })
   }
 }
 
@@ -149,19 +163,34 @@ cover_checkpoint_rows <- function(state, source, keys) {
   } else {
     return(invisible(NULL))
   }
-  rows <- unlist(index[keys], use.names = FALSE)
-  state$covered[rows] <- TRUE
+  rows <- unlist(lapply(as.character(keys), utils::gethash, h = index), use.names = FALSE)
+  for (row in rows) {
+    utils::sethash(state$covered, row, TRUE)
+  }
 }
 
+# Keep the journal format unchanged. The in-memory index lets each new batch
+# check just its own keys, including confirmed misses with no response row.
 remember_batch <- function(state, batch) {
   source <- batch$source
   entry <- state$streams[[source]]
-  entry$queried <- c(entry$queried, batch$queried)
-  if (NROW(batch$rows)) {
-    entry$blocks <- c(entry$blocks, list(batch$rows))
+  if (is.null(entry)) {
+    entry <- list(answers = utils::hashtab(), batches = utils::hashtab())
+    state$streams[[source]] <- entry
   }
-  state$streams[[source]] <- entry
+  id <- utils::numhash(entry$batches) + 1L
+  utils::sethash(entry$batches, id, batch)
+  for (key in as.character(batch$queried)) {
+    utils::sethash(entry$answers, key, id)
+  }
   state$last <- batch$progress
+}
+
+checkpoint_batch_ids <- function(entry, queries) {
+  if (is.null(entry)) {
+    return(integer(length(queries)))
+  }
+  vapply(as.character(queries), utils::gethash, integer(1), h = entry$answers, nomatch = 0L, USE.NAMES = FALSE)
 }
 
 checkpoint_answers <- function(source, queries, rows) {
@@ -169,18 +198,23 @@ checkpoint_answers <- function(source, queries, rows) {
   if (is.null(state) || !length(queries)) {
     return(invisible(NULL))
   }
-  pending <- setdiff(queries, state$streams[[source]]$queried)
+  queries <- unique(queries)
+  pending <- queries[checkpoint_batch_ids(state$streams[[source]], queries) == 0L]
   if (!length(pending)) {
     return(invisible(NULL))
   }
-  by_key <- if (NROW(rows)) match(rows$.query, pending)
-  for (index in split(seq_along(pending), ceiling(seq_along(pending) / state$width))) {
-    keys <- pending[index]
-    block <- if (length(by_key)) rows[by_key %in% index, , drop = FALSE]
+  groups <- checkpoint_groups(pending)
+  if (NROW(rows)) {
+    group <- ceiling(match(rows$.query, pending) / state$width)
+    by_batch <- split(seq_len(nrow(rows)), factor(group, levels = seq_along(groups)))
+  }
+  for (i in seq_along(groups)) {
+    keys <- groups[[i]]
+    block <- if (NROW(rows)) rows[by_batch[[i]], , drop = FALSE]
     cover_checkpoint_rows(state, source, keys)
     progress <- list(
       total = state$total,
-      covered = sum(state$covered),
+      covered = if (is.null(state$covered)) 0L else utils::numhash(state$covered),
       confirmed = (state$last$confirmed %||% 0L) + length(keys),
       stage = sub("-[a-f0-9]+[.]rds$", "", source)
     )
@@ -199,9 +233,15 @@ checkpoint_answers <- function(source, queries, rows) {
 
 checkpoint_read <- function(source, queries) {
   entry <- getOption("concert.curation_checkpoint")$streams[[source]]
-  answered <- intersect(queries, entry$queried)
-  blocks <- lapply(entry$blocks, function(x) x[x$.query %in% answered, , drop = FALSE])
-  list(queried = answered, rows = if (length(blocks)) do.call(bind_lookup_rows, blocks))
+  queries <- unique(queries)
+  ids <- checkpoint_batch_ids(entry, queries)
+  answered <- queries[ids > 0L]
+  blocks <- lapply(sort(unique(ids[ids > 0L])), function(i) utils::gethash(entry$batches, i)$rows)
+  rows <- if (any(lengths(blocks) > 0L)) do.call(bind_lookup_rows, blocks)
+  if (NROW(rows)) {
+    rows <- rows[rows$.query %in% answered, , drop = FALSE]
+  }
+  list(queried = answered, rows = rows)
 }
 
 check_curation_checkpoint <- function() {
