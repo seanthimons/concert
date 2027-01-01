@@ -235,17 +235,26 @@ add_pubchem_candidates <- function(
     message(sprintf("[pubchem] %d recorded queries reused, %d pending", cached, length(queries) - cached))
   }
   path <- if (is.null(recorded)) chemical_cache_path("pubchem", pubchem_snapshot())
-  cached <- read_chemical_cache(path, queries)$rows
+  cached <- read_chemical_cache(path, queries, capture = FALSE)$rows
   if (NROW(cached)) {
     # Recheck only negatives that could have come from an unsafe URL path.
     legacy <- is.na(cached[["form_safe"]] %||% NA)
     stale <- legacy & cached$status == "no_hit" & grepl("[/%#?]", cached$.query)
     cached <- cached[!stale, , drop = FALSE]
+    checkpoint_answers(basename(path), cached$.query, cached)
     statuses[cached$.query] <- cached$status
     cid_results[cached$.query] <- cached$cids
     candidate_results[cached$.query] <- cached$candidates
   }
   todo <- setdiff(queries, cached$.query)
+  # A name lookup and a synonym lookup are separate requests. Preserve
+  # even a multi-CID answer when only some of its synonyms have returned.
+  names_saved <- if (is.null(recorded)) checkpoint_read("pubchem_names", todo)$rows
+  if (NROW(names_saved)) {
+    cid_results[names_saved$.query] <- names_saved$cids
+    statuses[names_saved$.query[lengths(names_saved$cids) > 0L]] <- "hit"
+    todo <- setdiff(todo, names_saved$.query)
+  }
   if (is.null(recorded)) {
     message(sprintf("[pubchem] %d cached, %d to search", NROW(cached), length(todo)))
   }
@@ -260,12 +269,13 @@ add_pubchem_candidates <- function(
     statuses[names(found)] <- "hit"
   }
   pending <- setdiff(todo, names(ready))
-  chunks <- split(pending, ceiling(seq_along(pending) / 100L))
-  if (length(ready)) {
-    chunks <- c(list(names(ready)), chunks)
+  chunks <- split(pending, ceiling(seq_along(pending) / checkpoint_batch_size(100L)))
+  resolved <- c(names_saved$.query, names(ready))
+  if (length(resolved)) {
+    chunks <- c(list(resolved), chunks)
   }
   for (chunk in chunks) {
-    for (query in setdiff(chunk, names(ready))) {
+    for (query in setdiff(chunk, resolved)) {
       if (!is.null(recorded)) {
         evidence <- recorded[[query]]
         statuses[query] <- if (is.null(evidence)) "pending" else evidence$status
@@ -295,6 +305,8 @@ add_pubchem_candidates <- function(
       statuses[query] <- "hit"
     }
     if (is.null(recorded)) {
+      known <- chunk[statuses[chunk] %in% c("hit", "no_hit")]
+      checkpoint_answers("pubchem_names", known, tibble::tibble(.query = known, cids = unname(cid_results[known])))
       hits <- chunk[statuses[chunk] == "hit"]
       enriched <- pubchem_links(cid_results[hits], synonyms_fn, !is.null(local))
       candidate_results[hits] <- enriched$links
@@ -419,7 +431,7 @@ DESALT_WORKFLOWS <- c("qsar-ready", "ms-ready")
 
 # Three disjoint probes leave at least one successful sibling with two
 # bad inputs. After a wholly failed batch, try the next batch intact only.
-chunked_lookup <- function(items, lookup_fn) {
+chunked_lookup <- function(items, lookup_fn, batch_size = 1000L) {
   if (length(items) && lookup_paused("chemi")) {
     return(list(results = list(), failed = items, failure = if (offline_search()) "offline" else "Chemi unavailable"))
   }
@@ -446,7 +458,7 @@ chunked_lookup <- function(items, lookup_fn) {
     list(results = list(), failed = chunk, failure = conditionMessage(response))
   }
 
-  chunks <- split(items, ceiling(seq_along(items) / 1000))
+  chunks <- split(items, ceiling(seq_along(items) / batch_size))
   results <- failures <- vector("list", length(chunks))
   failure <- NULL
   consecutive <- 0L
@@ -683,7 +695,19 @@ add_structure_parents <- function(
   todo <- requested[pending, ]
   missing <- unique(todo$dtxsid)
   if (length(missing)) {
-    looked <- chunked_lookup(missing, lookup_fn)
+    saved <- checkpoint_read("structure_input", missing)
+    looked <- chunked_lookup(
+      setdiff(missing, saved$queried),
+      function(chunk) {
+        found <- lookup_fn(chunk)
+        if (NROW(found)) {
+          confirmed <- intersect(chunk, found$dtxsid)
+          checkpoint_answers("structure_input", confirmed, cbind(.query = found$dtxsid, found))
+        }
+        found
+      },
+      batch_size = checkpoint_batch_size(1000L)
+    )
     if (length(looked$failed)) {
       message(sprintf(
         "[desalt] Structure lookup failed for %d of %d DTXSIDs: %s",
@@ -693,6 +717,9 @@ add_structure_parents <- function(
       ))
     }
     structures <- do.call(rbind, looked$results)
+    if (NROW(saved$rows)) {
+      structures <- dplyr::bind_rows(saved$rows, structures)
+    }
     fresh <- structure_parent_rows(todo, structures, stdize_fn, batch_fn)
     confirmed <- fresh$parent_status != "error"
     queue_retry("structure_parent", keys[pending][!confirmed])

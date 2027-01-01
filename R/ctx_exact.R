@@ -6,8 +6,19 @@ ctx_exact_names <- function(query, fetch) {
   keys[!protected] <- chartr("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", query[!protected])
   first <- match(keys, keys)
   requested <- query[!duplicated(keys)]
-  raw <- fetch(requested)
-  if (length(requested) == length(query) || !NROW(raw)) {
+  copies <- if (length(requested) != length(query)) {
+    tibble::tibble(.representative = query[first], .original = query)
+  }
+  state <- getOption("concert.curation_checkpoint")
+  if (!is.null(state)) {
+    state$copies <- copies
+    on.exit(state$copies <- NULL)
+  }
+  expand_exact_names(fetch(requested), copies)
+}
+
+expand_exact_names <- function(raw, copies) {
+  if (is.null(copies) || !NROW(raw)) {
     return(raw)
   }
   echo <- grep("^search.?value$", names(raw), ignore.case = TRUE, value = TRUE)[1]
@@ -15,7 +26,6 @@ ctx_exact_names <- function(query, fetch) {
     return(raw)
   }
   # Expand before caching so every caller sees its own spelling and order.
-  copies <- tibble::tibble(.representative = query[first], .original = query)
   expanded <- dplyr::inner_join(copies, raw, by = c(.representative = echo), relationship = "many-to-many")
   expanded[[echo]] <- expanded$.original
   expanded <- expanded[names(raw)]
@@ -28,6 +38,9 @@ ctx_cached_names <- function(values, label) {
   limit <- min(200, suppressWarnings(as.numeric(Sys.getenv("batch_limit", "200"))))
   if (!is.finite(limit) || limit < 1 || limit != floor(limit)) {
     stop("Invalid CTX batch limit.")
+  }
+  if (!is.null(getOption("concert.curation_checkpoint"))) {
+    limit <- min(limit, checkpoint_width())
   }
   fetch <- if (length(values) > limit) {
     function(query) ctx_batch_post(query, limit)
@@ -150,7 +163,21 @@ ctx_batch_post <- function(query, limit) {
     if (any(status == 401L)) {
       stop("CompTox rejected the exact search credentials.")
     }
-    results[window] <- Map(ctx_batch_rows, responses, chunks[window])
+    results[window] <- Map(
+      function(response, keys) {
+        decoded <- ctx_batch_rows(response, keys)
+        # Commit each validated echo (including explicit null-ID misses)
+        # before decoding the next response. Omitted echoes remain retryable.
+        if (NROW(decoded) && !is.null(getOption("concert.curation_checkpoint"))) {
+          part <- expand_exact_names(decoded, getOption("concert.curation_checkpoint")$copies)
+          part$.query <- part$searchValue
+          checkpoint_answers(basename(chemical_cache_path("search_equal_bulk")), part$.query, part)
+        }
+        decoded
+      },
+      responses,
+      chunks[window]
+    )
     # A 403 can affect one body while the same key succeeds for another.
     if (all(status == 403L)) {
       break

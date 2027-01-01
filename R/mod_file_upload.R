@@ -757,12 +757,17 @@ mod_file_upload_server <- function(
     observe({
       req(data_store$clean)
       choices <- names(data_store$clean)
+      selected <- if (isTRUE(shiny::isolate(data_store$restoring_project))) {
+        intersect(shiny::isolate(data_store$selected_columns), choices)
+      } else {
+        choices
+      }
 
       updateCheckboxGroupInput(
         session,
         "selected_columns",
         choices = choices,
-        selected = choices # All selected by default
+        selected = selected
       )
 
       # Compute name-based tag suggestions before publishing selected_columns so
@@ -771,7 +776,7 @@ mod_file_upload_server <- function(
       data_store$suggested_column_tags <- suggest_column_tags(choices)
 
       # Store in reactive store
-      data_store$selected_columns <- choices
+      data_store$selected_columns <- selected
     })
 
     # Update selected columns when user changes selection

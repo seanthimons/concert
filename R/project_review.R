@@ -4,16 +4,27 @@ project_tag_map <- function(store) {
   combine_tag_maps(store$column_tags, store$numeric_tags, store$metadata_tags, store$study_type_tags)
 }
 
-restore_project_review <- function(store, refresh = FALSE) {
+# Capture the predecessor before ingest/search. A run must never adopt a
+# snapshot or reviewer edit that happened while it was computing.
+project_dispatch <- function(project, input) {
+  if (is.null(project)) {
+    return(NULL)
+  }
+  list(head = project$head(), sha256 = digest::digest(file = input, algo = "sha256"))
+}
+
+restore_project_review <- function(store, refresh = FALSE, dispatch = NULL, prepare = FALSE) {
   if (is.null(store$project)) {
     return(invisible(NULL))
   }
   if (is.null(store$script_baseline_state) || is.null(store$file_info$datapath)) {
     stop("Run curation on the project source before restoring a review.", call. = FALSE)
   }
-  state <- store$project$review(
+  replay <- if (prepare) store$project$preview else store$project$review
+  state <- replay(
     list(
       input_path = store$file_info$datapath,
+      project_dispatch = dispatch,
       file_info = store$file_info,
       clean_data = store$clean,
       detection = store$detection,

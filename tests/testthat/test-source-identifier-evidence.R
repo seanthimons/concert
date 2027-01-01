@@ -189,6 +189,15 @@ test_that("original source identifier text follows lineage through cleaning and 
   )
   expect_equal(out$evidence$source_raw_id, c("  DTXSID123  ", "  DTXSID123  ", " dtxsid456 "))
   expect_equal(out$data$source_id_source_dtxsid_source_raw_id, out$evidence$source_raw_id)
+  raw$original_row_id <- c(22L, 11L)
+  df$original_row_id <- c(11L, 11L, 22L)
+  retry <- attach_source_identifier_evidence(
+    df[2, ],
+    list(source_dtxsid = "DTXSID"),
+    lookup_fn = function(ids) tibble::tibble(dtxsid = ids),
+    original_data = raw
+  )
+  expect_identical(retry$evidence$source_raw_id, "  DTXSID123  ")
 })
 
 test_that("metadata ignore cannot remain configured as chemical evidence", {

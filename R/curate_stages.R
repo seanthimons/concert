@@ -244,6 +244,23 @@ stage_curate <- function(
   .lookup_cache$refresh <- refresh_cache
   on.exit(.lookup_cache$refresh <- previous_refresh, add = TRUE)
   cleaned <- state$cleaning_result$cleaned_data
+  project <- getOption("concert.local_project")
+  if (!is.null(project$open_search) || !is.null(cache_dir)) {
+    signature <- curation_signature(
+      cleaned,
+      state$clean_data,
+      state$merged_chemical_tags,
+      state$ignored_identifier_cols,
+      list(wqx_threshold, starts_with, pubchem, desalt, desalt_workflows),
+      state$detection,
+      state$input_path
+    )
+    checkpoint <- open_curation_checkpoint(signature, nrow(cleaned), project, cache_dir, refresh_cache)
+    # Deferred PubChem, structure parents and post-review enrichment share
+    # the run, even when executed after this stage. Standalone calls end here.
+    previous_checkpoint <- options(concert.curation_checkpoint = checkpoint)
+    if (!isTRUE(getOption("concert.lookup_session")$pipeline)) on.exit(options(previous_checkpoint), add = TRUE)
+  }
   has_isotopes <- length(get_pre_resolved_isotope_rows(cleaned)) > 0L
   search_cache_path <- NULL
   enrichment_cache_path <- NULL
@@ -309,7 +326,9 @@ stage_curate <- function(
     search_cache_path <- file.path(cache_dir, paste0("curation_", key, ".rds"))
     enrichment_cache_path <- file.path(shared_dir, "enrichment.rds")
     if (file.exists(search_cache_path)) {
-      pipeline_result <- readRDS(search_cache_path)
+      pipeline_result <- read_curation_rds(search_cache_path)
+    }
+    if (!is.null(pipeline_result)) {
       failed <- search_failure_summary(pipeline_result)$lookup
       # Unverified means the local public-ID check was unavailable. Retain
       # that evidence for review instead of replacing it on a network retry.
@@ -341,7 +360,7 @@ stage_curate <- function(
       !is.null(enrichment_cache_path) &&
       file.exists(enrichment_cache_path)
   ) {
-    enrichment_cache <- readRDS(enrichment_cache_path)
+    enrichment_cache <- read_curation_rds(enrichment_cache_path)
   }
   if (!reused) {
     message("[headless] Running curation pipeline (chemical search)...")
@@ -350,7 +369,7 @@ stage_curate <- function(
       # appended rows only search their new values (#151). Saved even when the
       # run fails, keeping what a long run fetched before the error.
       lookup_path <- file.path(shared_dir, "lookups.rds")
-      saved <- if (file.exists(lookup_path)) tryCatch(readRDS(lookup_path), error = function(e) NULL)
+      saved <- if (file.exists(lookup_path)) read_curation_rds(lookup_path)
       comptoxr_version <- comptoxr_cache_version()
       .lookup_cache$lookups <- if (identical(saved$comptoxr_version, comptoxr_version)) saved$lookups else list()
       .lookup_cache$enrichment <- enrichment_cache
@@ -359,10 +378,9 @@ stage_curate <- function(
         {
           .lookup_cache$enabled <- FALSE
           .lookup_cache$enrichment <- NULL
-          tmp <- tempfile(tmpdir = shared_dir, fileext = ".rds")
-          saveRDS(list(comptoxr_version = comptoxr_version, lookups = .lookup_cache$lookups), tmp)
-          file.rename(tmp, lookup_path)
+          lookups <- .lookup_cache$lookups
           .lookup_cache$lookups <- list()
+          write_curation_rds(list(comptoxr_version = comptoxr_version, lookups = lookups), lookup_path)
         },
         add = TRUE
       )
@@ -377,8 +395,9 @@ stage_curate <- function(
       original_data = state$clean_data,
       ignored_identifier_cols = state$ignored_identifier_cols %||% character()
     )
+    check_curation_checkpoint()
     if (!is.null(search_cache_path)) {
-      saveRDS(pipeline_result, search_cache_path)
+      write_curation_rds(pipeline_result, search_cache_path)
     }
   }
   if (retry_resolver) {
@@ -397,7 +416,7 @@ stage_curate <- function(
       failures <- failures[!failures$lookup %in% c("resolver_ctx", "resolver_service"), ]
     }
     pipeline_result$search_failures <- dplyr::bind_rows(failures, collected_search_failures())
-    saveRDS(pipeline_result, search_cache_path)
+    write_curation_rds(pipeline_result, search_cache_path)
   }
 
   # Save the primary result before a long PubChem pass. Enabling it later or
@@ -442,7 +461,10 @@ stage_curate <- function(
         names(enrichment_cache)
       )
       empty <- Reduce(`&`, lapply(enrichment_cache[details], is.na))
-      saveRDS(enrichment_cache[!empty & !enrichment_cache$dtxsid %in% enrichment_failed, ], enrichment_cache_path)
+      write_curation_rds(
+        enrichment_cache[!empty & !enrichment_cache$dtxsid %in% enrichment_failed, ],
+        enrichment_cache_path
+      )
     }
     message(sprintf(
       "[headless] Candidate postprocessing: %d auto-resolved, %d suggested",
@@ -451,6 +473,7 @@ stage_curate <- function(
     ))
   }
 
+  check_curation_checkpoint()
   state$resolution_state <- resolution_state
   state$consensus_summary <- consensus_summary
   state$enrichment_cache <- enrichment_cache
@@ -495,13 +518,13 @@ cached_pubchem_pass <- function(df, state, desalt, cache_dir) {
     ))
     path <- file.path(cache_dir, paste0("pubchem_", key, ".rds"))
     if (file.exists(path)) {
-      evidence <- readRDS(path)
+      evidence <- read_curation_rds(path)
       if (any(evidence$pubchem_lookup_status %in% c("error", "synonyms_error", "pending"))) evidence <- NULL
     }
   }
   df <- pubchem_pass(df, tags, state$clean_data, desalt, evidence)
   if (is.null(evidence) && !is.null(path)) {
-    saveRDS(df[pubchem_fields], path)
+    write_curation_rds(df[pubchem_fields], path)
   }
   df
 }
@@ -792,7 +815,7 @@ review_structure_parents <- function(state, final_review = state) {
     }
     chemi_standardizations(smiles, workflows, files = files, refresh = refresh, single = if (!large) desalt_standardize)
   }
-  cache <- if (!is.null(path) && file.exists(path)) readRDS(path)
+  cache <- if (!is.null(path) && file.exists(path)) read_curation_rds(path)
   parents <- add_structure_parents(
     rs,
     cache,
@@ -802,7 +825,7 @@ review_structure_parents <- function(state, final_review = state) {
     batch_fn = batch
   )
   if (!is.null(path)) {
-    saveRDS(parents$cache, path)
+    write_curation_rds(parents$cache, path)
   }
   if (!missing(final_review)) {
     state <- final_review
@@ -975,6 +998,18 @@ stage_harmonize <- function(
   state
 }
 
+curation_output_paths <- function(output_path, harmonize, format) {
+  base <- sub("\\.xlsx$", "", output_path, ignore.case = TRUE)
+  paths <- list(xlsx = output_path)
+  if (isTRUE(harmonize)) {
+    if (format %in% c("parquet", "both")) {
+      paths$parquet <- paste0(base, "_toxval.parquet")
+    }
+    if (format %in% c("csv", "both")) paths$csv <- paste0(base, "_toxval.csv")
+  }
+  paths
+}
+
 #' Stage 6: write outputs and build the result list
 #'
 #' @param state State list from [stage_harmonize()].
@@ -1022,18 +1057,14 @@ stage_export <- function(state, output_path = NULL, format = "parquet", write_fi
     write_curation_output(output_path, "xlsx", sheets = sheets)
     message(sprintf("[headless] Output written to: %s", output_path))
 
-    if (isTRUE(state$harmonize)) {
-      toxval_base <- sub("\\.xlsx$", "", output_path, ignore.case = TRUE)
-      if (format %in% c("parquet", "both")) {
-        parquet_path <- paste0(toxval_base, "_toxval.parquet")
-        write_curation_output(parquet_path, "parquet", toxval_tibble = state$toxval_output)
-        message(sprintf("[headless] Parquet written: %s", basename(parquet_path)))
-      }
-      if (format %in% c("csv", "both")) {
-        csv_path <- paste0(toxval_base, "_toxval.csv")
-        write_curation_output(csv_path, "csv", toxval_tibble = state$toxval_output)
-        message(sprintf("[headless] CSV written: %s", basename(csv_path)))
-      }
+    paths <- curation_output_paths(output_path, state$harmonize, format)
+    if (!is.null(paths$parquet)) {
+      write_curation_output(paths$parquet, "parquet", toxval_tibble = state$toxval_output)
+      message(sprintf("[headless] Parquet written: %s", basename(paths$parquet)))
+    }
+    if (!is.null(paths$csv)) {
+      write_curation_output(paths$csv, "csv", toxval_tibble = state$toxval_output)
+      message(sprintf("[headless] CSV written: %s", basename(paths$csv)))
     }
   }
 

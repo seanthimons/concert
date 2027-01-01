@@ -501,10 +501,20 @@ bind_lookup_rows <- function(...) {
   dplyr::bind_rows(lapply(list(...), untyped))
 }
 
-lookup_store <- function(lookup, values, path = chemical_cache_path(lookup)) {
+lookup_store <- function(lookup, values, path = chemical_cache_path(lookup), require_echo = FALSE) {
   store <- if (isTRUE(.lookup_cache$enabled)) .lookup_cache$lookups[[lookup]]
   store <- store %||% list(rows = NULL, queried = character())
-  shared <- read_chemical_cache(path, setdiff(values, store$queried))
+  # A later run may have replaced lookups.rds. The matching journal owns
+  # the evidence already used by this search, including confirmed misses.
+  journal <- getOption("concert.curation_checkpoint")
+  if (!is.null(journal) && !is.null(path) && length(store$queried)) {
+    saved <- values[checkpoint_batch_ids(journal$streams[[basename(path)]], values) > 0L]
+    if (length(saved)) {
+      store$queried <- setdiff(store$queried, saved)
+      if (NROW(store$rows)) store$rows <- store$rows[!store$rows$.query %in% saved, , drop = FALSE]
+    }
+  }
+  shared <- read_chemical_cache(path, setdiff(values, store$queried), capture = !require_echo)
   if (length(shared$queried)) {
     store$queried <- c(store$queried, shared$queried)
     if (NROW(shared$rows)) store$rows <- bind_lookup_rows(store$rows, shared$rows)
@@ -610,28 +620,45 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
   if ((!local && is.null(path)) || !length(values)) {
     return(fetch_retry(values))
   }
-  store <- lookup_store(lookup, values, path)
+  store <- lookup_store(lookup, values, path, require_echo)
   if (require_echo) {
     # Earlier exact searches could store unacknowledged queries as misses.
     store$queried <- intersect(store$queried, store$rows$.query)
   }
+  if (!is.null(path) && !is.null(getOption("concert.curation_checkpoint"))) {
+    checkpoint_answers(basename(path), intersect(values, store$queried), store$rows)
+  }
   todo <- setdiff(values, store$queried)
-  if (length(todo)) {
-    raw <- fetch_retry(todo)
-    returned <- answered(raw, todo)
+  incomplete <- FALSE
+  # Exact-name POSTs are already bounded and checkpointed in the decoder.
+  # The CAS and single-query wrappers otherwise return only after *all*
+  # internal requests finish, losing earlier successes on process exit.
+  batches <- if (require_echo && length(todo)) list(todo) else checkpoint_groups(todo)
+  blocks <- vector("list", length(batches))
+  confirmed <- vector("list", length(batches))
+  for (i in seq_along(batches)) {
+    batch <- batches[[i]]
+    raw <- fetch_retry(batch)
+    returned <- answered(raw, batch)
     if (is.null(returned)) {
       return(raw)
     }
     if (NROW(raw)) {
       raw$.query <- raw[[grep("^search.?value$", names(raw), ignore.case = TRUE, value = TRUE)[1]]]
-      store$rows <- bind_lookup_rows(store$rows, raw)
+      blocks[[i]] <- raw
     }
-    # Misses are stored unless a failure leaves them in doubt; a fetch that names its failed values removes the doubt.
-    known <- if (is.null(attr(raw, "failed"))) returned else setdiff(todo, attr(raw, "failed"))
-    answered_values <- if (is.null(failure)) todo else known
-    store$queried <- c(store$queried, answered_values)
+    # An acknowledged miss is evidence. A missing reply after a dropped
+    # request remains retryable, even when the next batch succeeds.
+    known <- if (is.null(attr(raw, "failed"))) returned else setdiff(batch, attr(raw, "failed"))
+    answered_values <- if (is.null(failure)) batch else known
+    incomplete <- incomplete || !is.null(failure)
+    confirmed[[i]] <- answered_values
     checkpoint_chemicals(path, answered_values, if (NROW(raw)) raw)
   }
+  if (any(lengths(blocks) > 0L)) {
+    store$rows <- do.call(bind_lookup_rows, c(list(store$rows), blocks))
+  }
+  store$queried <- c(store$queried, unlist(confirmed, use.names = FALSE))
   if (local) {
     .lookup_cache$lookups[[lookup]] <- store
   }
@@ -643,7 +670,7 @@ cached_lookup <- function(lookup, values, fetch, failure_label = lookup, require
   rows <- rows[rows$.query %in% values, , drop = FALSE]
   rows <- rows[order(match(rows$.query, values)), , drop = FALSE]
   rows$.query <- NULL
-  if (!is.null(failure)) {
+  if (incomplete) {
     attr(rows, "failed") <- setdiff(values, store$queried)
   }
   rows
@@ -682,7 +709,21 @@ search_starts_with <- function(missed_names) {
 
   # Check cache for already-fetched terms
   cache_keys <- tolower(unique_names)
-  cached_mask <- vapply(cache_keys, exists, logical(1), envir = .starts_with_cache)
+  checkpoint <- getOption("concert.curation_checkpoint")
+  cache <- if (is.null(checkpoint)) .starts_with_cache else new.env(parent = emptyenv())
+  if (!is.null(checkpoint)) {
+    saved <- checkpoint_read("starts_with", cache_keys)
+    by_key <- split(seq_len(NROW(saved$rows)), factor(saved$rows$.query, levels = saved$queried))
+    payload <- saved$rows
+    if (NROW(payload)) {
+      payload$.query <- NULL
+    }
+    for (i in seq_along(saved$queried)) {
+      rows <- if (length(by_key[[i]])) payload[by_key[[i]], , drop = FALSE] else empty_result[, -1]
+      assign(saved$queried[[i]], rows, envir = cache)
+    }
+  }
+  cached_mask <- vapply(cache_keys, exists, logical(1), envir = cache)
 
   uncached_names <- unique_names[!cached_mask]
   cached_names <- unique_names[cached_mask]
@@ -692,7 +733,7 @@ search_starts_with <- function(missed_names) {
   cached_results <- if (length(cached_names) > 0) {
     mapply(
       function(name, k) {
-        cached_payload <- get(k, envir = .starts_with_cache)
+        cached_payload <- get(k, envir = cache)
         if (nrow(cached_payload) > 0) {
           cached_payload |> dplyr::mutate(searchValue = name, .before = 1)
         } else {
@@ -717,7 +758,9 @@ search_starts_with <- function(missed_names) {
       length(cached_names)
     ))
 
-    for (name in uncached_names) {
+    fresh <- vector("list", length(uncached_names))
+    for (i in seq_along(uncached_names)) {
+      name <- uncached_names[[i]]
       cache_key <- tolower(name)
       tryCatch(
         {
@@ -740,8 +783,8 @@ search_starts_with <- function(missed_names) {
             )
             # Cache payload only (no searchValue) - avoids stale casing on retrieval
             payload <- result_chunk[, c("dtxsid", "preferredName", "searchName", "rank")]
-            assign(cache_key, payload, envir = .starts_with_cache)
-            cached_results[[length(cached_results) + 1]] <- result_chunk
+            assign(cache_key, payload, envir = cache)
+            fresh[[i]] <- result_chunk
           } else {
             # Confirmed empty response (true miss) - cache a zero-row payload tibble
             empty_payload <- tibble::tibble(
@@ -750,7 +793,14 @@ search_starts_with <- function(missed_names) {
               searchName = character(0),
               rank = integer(0)
             )
-            assign(cache_key, empty_payload, envir = .starts_with_cache)
+            assign(cache_key, empty_payload, envir = cache)
+          }
+          if (!is.null(checkpoint)) {
+            payload <- get(cache_key, envir = cache)
+            if (NROW(payload)) {
+              payload$.query <- cache_key
+            }
+            checkpoint_answers("starts_with", cache_key, payload)
           }
         },
         error = function(e) {
@@ -761,6 +811,7 @@ search_starts_with <- function(missed_names) {
         }
       )
     }
+    cached_results <- c(cached_results, purrr::compact(fresh))
   } else if (length(cached_names) > 0) {
     message(sprintf("All %d starts-with lookups served from cache", length(cached_names)))
   }
@@ -1672,6 +1723,7 @@ run_curation_pipeline <- function(
   warn_synonym_delimiter(synonym_diagnostics)
   column_tags <- column_tags[unlist(column_tags) %in% c("Name", "CASRN", "Other", "Synonym")]
   dedup_result <- curation_search_keys(clean_data, column_tags)
+  track_checkpoint_rows(dedup_result, clean_data, source_tags)
   search_skip_rows <- dedup_result$skipped_rows
   pre_resolved <- dedup_result$pre_resolved
 
@@ -1977,15 +2029,24 @@ run_curation_pipeline <- function(
     synonym_queries
   )
   resolved_df <- primary_verification(resolved_df, dedup_result, suffixes)
+  if (!is.null(progress_callback)) {
+    progress_callback("identifiers", "Checking source identifiers...")
+  }
   source_result <- attach_source_identifier_evidence(resolved_df, source_tags, source_lookup_fn, original_data)
   resolved_df <- source_result$data
   elapsed("mapping and consensus")
   if (isTRUE(desalt)) {
     name_cols <- names(column_tags)[column_tags == "Name"]
+    if (!is.null(progress_callback)) {
+      progress_callback("parents", "Checking parent structures...")
+    }
     resolved_df <- add_salt_parent_candidates(resolved_df, name_cols, original_data)
   }
   elapsed("salt parents")
   # Always on: only unresolved rows are queried and failures are recorded, not raised.
+  if (!is.null(progress_callback)) {
+    progress_callback("resolver", "Checking unresolved names...")
+  }
   resolved_df <- add_resolver_candidates(
     resolved_df,
     names(column_tags)[column_tags == "Name"],
@@ -1995,6 +2056,9 @@ run_curation_pipeline <- function(
 
   elapsed("resolver")
   if (isTRUE(pubchem)) {
+    if (!is.null(progress_callback)) {
+      progress_callback("pubchem", "Checking PubChem candidates...")
+    }
     resolved_df <- pubchem_pass(resolved_df, column_tags, original_data, desalt)
   }
   # Return full pipeline result
@@ -2158,7 +2222,8 @@ enrich_candidates <- function(dtxsids, existing_cache = NULL, projection = "chem
 
   response <- enrichment_response(
     dtxsids_to_fetch,
-    ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(dtxsids_to_fetch, projection = projection)
+    function(ids) ComptoxR::ct_chemical_detail_search_by_dtxsid_bulk(ids, projection = projection),
+    paste0("detail-", projection)
   )
   raw <- response$rows
   if (inherits(raw, "error")) {
@@ -2517,7 +2582,8 @@ enrich_synonyms <- function(dtxsids, existing_cache = NULL) {
 
   response <- enrichment_response(
     dtxsids_to_fetch,
-    ComptoxR::ct_chemical_synonym_search_by_dtxsid_bulk(dtxsids_to_fetch)
+    ComptoxR::ct_chemical_synonym_search_by_dtxsid_bulk,
+    "synonyms"
   )
   raw <- response$rows
   if (inherits(raw, "error")) {

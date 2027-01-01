@@ -1,4 +1,5 @@
 test_that("full app direct curation retains source lineage through scoped review and rerun", {
+  local_inline_curation()
   withr::local_envvar(ctx_api_key = "synthetic-service-key")
   local_mocked_bindings(
     search_exact = function(names, ...) {
@@ -91,5 +92,8 @@ test_that("full app direct curation retains source lineage through scoped review
     expect_identical(data_store$resolution_state$original_row_id, c(11L, 22L, 33L))
     expect_identical(data_store$clean$original_row_id, c(11L, 22L, 33L))
     expect_false(any(identity_review_state(data_store$resolution_state)$identity_eligible))
+    data_store$pending_search <- list(signature = "old")
+    reset_all_downstream()
+    expect_null(data_store$pending_search)
   })
 })

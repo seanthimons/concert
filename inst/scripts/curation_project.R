@@ -26,6 +26,17 @@ sqlite_write <- function(con, expr) {
   value
 }
 
+check_sqlite_paths <- function(path) {
+  # Different names for one writable file can use different WALs. Inspect
+  # the links themselves so a dangling link cannot create a new target.
+  paths <- paste0(path, c("", "-wal", "-shm", "-journal"))
+  files <- fs::file_info(paths, follow = FALSE, fail = FALSE)
+  if (any(files$type %in% "symlink") || any(files$hard_links > 1L, na.rm = TRUE)) {
+    stop("Refusing linked database or journal paths")
+  }
+  paths
+}
+
 open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
   version <- if (kind == "local") 2L else 1L
   id <- switch(kind, cache = 17501L, project = 17502L, local = 11901L, stop("Unexpected database type"))
@@ -44,13 +55,7 @@ open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
     }
     on.exit(unlink(lock, recursive = TRUE, expand = FALSE))
   }
-  # Different names for one writable file can use different WALs. Inspect
-  # the links themselves so a dangling link cannot create a new target.
-  paths <- paste0(path, c("", "-wal", "-shm", "-journal"))
-  files <- fs::file_info(paths, follow = FALSE, fail = FALSE)
-  if (any(files$type %in% "symlink") || any(files$hard_links > 1L, na.rm = TRUE)) {
-    stop("Refusing linked database or journal paths")
-  }
+  paths <- check_sqlite_paths(path)
   if (create && any(file.exists(paths))) {
     stop("Use a fresh path. Preserve existing database files and journals for recovery.")
   }
@@ -97,6 +102,7 @@ open_sqlite_store <- function(path, kind, create = FALSE, settings = NULL) {
   }
   if (kind == "cache") {
     attr(con, "concert_lookup_pid") <- Sys.getpid()
+    attr(con, "concert_lookup_path") <- normalizePath(path, mustWork = TRUE)
   }
   ready <- TRUE
   con
@@ -259,6 +265,7 @@ lookup_methods <- function(con, allow_bypass) {
     })
   }
   list(
+    worker = list(path = attr(con, "concert_lookup_path", exact = TRUE), allow_bypass = allow_bypass),
     read_chemical_cache = function(path, queries = NULL, refresh = concert:::.lookup_cache$refresh) {
       access(cache_read(con, path, queries, refresh), list(queried = character(), rows = NULL))
     },
@@ -934,9 +941,24 @@ import_project_flags <- function(project, view, state, row_flags) {
 
 # This is also the Shiny replay path. An unedited Shiny upload already has
 # a complete automated baseline and needs no second postprocessing pass.
-review_project <- function(project, state, accept_changed = FALSE, on_identity_drift = "stop", shiny = FALSE) {
+review_project <- function(
+  project,
+  state,
+  accept_changed = FALSE,
+  on_identity_drift = "stop",
+  shiny = FALSE,
+  prepare = FALSE
+) {
   view <- project_view(project)
   input <- state$input_path
+  dispatch <- state$project_dispatch
+  if (
+    !is.null(dispatch) &&
+      (!identical(dispatch$head, view$head) ||
+        !identical(dispatch$sha256, digest::digest(file = input, algo = "sha256")))
+  ) {
+    stop("Stale project or input changed during curation. Re-run against the current source.")
+  }
   source <- state$file_info$name %||% basename(input)
   if (!identical(source, project$source)) {
     stop("Unexpected project source")
@@ -961,7 +983,34 @@ review_project <- function(project, state, accept_changed = FALSE, on_identity_d
     if (!is.null(fields$flag_inputs) && !same_project_flags(expected, state$resolution_state)) {
       stop("Imported flag scope changed. Review the affected source rows.")
     }
-    if (length(state$unmatched_decisions)) stop("Unmatched project decisions. Review the source scope.")
+  }
+  if (length(state$unmatched_decisions)) {
+    stop("Unmatched project decisions. Review the source scope.")
+  }
+  state$project_view <- view
+  if (prepare) {
+    return(state)
+  }
+  state <- confirm_project_review(project, state, accept_changed)
+  if (!is.null(dispatch)) {
+    state$project_dispatch$head <- state$project_view$head
+  }
+  state
+}
+
+# The worker can only preview a review. Confirm its source and complete
+# predecessor again here, just as we do after replay in a headless run.
+confirm_project_review <- function(project, state, accept_changed) {
+  view <- state$project_view
+  input <- state$input_path
+  source <- state$file_info$name %||% basename(input)
+  if (
+    !identical(view$id, project$id) ||
+      !identical(view$head, store_head(project_db(project))) ||
+      (!is.null(state$project_dispatch) &&
+        !identical(state$project_dispatch$sha256, digest::digest(file = input, algo = "sha256")))
+  ) {
+    stop("Stale project or input changed during curation. Re-run against the current source.")
   }
   state$project_view <- project_checkpoint(
     project,
@@ -1022,19 +1071,309 @@ project_stamp <- function(view) {
   digest::digest(list(view$id, view$head$revision, view$fields, view$records), "sha256")
 }
 
+# An optional table in state.sqlite keeps an in-progress upload separate from
+# the last reviewed result. Each save replaces only dirty sections and their
+# checksummed manifest. It never advances the shared decision revision.
+encode_session_section <- function(value) {
+  codec <- if (getRversion() >= "4.5.0" && "zstd" %in% names(extSoftVersion())) "zstd" else "gzip"
+  memCompress(serialize(value, NULL, version = 3L), codec)
+}
+
+session_digest <- function(bytes) digest::digest(bytes, "sha256", serialize = FALSE)
+
+decode_session_section <- function(bytes, checksum) {
+  if (!identical(session_digest(bytes), checksum)) {
+    stop("Session checksum mismatch")
+  }
+  unserialize(memDecompress(bytes, "unknown"))
+}
+
+project_session_index <- function(project) {
+  con <- project_db(project)
+  if (!DBI::dbExistsTable(con, "browser_state")) {
+    return(list())
+  }
+  rows <- DBI::dbGetQuery(
+    con,
+    "SELECT slot, payload, checksum FROM browser_state
+    WHERE actor=? AND section='manifest' ORDER BY slot",
+    params = list(project$actor)
+  )
+  index <- list()
+  for (i in seq_len(nrow(rows))) {
+    item <- decode_session_section(rows$payload[[i]], rows$checksum[i])
+    if (
+      !identical(item$version, 1L) ||
+        !identical(item$id, project$id) ||
+        !identical(item$actor, project$actor) ||
+        !identical(item$slot, rows$slot[i])
+    ) {
+      stop("Unexpected project session")
+    }
+    index[[item$slot]] <- item
+  }
+  index
+}
+
+check_session_index <- function(project, expected) {
+  if (!identical(project_session_index(project), expected)) {
+    stop("A newer session was saved in another browser. Reopen the project to resume it.")
+  }
+}
+
+save_project_session <- function(project, expected, slot, head, details, parts, finish_draft = TRUE) {
+  con <- project_db(project)
+  stopifnot(slot %in% c("draft", "review"), is.list(parts), !anyDuplicated(names(parts)), !"manifest" %in% names(parts))
+  blobs <- lapply(parts, encode_session_section)
+  checks <- expected[[slot]]$checks %||% list()
+  checks[names(blobs)] <- lapply(blobs, session_digest)
+  manifest <- list(
+    version = 1L,
+    id = project$id,
+    actor = project$actor,
+    slot = slot,
+    generation = project_request(),
+    head = head,
+    details = details,
+    checks = checks
+  )
+  blobs$manifest <- encode_session_section(manifest)
+  hashes <- c(unlist(checks[names(parts)], use.names = FALSE), session_digest(blobs$manifest))
+  sqlite_write(con, {
+    if (!identical(head, store_head(con))) {
+      stop("Stale project. Reload before saving the session.")
+    }
+    DBI::dbExecute(
+      con,
+      "CREATE TABLE IF NOT EXISTS browser_state (
+      actor TEXT NOT NULL, slot TEXT NOT NULL CHECK(slot IN ('draft','review')),
+      section TEXT NOT NULL, payload BLOB NOT NULL, checksum TEXT NOT NULL,
+      PRIMARY KEY(actor,slot,section)
+    ) STRICT, WITHOUT ROWID"
+    )
+    check_session_index(project, expected)
+    DBI::dbExecute(
+      con,
+      "INSERT INTO browser_state VALUES(?,?,?,?,?)
+        ON CONFLICT(actor,slot,section) DO UPDATE SET payload=excluded.payload, checksum=excluded.checksum",
+      params = list(rep(project$actor, length(blobs)), rep(slot, length(blobs)), names(blobs), unname(blobs), hashes)
+    )
+    if (slot == "review" && finish_draft) {
+      DBI::dbExecute(con, "DELETE FROM browser_state WHERE actor=? AND slot='draft'", params = list(project$actor))
+    }
+    project_session_index(project)
+  })
+}
+
+load_project_session <- function(project, expected, slot) {
+  con <- project_db(project)
+  item <- expected[[slot]]
+  if (is.null(item)) {
+    stop("No saved project session")
+  }
+  rows <- DBI::dbWithTransaction(con, {
+    check_session_index(project, expected)
+    DBI::dbGetQuery(
+      con,
+      "SELECT section, payload, checksum FROM browser_state
+      WHERE actor=? AND slot=? AND section!='manifest'",
+      params = list(project$actor, slot)
+    )
+  })
+  if (!setequal(rows$section, names(item$checks))) {
+    stop("Incomplete project session")
+  }
+  result <- list()
+  for (i in seq_len(nrow(rows))) {
+    name <- rows$section[i]
+    if (!identical(item$checks[[name]], rows$checksum[i])) {
+      stop("Session checksum mismatch")
+    }
+    result[[name]] <- decode_session_section(rows$payload[[i]], rows$checksum[i])
+  }
+  result
+}
+
+verify_project_sessions <- function(project) {
+  con <- project_db(project)
+  if (!DBI::dbExistsTable(con, "browser_state")) {
+    return(invisible(NULL))
+  }
+  for (actor in DBI::dbGetQuery(con, "SELECT DISTINCT actor FROM browser_state")$actor) {
+    project$actor <- actor
+    index <- project_session_index(project)
+    slots <- DBI::dbGetQuery(con, "SELECT DISTINCT slot FROM browser_state WHERE actor=?", params = list(actor))$slot
+    if (!setequal(slots, names(index))) {
+      stop("Incomplete project session")
+    }
+    for (slot in slots) {
+      load_project_session(project, index, slot)
+    }
+  }
+}
+
+# Search evidence belongs to a specific input, plan and runtime. It is part
+# of project backup, independent of the disposable cross-project lookup cache.
+# Row zero is a small manifest. Its digest is also the compare-and-swap token.
+read_search_journal <- function(con, key, summary_only = FALSE) {
+  if (!DBI::dbExistsTable(con, "search_journal")) {
+    return(NULL)
+  }
+  sql <- "SELECT seq, payload, checksum FROM search_journal WHERE job=?"
+  rows <- DBI::dbGetQuery(con, paste(sql, if (summary_only) "AND seq=0" else "ORDER BY seq"), params = list(key))
+  if (!nrow(rows)) {
+    return(NULL)
+  }
+  info <- decode_session_section(rows$payload[[1]], rows$checksum[1])
+  if (!identical(rows$seq[1], 0L) || !identical(info$key, key) || !identical(info$version, 1L)) {
+    stop("Invalid search checkpoint")
+  }
+  if (summary_only) {
+    return(info$progress)
+  }
+  if (!identical(rows$seq, seq.int(0L, info$count))) {
+    stop("Incomplete search checkpoint")
+  }
+  batches <- vector("list", info$count)
+  previous <- key
+  for (i in seq_len(info$count)) {
+    part <- decode_session_section(rows$payload[[i + 1L]], rows$checksum[i + 1L])
+    if (!identical(part$previous, previous)) {
+      stop("Search checkpoint order mismatch")
+    }
+    batches[[i]] <- part$batch
+    previous <- rows$checksum[i + 1L]
+  }
+  if (!identical(info$last, previous)) {
+    stop("Search checkpoint checksum mismatch")
+  }
+  list(batches = batches, info = info, token = rows$checksum[1])
+}
+
+project_search_key <- function(project, signature) {
+  digest::digest(list(project$id, project$actor, signature), "sha256")
+}
+
+open_project_search <- function(project, signature, reset = FALSE) {
+  con <- project_db(project)
+  key <- project_search_key(project, signature)
+  sqlite_write(con, {
+    DBI::dbExecute(
+      con,
+      "CREATE TABLE IF NOT EXISTS search_journal (
+      job TEXT NOT NULL, seq INTEGER NOT NULL, payload BLOB NOT NULL, checksum TEXT NOT NULL,
+      PRIMARY KEY(job,seq)
+    ) STRICT, WITHOUT ROWID"
+    )
+    if (reset) {
+      DBI::dbExecute(con, "DELETE FROM search_journal WHERE job=?", params = list(key))
+    }
+    if (!nrow(DBI::dbGetQuery(con, "SELECT 1 FROM search_journal WHERE job=? LIMIT 1", params = list(key)))) {
+      bytes <- encode_session_section(list(version = 1L, key = key, epoch = project_request(), count = 0L, last = key))
+      DBI::dbExecute(
+        con,
+        "INSERT INTO search_journal VALUES(?,0,?,?)",
+        params = list(key, list(bytes), session_digest(bytes))
+      )
+    }
+  })
+  saved <- read_search_journal(con, key)
+  info <- saved$info
+  token <- saved$token
+  append <- function(batch) {
+    con <- project_db(project)
+    body <- encode_session_section(list(previous = info$last, batch = batch))
+    updated <- info
+    updated$count <- info$count + 1L
+    updated$last <- session_digest(body)
+    updated$progress <- batch$progress
+    manifest <- encode_session_section(updated)
+    checksum <- session_digest(manifest)
+    sqlite_write(con, {
+      changed <- DBI::dbExecute(
+        con,
+        "UPDATE search_journal SET payload=?,checksum=? WHERE job=? AND seq=0 AND checksum=?",
+        params = list(list(manifest), checksum, key, token)
+      )
+      if (changed != 1L) {
+        stop("Stale search checkpoint. Resume the latest saved progress.")
+      }
+      DBI::dbExecute(
+        con,
+        "INSERT INTO search_journal VALUES(?,?,?,?)",
+        params = list(key, updated$count, list(body), updated$last)
+      )
+    })
+    info <<- updated
+    token <<- checksum
+  }
+  list(batches = saved$batches, append = append)
+}
+
+verify_project_searches <- function(con) {
+  if (DBI::dbExistsTable(con, "search_journal")) {
+    for (key in DBI::dbGetQuery(con, "SELECT DISTINCT job FROM search_journal")$job) {
+      read_search_journal(con, key)
+    }
+  }
+}
+
+# Keep the output lease on a separate database. It serializes writers to
+# this directory without locking the review ledger during curation. A killed
+# writer releases its lease automatically. Respect the legacy directory guard.
+project_output_lease <- function(out_dir) {
+  path <- file.path(out_dir, ".concert-writing")
+  busy <- "Project output directory is busy. Use a separate output directory."
+  if (dir.exists(path)) {
+    stop(busy)
+  }
+  check_sqlite_paths(path)
+  con <- DBI::dbConnect(RSQLite::SQLite(), path)
+  tryCatch(DBI::dbExecute(con, "BEGIN IMMEDIATE"), error = function(e) {
+    DBI::dbDisconnect(con)
+    stop(busy)
+  })
+  function() {
+    on.exit(DBI::dbDisconnect(con))
+    DBI::dbRollback(con)
+  }
+}
+
 # The application reads these callbacks once per session. Each browser keeps
 # its own expected revision, even when several sessions use this R process.
 with_curation_project <- function(project, code, accept_changed = FALSE) {
+  check_head <- function(view) {
+    if (!identical(view$id, project$id) || !identical(view$head, store_head(project_db(project)))) {
+      stop("Stale project. Replay before exporting.")
+    }
+  }
   binding <- list(
+    worker = project[c("path", "id", "source", "actor")],
     head = function() store_head(project_db(project)),
+    source = project$source,
+    view = function() project_view(project),
+    session_index = function() project_session_index(project),
+    save_session = function(...) save_project_session(project, ...),
+    load_session = function(...) load_project_session(project, ...),
+    open_search = function(signature, reset = FALSE) open_project_search(project, signature, reset),
+    search_progress = function(signature) {
+      read_search_journal(project_db(project), project_search_key(project, signature), TRUE)
+    },
+    output_lease = project_output_lease,
+    preview = function(state, refresh) review_project(project, state, shiny = TRUE, prepare = TRUE),
+    confirm = function(state) confirm_project_review(project, state, isTRUE(accept_changed))$project_view,
     review = function(state, refresh) review_project(project, state, !refresh && isTRUE(accept_changed), shiny = TRUE),
     review_headless = function(state, drift) review_project(project, state, accept_changed, drift),
     harmonize = function(state, ...) harmonize_project(project, state, ...),
     stamp = function(view = project_view(project)) {
-      if (!identical(view$id, project$id) || !identical(view$head, store_head(project_db(project)))) {
-        stop("Stale project. Replay before exporting.")
-      }
+      check_head(view)
       project_stamp(view)
+    },
+    publish = function(view, promote) {
+      sqlite_write(project_db(project), {
+        check_head(view)
+        promote()
+      })
     },
     flags = project_flags,
     save = function(view, fields, reason, df = NULL, review = NULL) {
@@ -1073,7 +1412,11 @@ project_run_name <- function(id) {
 prepare_project_snapshot <- function(project, iteration, lock, decisions, key, run_id = project_request()) {
   name <- project_run_name(run_id)
   view <- iteration$state$project_view
-  if (!identical(view, project_view(project))) {
+  dispatch <- iteration$state$project_dispatch
+  if (
+    !identical(view, project_view(project)) ||
+      (!is.null(dispatch) && !identical(dispatch$head, view$head))
+  ) {
     stop("Stale project revision")
   }
   if (!identical(basename(iteration$state$input_path), project$source)) {
@@ -1149,6 +1492,8 @@ verify_project_backup_files <- function(database, directory, original, source, i
   stopifnot(scalar_sql(con, "PRAGMA integrity_check") == "ok", !nrow(DBI::dbGetQuery(con, "PRAGMA foreign_key_check")))
   p <- list(db = con, path = directory, source = source, id = id, pid = Sys.getpid())
   view <- project_view(p)
+  verify_project_sessions(p)
+  verify_project_searches(con)
   config <- jsonlite::parse_json(view$head$settings)
   if (!identical(config$id, id) || !identical(config$source, source)) {
     stop("Unexpected backup project")

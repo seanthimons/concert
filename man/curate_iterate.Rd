@@ -21,13 +21,19 @@ curate_iterate(
 \item{decisions_path}{Path to a decisions file. Create one with
 \code{\link[=curate_decisions_template]{curate_decisions_template()}}.}
 
-\item{out_dir}{Output directory. Defaults to the decisions file directory.}
+\item{out_dir}{Output directory. Defaults to the decisions file directory.
+Reuse it with the same inputs after an interruption to recover confirmed
+lookup batches. Concurrent runs need separate destinations. When using a
+local project, rerun with the same output paths and format to recover
+interrupted file publication. Check \code{current} and \code{done} with \code{check_lock}
+before consuming an iteration.}
 
 \item{verbose}{Logical. Print pipeline messages.}
 
 \item{output_path}{Workbook path for this run. Overrides \code{output_path} in
 \code{decisions.R}, so a trial run in another \code{out_dir} needs no edited copy
-of the decisions file.}
+of the decisions file. For a local project, supply the same override
+when checking the lock. The lock identifies the export destinations.}
 
 \item{check_lock}{Logical. When \code{TRUE}, run nothing: compare the files and
 versions the last run in \code{out_dir} recorded in \code{run_lock.json} with the

@@ -130,10 +130,14 @@
 #'   parquet/CSV outputs. If FALSE, returns the same list without writing exports.
 #'   Cache settings apply independently.
 #' @param cache_dir Optional directory for one dataset's search snapshots,
-#'   candidate enrichment and structure parents. Use separate directories for
-#'   concurrent runs. Reading and cleaning always run. An unchanged primary
+#'   candidate enrichment, structure parents and confirmed lookup batches.
+#'   Rerun with the same inputs to recover after an interruption. Set
+#'   `options(concert.checkpoint_rows = 50L)` to reduce the number of queries
+#'   per checkpoint from the default maximum of 200. Use separate directories
+#'   for concurrent runs. Reading and cleaning always run. An unchanged primary
 #'   search can be reused when review inputs change or PubChem is enabled later.
-#'   With NULL (default), no dataset snapshot is saved. Chemical queries and
+#'   With NULL (default), no standalone dataset snapshot is saved. An opt-in
+#'   local project retains verified lookup batches independently. Chemical queries and
 #'   answers are still shared across projects and package upgrades under
 #'   `file.path(tools::R_user_dir("concert", "cache"), "chemicals-v1")`.
 #'   Set `options(concert.chemical_cache = FALSE)` to disable sharing or set
@@ -230,7 +234,10 @@ curate_headless <- function(
   strict = FALSE,
   sheet = NULL
 ) {
-  previous <- options(concert.lookup_session = lookup_session(offline, strict))
+  previous <- options(
+    concert.lookup_session = lookup_session(offline, strict, pipeline = TRUE),
+    concert.curation_checkpoint = NULL
+  )
   on.exit(options(previous), add = TRUE)
 
   # skip_flags reserved for future use; isotope_match skip is handled internally by run_curation_pipeline()
@@ -246,6 +253,8 @@ curate_headless <- function(
       ))
     }
 
+    project <- getOption("concert.local_project")
+    dispatch <- project_dispatch(project, input_path)
     state <- stage_ingest(
       input_path = input_path,
       tag_map = tag_map,
@@ -258,6 +267,7 @@ curate_headless <- function(
       ignored_identifier_cols = ignored_identifier_cols,
       sheet = sheet
     )
+    state$project_dispatch <- dispatch
     joined_names <- candidate_source_joins(state)
     state <- stage_clean(
       state,
@@ -300,11 +310,14 @@ curate_headless <- function(
     )
     recovery <- recovery_queue(state)
     verify_search(recovery, if (write_files) paste0(output_path, ".recovery.csv"))
-    project <- getOption("concert.local_project")
-    if (!is.null(project)) {
-      project$stamp(state$project_view)
+    result <- if (!is.null(project) && write_files) {
+      export_project(project, state, output_path, format)
+    } else {
+      if (!is.null(project)) {
+        project$stamp(state$project_view)
+      }
+      stage_export(state, output_path = output_path, format = format, write_files = write_files)
     }
-    result <- stage_export(state, output_path = output_path, format = format, write_files = write_files)
     result$recovery <- recovery
     result$tie_shadow <- state$tie_shadow
     result$cas_evidence <- state$cas_evidence

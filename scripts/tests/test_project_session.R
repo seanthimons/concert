@@ -1,0 +1,56 @@
+source("inst/scripts/curation_project.R", local = TRUE)
+source("inst/scripts/curation_snapshots.R", local = TRUE)
+
+testthat::test_that("browser saves are atomic, independent of the decision log and scoped to the reviewer", {
+  root <- withr::local_tempdir()
+  p <- open_curation_project(file.path(root, "project"), "input.csv", "one", TRUE)
+  withr::defer(close_curation_project(p))
+  other <- open_curation_project(p$path, p$source, "two")
+  withr::defer(close_curation_project(other))
+  head <- project_view(p)$head
+  before <- project_session_index(p)
+  testthat::expect_identical(before, list())
+  source <- list(bytes = charToRaw("raw source"), raw = data.frame(value = c(NA, "0001")))
+  settings <- list(tags = list(value = "Name"), day = as.Date("2026-11-07"))
+  parts <- list(source = source, settings = settings)
+  save <- function(index, slot, parts) {
+    save_project_session(p, index, slot, head, list(step = "test"), parts)
+  }
+  first <- save(before, "draft", parts)
+  testthat::expect_identical(project_session_index(other), list())
+  testthat::expect_identical(project_view(p)$head, head)
+  testthat::expect_error(save(before, "draft", parts), "newer session")
+  settings$tags <- list(value = "CASRN")
+  second <- save(first, "draft", list(settings = settings))
+  testthat::expect_error(load_project_session(p, first, "draft"), "newer session")
+  testthat::expect_identical(load_project_session(p, second, "draft")$source, source)
+  testthat::expect_identical(load_project_session(p, second, "draft")$settings, settings)
+  reviewed <- save(second, "review", parts)
+  testthat::expect_null(reviewed$draft)
+  both <- save(reviewed, "draft", list(source = source, settings = settings))
+  testthat::expect_identical(load_project_session(p, both, "review")$settings, parts$settings)
+  testthat::expect_identical(load_project_session(p, both, "draft")$settings, settings)
+  # A crash midway through a write cannot separate the manifest from its rows.
+  DBI::dbExecute(
+    p$db,
+    "CREATE TEMP TRIGGER fail_save BEFORE INSERT ON browser_state
+    WHEN NEW.section='manifest' BEGIN SELECT RAISE(ABORT, 'abort save'); END"
+  )
+  testthat::expect_error(save(both, "review", list(settings = settings)), "abort save")
+  testthat::expect_identical(load_project_session(p, both, "review")$settings, parts$settings)
+  testthat::expect_identical(project_session_index(p), both)
+  DBI::dbExecute(p$db, "DROP TRIGGER fail_save")
+  receipt <- backup_curation_project(p, file.path(root, "backup"), archive = TRUE)
+  restored <- restore_curation_project(receipt$manifest, receipt$sha256, file.path(root, "restore"), "one")
+  withr::defer(close_curation_project(restored))
+  testthat::expect_identical(load_project_session(restored, both, "review")$source, source)
+  DBI::dbExecute(restored$db, "UPDATE browser_state SET payload=X'00' WHERE section='source'")
+  testthat::expect_error(load_project_session(restored, both, "review"), "checksum")
+  testthat::expect_error(backup_curation_project(restored, file.path(root, "bad")), "checksum")
+  testthat::expect_false(file.exists(file.path(root, "bad", "manifest.json")))
+  path <- file.path(root, p$source)
+  writeLines("data", path)
+  project_checkpoint(p, project_view(p), path, list(data = "Name"))
+  testthat::expect_error(save(both, "draft", parts), "Stale project")
+  testthat::expect_identical(project_session_index(p), both)
+})

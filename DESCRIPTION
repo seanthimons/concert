@@ -18,6 +18,7 @@ Imports:
     arrow,
     bsicons,
     bslib,
+    callr,
     cli,
     ComptoxR (>= 4.0.8),
     curl,
@@ -61,8 +62,8 @@ Suggests:
     rmarkdown,
     autonewsmd,
     bench,
-    callr,
     devtools,
+    pkgload,
     testthat (>= 3.0.0),
     withr
 Remotes:

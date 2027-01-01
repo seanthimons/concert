@@ -45,3 +45,33 @@ test_that("percent and slash names use form data and cache only confirmed PubChe
   expect_identical(run()$pubchem_dtxsid_candidates, c(NA, "10:DTXSID123", "10:DTXSID123", NA))
   expect_identical(asked, names[c(1, 2, 3, 3)])
 })
+
+test_that("a corrected PubChem response survives eviction of the shared cache", {
+  root <- withr::local_tempdir()
+  withr::local_options(list(
+    concert.chemical_cache = file.path(root, "shared"),
+    concert.pubchem_path = FALSE,
+    ComptoxR.pubchem_burl = "https://example.org/pug/"
+  ))
+  query <- "ethylene/propylene"
+  old <- tibble::tibble(.query = query, status = "no_hit", cids = list(NULL), candidates = list(NULL))
+  path <- chemical_cache_path("pubchem", pubchem_snapshot())
+  checkpoint_chemicals(path, query, old)
+  seen <- character()
+  run <- function() {
+    withr::local_options(list(concert.curation_checkpoint = open_curation_checkpoint("legacy", 1L, directory = root)))
+    add_pubchem_candidates(
+      tibble::tibble(name = query, consensus_status = "error", consensus_dtxsid = NA_character_),
+      "name",
+      search_fn = function(name, ...) {
+        seen <<- c(seen, name)
+        tibble::tibble(cid = 10L)
+      },
+      synonyms_fn = function(...) tibble::tibble(cid = 10L, synonym = "DTXSID123")
+    )
+  }
+  expect_identical(run()$pubchem_lookup_status, "hit")
+  unlink(path)
+  expect_identical(run()$pubchem_lookup_status, "hit")
+  expect_identical(seen, query)
+})

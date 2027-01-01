@@ -10,10 +10,12 @@ pubchem_remote_synonyms <- function(cid, tidy) {
 # Keep each CID attached to its own synonyms even when several names share it.
 pubchem_links <- function(by_name, synonyms_fn, local = FALSE) {
   ids <- unique(unlist(by_name, use.names = FALSE))
+  previous <- checkpoint_read("pubchem_synonyms", ids)
+  ids <- setdiff(ids, previous$queried)
   saved <- if (local && length(ids)) tryCatch(pubchem_local_links(ids), error = function(e) NULL)
   ids <- setdiff(ids, as.character(saved$cid))
   failed <- character()
-  batches <- split(ids %||% character(), ceiling(seq_along(ids) / 100L))
+  batches <- split(ids %||% character(), ceiling(seq_along(ids) / checkpoint_batch_size(100L)))
   pairs <- lapply(batches, function(batch) {
     syns <- pubchem_response({
       require_online()
@@ -32,11 +34,16 @@ pubchem_links <- function(by_name, synonyms_fn, local = FALSE) {
       return(NULL)
     }
     keep <- cid %in% batch & grepl("^DTXSID[0-9]+$", synonym)
-    if (any(keep)) data.frame(cid = cid[keep], pair = paste0(cid[keep], ":", synonym[keep]))
+    pairs <- if (any(keep)) data.frame(cid = cid[keep], pair = paste0(cid[keep], ":", synonym[keep]))
+    checkpoint_answers("pubchem_synonyms", intersect(batch, cid), if (NROW(pairs)) cbind(.query = pairs$cid, pairs))
+    pairs
   })
   known <- data.frame(cid = character(), pair = character())
   if (NROW(saved)) {
     known <- data.frame(cid = as.character(saved$cid), pair = paste0(saved$cid, ":", saved$synonym))
+  }
+  if (NROW(previous$rows)) {
+    known <- rbind(known, previous$rows[c("cid", "pair")])
   }
   pairs <- unique(dplyr::bind_rows(known, dplyr::bind_rows(pairs)))
   indices <- split(seq_len(nrow(pairs)), pairs$cid)

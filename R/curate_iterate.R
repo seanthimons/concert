@@ -969,10 +969,16 @@ write_iteration_tables <- function(state, tables, out_dir, pending_published = F
 #' @param decisions_path Path to a decisions file. Create one with
 #'   [curate_decisions_template()].
 #' @param out_dir Output directory. Defaults to the decisions file directory.
+#'   Reuse it with the same inputs after an interruption to recover confirmed
+#'   lookup batches. Concurrent runs need separate destinations. When using a
+#'   local project, rerun with the same output paths and format to recover
+#'   interrupted file publication. Check `current` and `done` with `check_lock`
+#'   before consuming an iteration.
 #' @param verbose Logical. Print pipeline messages.
 #' @param output_path Workbook path for this run. Overrides `output_path` in
 #'   `decisions.R`, so a trial run in another `out_dir` needs no edited copy
-#'   of the decisions file.
+#'   of the decisions file. For a local project, supply the same override
+#'   when checking the lock. The lock identifies the export destinations.
 #' @param check_lock Logical. When `TRUE`, run nothing: compare the files and
 #'   versions the last run in `out_dir` recorded in `run_lock.json` with the
 #'   current ones and return what changed.
@@ -1056,7 +1062,10 @@ curate_iterate <- function(
   offline = FALSE,
   strict = FALSE
 ) {
-  previous <- options(concert.lookup_session = lookup_session(offline, strict))
+  previous <- options(
+    concert.lookup_session = lookup_session(offline, strict, pipeline = TRUE),
+    concert.curation_checkpoint = NULL
+  )
   on.exit(options(previous), add = TRUE)
 
   if (!file.exists(decisions_path)) {
@@ -1067,6 +1076,7 @@ curate_iterate <- function(
   if (!is.null(project)) {
     check_project_inputs(d)
   }
+  dispatch <- if (!check_lock) project_dispatch(project, d$input_path)
   lock_path <- file.path(out_dir, "run_lock.json")
   # Hashed before the run, so a file that changes while it runs makes the lock stale, not wrong.
   lock <- run_lock(decisions_path, d)
@@ -1078,6 +1088,13 @@ curate_iterate <- function(
   }
   if (group_review) {
     lock$versions$group_review <- TRUE
+  }
+  if (!is.null(output_path)) {
+    d$output_path <- output_path
+  }
+  output_path <- d$output_path %||% file.path(out_dir, "curated.xlsx")
+  if (!is.null(project)) {
+    lock$versions$project_outputs <- project_output_key(iteration_files(out_dir, output_path, d$harmonize, d$format))
   }
   if (check_lock) {
     if (!is.null(project)) {
@@ -1104,19 +1121,15 @@ curate_iterate <- function(
     if (file.exists(file.path(out_dir, "cache", "identity_state.rds"))) {
       stop("Keep the ledger workspace intact. Use a separate output directory for the project.", call. = FALSE)
     }
-    # Reports, workbooks and RDS checkpoints are outside SQLite.
-    writer <- file.path(out_dir, ".concert-writing")
-    if (!dir.create(writer, mode = "0700", showWarnings = FALSE)) {
-      stop("Project output directory is busy. Use a separate output directory.", call. = FALSE)
-    }
-    on.exit(unlink(writer, recursive = TRUE, expand = FALSE), add = TRUE)
-  }
-  if (!is.null(output_path)) {
-    d$output_path <- output_path
+    release <- project$output_lease(out_dir)
+    on.exit(release(), add = TRUE)
+    recover_project_export(out_dir, output_path, d$harmonize, d$format)
   }
   cache_dir <- file.path(out_dir, "cache")
   status_path <- file.path(out_dir, "status.md")
-  unlink(c(lock_path, file.path(out_dir, "mapping.csv")))
+  if (unlink(c(lock_path, if (is.null(project)) file.path(out_dir, "mapping.csv")), expand = FALSE) != 0L) {
+    stop("Cannot invalidate the previous run lock.", call. = FALSE)
+  }
   # Clear prior reports before running: a failure must not present old work as current.
   readr::write_csv(empty_review_reconciliation(), file.path(out_dir, "review_reconciliation.csv"))
   readr::write_csv(candidate_review_table(), file.path(out_dir, "candidate_review.csv"))
@@ -1135,7 +1148,8 @@ curate_iterate <- function(
     if (wait_for_parents) {
       state$desalt <- FALSE
     }
-    session_review(
+    state$project_dispatch <- dispatch
+    reviewed <- session_review(
       state,
       accept_suggestions = d$accept_suggestions,
       review_picks = d$review_picks,
@@ -1145,6 +1159,10 @@ curate_iterate <- function(
       identity_decisions = d$identity_decisions,
       on_identity_drift = "report"
     )
+    # A first review can commit this run's own source checkpoint. Deferred
+    # PubChem replay must use precisely that revision, even after a later edit.
+    dispatch <<- reviewed$project_dispatch
+    reviewed
   }
 
   published <- NULL
@@ -1352,22 +1370,28 @@ curate_iterate <- function(
       append = TRUE
     )
   }
+  if (!is.null(project) && strict && nrow(recovery)) {
+    project$publish(state$project_view, function() hold_project_mapping(out_dir))
+  }
   verify_search(recovery, file.path(out_dir, "recovery.csv"))
 
-  if (done) {
-    output_path <- d$output_path %||% file.path(out_dir, "curated.xlsx")
-    if (verbose) {
-      stage_export(state, output_path = output_path, format = d$format, write_files = TRUE)
+  lock$done <- done
+  publish <- function() {
+    if (!is.null(project)) {
+      export_project(project, state, output_path, d$format, out_dir, lock)
     } else {
-      suppressMessages(stage_export(state, output_path = output_path, format = d$format, write_files = TRUE))
+      if (done) {
+        stage_export(state, output_path = output_path, format = d$format, write_files = TRUE)
+        readr::write_csv(mapping_table(state), file.path(out_dir, "mapping.csv"), na = "")
+      }
+      jsonlite::write_json(lock, lock_path, auto_unbox = TRUE, pretty = TRUE)
     }
-    readr::write_csv(mapping_table(state), file.path(out_dir, "mapping.csv"), na = "")
   }
-  if (!is.null(project)) {
-    project$stamp(state$project_view)
+  if (verbose) {
+    publish()
+  } else {
+    suppressMessages(publish())
   }
-  # Last, so a lock exists only for a run whose outputs were all written.
-  jsonlite::write_json(c(lock, list(done = done)), lock_path, auto_unbox = TRUE, pretty = TRUE)
 
   message(sprintf(
     "[iterate] %s: %d pending (%s)",
